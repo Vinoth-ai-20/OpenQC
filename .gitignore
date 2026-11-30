@@ -1,0 +1,6 @@
+/target/
+**/*.rs.bk
+*.ochk
+*.chk
+*.skr
+*.rwf

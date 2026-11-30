@@ -1,0 +1,411 @@
+//! Restricted Hartree-Fock (RHF) self-consistent field solver and property evaluation.
+
+pub mod diis;
+pub mod nbo;
+pub mod nmr;
+pub mod rohf;
+pub mod sad;
+pub mod uhf;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use basis_sets::BasisSet;
+use compute_backend::ComputeBackend;
+use linear_algebra::{DEFAULT_OVERLAP_THRESHOLD, Matrix64};
+use molecular_integrals::{
+    OneElectronIntegrals, SchwarzMatrix, build_jk_direct, compute_one_electron_integrals,
+};
+use molecule_model::Molecule;
+use quantum_types::constants::AU_TO_DEBYE;
+use quantum_types::{EngineError, ExternalPotential, Result, SpinKind};
+use serde::{Deserialize, Serialize};
+
+pub use nbo::{LewisBondRecord, NboAnalysisResult, NpaAtomPopulation, compute_nbo_analysis};
+pub use nmr::{
+    AtomShieldingTensor, NmrResult, PolarizabilityResult, compute_nmr_shielding,
+    compute_static_polarizability,
+};
+pub use rohf::{RohfConfig, RohfResult, run_rohf, run_rohf_with_ext};
+pub use uhf::{UhfConfig, UhfResult, run_uhf, run_uhf_with_ext};
+
+use crate::diis::DiisExtrapolator;
+use crate::sad::build_sad_density;
+
+/// Initial orbital/density guess method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InitialGuess {
+    /// Superposition of spherically averaged atomic densities (default; avoids core-guess excited traps).
+    Sad,
+    /// Diagonalize $H^{\text{core}} = T + V_{ne}$ in the orthonormalized basis.
+    Core,
+}
+
+/// Configuration for a Restricted Hartree-Fock calculation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RhfConfig {
+    pub max_cycles: usize,
+    pub energy_tol: f64,
+    pub density_rms_tol: f64,
+    pub eri_threshold: f64,
+    pub overlap_threshold: f64,
+    pub diis_subspace: usize,
+    pub damping_factor: Option<f64>,
+    pub guess: InitialGuess,
+}
+
+impl Default for RhfConfig {
+    fn default() -> Self {
+        Self {
+            max_cycles: 128,
+            energy_tol: 1.0e-8,
+            density_rms_tol: 1.0e-8,
+            eri_threshold: 1.0e-12,
+            overlap_threshold: DEFAULT_OVERLAP_THRESHOLD,
+            diis_subspace: 8,
+            damping_factor: None,
+            guess: InitialGuess::Sad,
+        }
+    }
+}
+
+/// Telemetry emitted after each SCF iteration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScfCycleRecord {
+    pub cycle: usize,
+    pub electronic_energy_ha: f64,
+    pub total_energy_ha: f64,
+    pub delta_energy_ha: f64,
+    pub rms_density_change: f64,
+    pub max_diis_error: f64,
+}
+
+/// Complete converged RHF result including orbitals, density, energies, and properties.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RhfResult {
+    pub spin_kind: SpinKind,
+    pub n_electrons: usize,
+    pub n_occ: usize,
+    pub n_basis: usize,
+    pub n_independent: usize,
+    pub nuclear_repulsion_ha: f64,
+    pub electronic_energy_ha: f64,
+    pub total_energy_ha: f64,
+    pub kinetic_energy_ha: f64,
+    pub virial_ratio: f64,
+    pub converged: bool,
+    pub cycles: Vec<ScfCycleRecord>,
+    pub orbital_energies_ha: Vec<f64>,
+    /// Row-major MO coefficient matrix $C$ of shape $(N_{\text{basis}}, N_{\text{indep}})$.
+    pub mo_coefficients: Vec<f64>,
+    /// Row-major density matrix $P$ of shape $(N_{\text{basis}}, N_{\text{basis}})$.
+    pub density_matrix: Vec<f64>,
+    pub mulliken_charges: Vec<f64>,
+    pub dipole_au: [f64; 3],
+    pub dipole_debye: f64,
+}
+
+/// Execute Restricted Hartree-Fock SCF on a closed-shell molecule.
+pub fn run_rhf<F>(
+    molecule: &Molecule,
+    basis: &BasisSet,
+    backend: &dyn ComputeBackend,
+    config: &RhfConfig,
+    cancel: Option<&AtomicBool>,
+    on_cycle: F,
+) -> Result<RhfResult>
+where
+    F: FnMut(&ScfCycleRecord),
+{
+    run_rhf_with_ext(molecule, basis, backend, config, None, cancel, on_cycle)
+}
+
+/// Execute Restricted Hartree-Fock SCF with an optional external density-dependent potential (e.g., PCM).
+pub fn run_rhf_with_ext<F>(
+    molecule: &Molecule,
+    basis: &BasisSet,
+    backend: &dyn ComputeBackend,
+    config: &RhfConfig,
+    ext_pot: Option<&dyn ExternalPotential>,
+    cancel: Option<&AtomicBool>,
+    mut on_cycle: F,
+) -> Result<RhfResult>
+where
+    F: FnMut(&ScfCycleRecord),
+{
+    molecule.validate()?;
+    let (n_alpha, n_beta) = molecule.spin_electron_counts()?;
+    if n_alpha != n_beta {
+        return Err(EngineError::UnsupportedFeature(format!(
+            "RHF requires a closed-shell singlet (n_alpha={n_alpha} != n_beta={n_beta}); use UHF for open-shell systems"
+        )));
+    }
+    let n_occ = n_alpha;
+    let n_elec = 2 * n_occ;
+    let n_basis = basis.n_basis();
+    if n_occ > n_basis {
+        return Err(EngineError::InvalidBasisSet {
+            basis: basis.name.clone(),
+            reason: format!("basis has {n_basis} functions but requires >= {n_occ} occupied orbitals"),
+        });
+    }
+
+    let one_e = compute_one_electron_integrals(molecule, basis)?;
+    let ortho = one_e.overlap.build_orthogonalizer(config.overlap_threshold)?;
+    let n_indep = ortho.n_independent;
+    let schwarz = SchwarzMatrix::compute(basis)?;
+    let e_nn = molecule.nuclear_repulsion_energy();
+
+    // Initial density guess (SAD by default, or H_core)
+    let (mut orbital_energies, mut mo_coeffs, mut density) = match config.guess {
+        InitialGuess::Sad => {
+            let p_sad = build_sad_density(molecule, basis, backend)?;
+            (vec![0.0; n_indep], Matrix64::zeros(n_basis, n_indep), p_sad)
+        }
+        InitialGuess::Core => {
+            let (eps, c) = solve_roothaan(&one_e.core_hamiltonian, &ortho.x, backend)?;
+            let d = build_closed_shell_density(&c, n_occ, backend)?;
+            (eps, c, d)
+        }
+    };
+
+    let mut diis = DiisExtrapolator::new(config.diis_subspace);
+    let mut prev_energy = 0.0;
+    let mut cycles = Vec::with_capacity(config.max_cycles.min(32));
+    let mut converged = false;
+    let mut final_elec_energy = 0.0;
+
+    for cycle in 1..=config.max_cycles {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            return Err(EngineError::Numerical("calculation cancelled by caller".into()));
+        }
+
+        let (j_mat, k_mat) = build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?;
+        let fock_vac = build_rhf_fock(&one_e.core_hamiltonian, &j_mat, &k_mat);
+
+        // E_elec(vac) = 0.5 * Tr(P * (H_core + F_vac)), then add external PCM interaction if present
+        let h_plus_f = add_matrices(&one_e.core_hamiltonian, &fock_vac);
+        let mut elec_energy = 0.5 * density.frobenius_dot(&h_plus_f)?;
+        let fock = if let Some(ext) = ext_pot {
+            let p_vec = matrix_to_row_major(&density);
+            let (e_ext, v_ext) = ext.evaluate(&p_vec, n_basis)?;
+            elec_energy += e_ext;
+            add_matrices(&fock_vac, &Matrix64::from_row_major(n_basis, n_basis, &v_ext)?)
+        } else {
+            fock_vac
+        };
+        let total_energy = elec_energy + e_nn;
+        let delta_e = if cycle == 1 {
+            elec_energy
+        } else {
+            total_energy - prev_energy
+        };
+
+        // DIIS commutator residual in orthonormal frame: X^T (F P S - S P F) X
+        let fps = backend
+            .matmul(&fock, &density)?
+            .matmul(&one_e.overlap)?;
+        let spf = fps.transpose();
+        let err_ao = sub_matrices(&fps, &spf);
+        let err_orth = ortho
+            .x
+            .transpose()
+            .matmul(&err_ao)?
+            .matmul(&ortho.x)?;
+
+        let (maybe_f_diis, max_diis_err) = diis.push_and_extrapolate(fock.clone(), err_orth);
+        let fock_for_step = maybe_f_diis.unwrap_or(fock);
+
+        let (new_eps, new_c) = solve_roothaan(&fock_for_step, &ortho.x, backend)?;
+        let mut new_density = build_closed_shell_density(&new_c, n_occ, backend)?;
+        if let Some(damp) = config.damping_factor
+            && cycle > 1
+            && (0.0..1.0).contains(&damp)
+        {
+            new_density = blend_matrices(&density, &new_density, damp);
+        }
+
+        let rms_dp = rms_difference(&new_density, &density);
+        let rec = ScfCycleRecord {
+            cycle,
+            electronic_energy_ha: elec_energy,
+            total_energy_ha: total_energy,
+            delta_energy_ha: delta_e,
+            rms_density_change: rms_dp,
+            max_diis_error: max_diis_err,
+        };
+        on_cycle(&rec);
+        cycles.push(rec);
+
+        orbital_energies = new_eps;
+        mo_coeffs = new_c;
+        density = new_density;
+        prev_energy = total_energy;
+        final_elec_energy = elec_energy;
+
+        if cycle > 1 && delta_e.abs() < config.energy_tol && rms_dp < config.density_rms_tol {
+            converged = true;
+            break;
+        }
+    }
+
+    if !converged {
+        return Err(EngineError::Numerical(format!(
+            "RHF SCF failed to converge within {} cycles (last dE={:.3e}, rms_dP={:.3e})",
+            config.max_cycles,
+            cycles.last().map_or(f64::NAN, |c| c.delta_energy_ha),
+            cycles.last().map_or(f64::NAN, |c| c.rms_density_change),
+        )));
+    }
+
+    let kinetic_energy_ha = density.frobenius_dot(&one_e.kinetic)?;
+    let total_energy_ha = final_elec_energy + e_nn;
+    let virial_ratio = -(total_energy_ha - kinetic_energy_ha) / kinetic_energy_ha;
+
+    let mulliken_charges = compute_mulliken_charges(molecule, basis, &density, &one_e.overlap)?;
+    let (dipole_au, dipole_debye) = compute_dipole(molecule, &density, &one_e)?;
+
+    Ok(RhfResult {
+        spin_kind: SpinKind::Restricted,
+        n_electrons: n_elec,
+        n_occ,
+        n_basis,
+        n_independent: n_indep,
+        nuclear_repulsion_ha: e_nn,
+        electronic_energy_ha: final_elec_energy,
+        total_energy_ha,
+        kinetic_energy_ha,
+        virial_ratio,
+        converged,
+        cycles,
+        orbital_energies_ha: orbital_energies,
+        mo_coefficients: matrix_to_row_major(&mo_coeffs),
+        density_matrix: matrix_to_row_major(&density),
+        mulliken_charges,
+        dipole_au,
+        dipole_debye,
+    })
+}
+
+fn solve_roothaan(
+    fock: &Matrix64,
+    x: &Matrix64,
+    backend: &dyn ComputeBackend,
+) -> Result<(Vec<f64>, Matrix64)> {
+    let f_orth = backend.matmul(&x.transpose(), fock)?.matmul(x)?;
+    let eig = backend.symmetric_eigh(&f_orth)?;
+    let c = backend.matmul(x, &eig.eigenvectors)?;
+    Ok((eig.eigenvalues, c))
+}
+
+fn build_closed_shell_density(
+    mo_coeffs: &Matrix64,
+    n_occ: usize,
+    backend: &dyn ComputeBackend,
+) -> Result<Matrix64> {
+    let n_basis = mo_coeffs.nrows();
+    let mut c_occ = Matrix64::zeros(n_basis, n_occ);
+    for r in 0..n_basis {
+        for c in 0..n_occ {
+            c_occ.set(r, c, mo_coeffs.get(r, c));
+        }
+    }
+    let mut p = backend.matmul(&c_occ, &c_occ.transpose())?;
+    for r in 0..n_basis {
+        for c in 0..n_basis {
+            p.set(r, c, 2.0 * p.get(r, c));
+        }
+    }
+    Ok(p)
+}
+
+fn build_rhf_fock(h_core: &Matrix64, j: &Matrix64, k: &Matrix64) -> Matrix64 {
+    let n = h_core.nrows();
+    let mut f = Matrix64::zeros(n, n);
+    for r in 0..n {
+        for c in 0..n {
+            f.set(r, c, h_core.get(r, c) + j.get(r, c) - 0.5 * k.get(r, c));
+        }
+    }
+    f
+}
+
+pub(crate) fn add_matrices(a: &Matrix64, b: &Matrix64) -> Matrix64 {
+    let mut out = Matrix64::zeros(a.nrows(), a.ncols());
+    for r in 0..a.nrows() {
+        for c in 0..a.ncols() {
+            out.set(r, c, a.get(r, c) + b.get(r, c));
+        }
+    }
+    out
+}
+
+pub(crate) fn sub_matrices(a: &Matrix64, b: &Matrix64) -> Matrix64 {
+    let mut out = Matrix64::zeros(a.nrows(), a.ncols());
+    for r in 0..a.nrows() {
+        for c in 0..a.ncols() {
+            out.set(r, c, a.get(r, c) - b.get(r, c));
+        }
+    }
+    out
+}
+
+fn blend_matrices(old: &Matrix64, new: &Matrix64, damp_old: f64) -> Matrix64 {
+    let w_new = 1.0 - damp_old;
+    let mut out = Matrix64::zeros(old.nrows(), old.ncols());
+    for r in 0..old.nrows() {
+        for c in 0..old.ncols() {
+            out.set(r, c, damp_old * old.get(r, c) + w_new * new.get(r, c));
+        }
+    }
+    out
+}
+
+pub(crate) fn rms_difference(a: &Matrix64, b: &Matrix64) -> f64 {
+    let n = a.nrows() * a.ncols();
+    let mut sum_sq = 0.0;
+    for r in 0..a.nrows() {
+        for c in 0..a.ncols() {
+            let d = a.get(r, c) - b.get(r, c);
+            sum_sq += d * d;
+        }
+    }
+    (sum_sq / (n as f64)).sqrt()
+}
+
+fn compute_mulliken_charges(
+    molecule: &Molecule,
+    basis: &BasisSet,
+    density: &Matrix64,
+    overlap: &Matrix64,
+) -> Result<Vec<f64>> {
+    let ps = density.matmul(overlap)?;
+    let mut charges: Vec<f64> = molecule.atoms.iter().map(|a| a.nuclear_charge).collect();
+    for bf in &basis.functions {
+        charges[bf.atom_index] -= ps.get(bf.index, bf.index);
+    }
+    Ok(charges)
+}
+
+fn compute_dipole(
+    molecule: &Molecule,
+    density: &Matrix64,
+    one_e: &OneElectronIntegrals,
+) -> Result<([f64; 3], f64)> {
+    let nuc = molecule.nuclear_dipole_au();
+    let ex = density.frobenius_dot(&one_e.dipole_x)?;
+    let ey = density.frobenius_dot(&one_e.dipole_y)?;
+    let ez = density.frobenius_dot(&one_e.dipole_z)?;
+    let mu = [nuc[0] - ex, nuc[1] - ey, nuc[2] - ez];
+    let norm_au = (mu[0] * mu[0] + mu[1] * mu[1] + mu[2] * mu[2]).sqrt();
+    Ok((mu, norm_au * AU_TO_DEBYE))
+}
+
+pub(crate) fn matrix_to_row_major(m: &Matrix64) -> Vec<f64> {
+    let mut out = Vec::with_capacity(m.nrows() * m.ncols());
+    for r in 0..m.nrows() {
+        for c in 0..m.ncols() {
+            out.push(m.get(r, c));
+        }
+    }
+    out
+}

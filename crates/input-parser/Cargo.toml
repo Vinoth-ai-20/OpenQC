@@ -1,0 +1,16 @@
+[package]
+name = "input-parser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Gaussian-style .gjf/.com input parser with strict unsupported-keyword validation."
+
+[dependencies]
+basis-sets.workspace = true
+dft-core.workspace = true
+geometry-optimizer.workspace = true
+molecule-model.workspace = true
+quantum-types.workspace = true
+scf-core.workspace = true
+serde.workspace = true
+solvation.workspace = true

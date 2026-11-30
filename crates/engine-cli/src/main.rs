@@ -1,0 +1,287 @@
+//! `openqc` command-line executable and JSON-RPC 2.0 stdio server.
+
+mod rpc;
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Instant;
+
+use compute_backend::{
+    BackendRequest, ComputeBackend, CpuReferenceBackend, CudaComputeBackend, create_compute_backend,
+    discover_all_capabilities, probe_cuda_devices,
+};
+use input_parser::parse_multi_step_gjf;
+use job_runner::{
+    ProgressEvent, execute_multi_step_deck, parse_backend_request, parse_cube_kind,
+    parse_grid_quality, write_executed_artifacts,
+};
+use linear_algebra::Matrix64;
+use output_writer::{NativeCheckpoint, evaluate_and_write_cube_with_spin};
+use quantum_types::{EngineError, Result};
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    match dispatch(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("Error termination of OpenQC-RS: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn dispatch(args: &[String]) -> Result<()> {
+    if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
+        print_usage();
+        return Ok(());
+    }
+    match args[0].as_str() {
+        "--rpc" => rpc::run_rpc_server(),
+        "capabilities" => cmd_capabilities(&args[1..]),
+        "benchmark" => cmd_benchmark(&args[1..]),
+        "run" => cmd_run(&args[1..]),
+        "cube" => cmd_cube(&args[1..]),
+        other => Err(EngineError::UnsupportedFeature(format!(
+            "unknown subcommand '{other}' (expected: run, cube, capabilities, benchmark, --rpc)"
+        ))),
+    }
+}
+
+fn print_usage() {
+    println!(
+        "OpenQC-RS v{}\n\n\
+         Usage:\n\
+           openqc run <input.gjf> [--backend auto|cpu|cuda|cuda-required] [--log <out.log>] [--fchk <out.fchk>] [--ochk <out.ochk>] [--json]\n\
+           openqc cube --ochk <in.ochk> --kind <density|spin|esp|mo=N|homo|lumo> --out <out.cub> [--grid coarse|medium|fine]\n\
+           openqc capabilities [--json]\n\
+           openqc benchmark [--size 512]\n\
+           openqc --rpc",
+        env!("CARGO_PKG_VERSION")
+    );
+}
+
+fn cmd_capabilities(args: &[String]) -> Result<()> {
+    let backend = CpuReferenceBackend::detect();
+    let caps = backend.capabilities();
+    let all_caps = discover_all_capabilities();
+    if args.iter().any(|a| a == "--json") {
+        let info = serde_json::json!({
+            "engine": "OpenQC-RS",
+            "version": env!("CARGO_PKG_VERSION"),
+            "protocol_version": "1.0",
+            "methods": ["RHF", "UHF", "ROHF", "HF", "SVWN5", "PBE", "BLYP", "B3LYP", "PBE0", "TPSS", "M06-2X", "wB97X-D", "MP2", "UMP2", "CCSD", "CCSD(T)", "CASSCF", "CIS", "TD-DFT"],
+            "features": ["SP", "Force", "Opt", "Opt=TS", "Opt=QST2", "Opt=QST3", "ModRedundant", "Scan", "IRC", "Freq", "Freq=Raman", "Freq=Anharmonic", "NMR", "Pop=CHELPG", "Pop=MK", "Pop=NBO", "D3BJ", "CPCM", "IEFPCM", "COSMO", "SMD", "ECP", "GenECP"],
+            "basis_sets": ["STO-3G", "3-21G", "6-31G", "6-31G(d)", "def2-SVP", "LANL2DZ", "Gen", "GenECP"],
+            "backend": caps,
+            "available_backends": all_caps,
+        });
+        println!("{}", serde_json::to_string_pretty(&info).unwrap());
+    } else {
+        for c in &all_caps {
+            println!(
+                "Backend {:?}: {} | Threads: {} | FP64: {} | VRAM(MiB): {}",
+                c.backend,
+                c.device_name,
+                c.logical_threads,
+                c.supports_fp64,
+                c.vram_bytes.map_or_else(|| "N/A".into(), |b| (b / (1024 * 1024)).to_string())
+            );
+        }
+    }
+    Ok(())
+}
+
+fn cmd_benchmark(args: &[String]) -> Result<()> {
+    let mut n = 512usize;
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--size" {
+            i += 1;
+            n = require_arg(args, i, "--size")?.parse().map_err(|_| {
+                EngineError::InvalidGeometry("invalid --size integer".into())
+            })?;
+        }
+        i += 1;
+    }
+
+    let mut a = Matrix64::zeros(n, n);
+    let mut b = Matrix64::zeros(n, n);
+    for r in 0..n {
+        for c in 0..n {
+            a.set(r, c, ((r * 13 + c * 7 + 1) as f64 * 0.031).sin());
+            b.set(r, c, ((r * 5 + c * 19 + 3) as f64 * 0.027).cos());
+        }
+    }
+
+    let cpu = CpuReferenceBackend::detect();
+    let t0 = Instant::now();
+    let c_cpu = cpu.matmul(&a, &b)?;
+    let cpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    println!("CPU ({}) FP64 DGEMM ({n}x{n}): {cpu_ms:.2} ms", cpu.capabilities().device_name);
+
+    if probe_cuda_devices().is_empty() {
+        println!("CUDA GPU: not detected on this host.");
+    } else {
+        let cuda = CudaComputeBackend::new(0)?;
+        let _ = cuda.matmul(&a, &b)?;
+        let t1 = Instant::now();
+        let c_gpu = cuda.matmul(&a, &b)?;
+        let gpu_ms = t1.elapsed().as_secs_f64() * 1000.0;
+
+        let mut max_err = 0.0_f64;
+        for r in 0..n {
+            for c in 0..n {
+                max_err = max_err.max((c_cpu.get(r, c) - c_gpu.get(r, c)).abs());
+            }
+        }
+        println!(
+            "CUDA ({}) FP64 DGEMM ({n}x{n}): {gpu_ms:.2} ms | max|C_gpu - C_cpu| = {max_err:.3e}",
+            cuda.capabilities().device_name
+        );
+    }
+    Ok(())
+}
+
+fn cmd_run(args: &[String]) -> Result<()> {
+    let mut input_path: Option<PathBuf> = None;
+    let mut log_path: Option<PathBuf> = None;
+    let mut fchk_path: Option<PathBuf> = None;
+    let mut ochk_path: Option<PathBuf> = None;
+    let mut json_out = false;
+    let mut backend_req = BackendRequest::Auto;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--backend" => {
+                i += 1;
+                backend_req = parse_backend_request(require_arg(args, i, "--backend")?)?;
+            }
+            "--log" => {
+                i += 1;
+                log_path = Some(PathBuf::from(require_arg(args, i, "--log")?));
+            }
+            "--fchk" => {
+                i += 1;
+                fchk_path = Some(PathBuf::from(require_arg(args, i, "--fchk")?));
+            }
+            "--ochk" => {
+                i += 1;
+                ochk_path = Some(PathBuf::from(require_arg(args, i, "--ochk")?));
+            }
+            "--json" => json_out = true,
+            flag if flag.starts_with('-') => {
+                return Err(EngineError::UnsupportedFeature(format!("unknown flag '{flag}'")));
+            }
+            path => {
+                if input_path.is_some() {
+                    return Err(EngineError::UnsupportedFeature("multiple input files specified".into()));
+                }
+                input_path = Some(PathBuf::from(path));
+            }
+        }
+        i += 1;
+    }
+
+    let in_path = input_path.ok_or_else(|| {
+        EngineError::InvalidGeometry("missing input .gjf/.com file path".into())
+    })?;
+    let raw = fs::read_to_string(&in_path)
+        .map_err(|e| EngineError::Io(format!("failed to read {}: {e}", in_path.display())))?;
+
+    let steps = parse_multi_step_gjf(&raw)?;
+    let backend = create_compute_backend(backend_req)?;
+
+    let stem = in_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("openqc");
+    let parent = in_path.parent().unwrap_or_else(|| Path::new("."));
+    let resolved_log = log_path.unwrap_or_else(|| parent.join(format!("{stem}.log")));
+
+    let mut noop_progress = |_: ProgressEvent<'_>| {};
+    let executed = execute_multi_step_deck(&steps, 0, backend.as_ref(), None, &mut noop_progress)?;
+    write_executed_artifacts(
+        &resolved_log,
+        fchk_path.as_deref(),
+        ochk_path.as_deref(),
+        &executed,
+    )?;
+
+    if json_out {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&executed.json_payload)
+                .map_err(|e| EngineError::Io(e.to_string()))?
+        );
+    } else {
+        println!("{} -> {}", executed.summary_line, resolved_log.display());
+    }
+    Ok(())
+}
+
+fn cmd_cube(args: &[String]) -> Result<()> {
+    let mut ochk_path: Option<PathBuf> = None;
+    let mut out_path: Option<PathBuf> = None;
+    let mut kind_str = "density".to_string();
+    let mut quality_str = "medium".to_string();
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--ochk" => {
+                i += 1;
+                ochk_path = Some(PathBuf::from(require_arg(args, i, "--ochk")?));
+            }
+            "--out" => {
+                i += 1;
+                out_path = Some(PathBuf::from(require_arg(args, i, "--out")?));
+            }
+            "--kind" => {
+                i += 1;
+                kind_str = require_arg(args, i, "--kind")?.to_string();
+            }
+            "--grid" => {
+                i += 1;
+                quality_str = require_arg(args, i, "--grid")?.to_string();
+            }
+            other => {
+                return Err(EngineError::UnsupportedFeature(format!("unknown flag '{other}'")));
+            }
+        }
+        i += 1;
+    }
+
+    let chk = NativeCheckpoint::load_from_file(&ochk_path.ok_or_else(|| {
+        EngineError::InvalidGeometry("missing --ochk <file>".into())
+    })?)?;
+    let out = out_path.ok_or_else(|| EngineError::InvalidGeometry("missing --out <file>".into()))?;
+    let kind = parse_cube_kind(&kind_str, chk.rhf.n_occ)?;
+    let quality = parse_grid_quality(&quality_str)?;
+
+    let (dims, integral) = evaluate_and_write_cube_with_spin(
+        &out,
+        &chk.molecule,
+        &chk.basis,
+        &chk.rhf,
+        chk.spin_density_matrix.as_deref(),
+        kind,
+        quality,
+    )?;
+    println!(
+        "Wrote {} ({}x{}x{}, integral={integral:.6})",
+        out.display(),
+        dims[0],
+        dims[1],
+        dims[2]
+    );
+    Ok(())
+}
+
+fn require_arg<'a>(args: &'a [String], idx: usize, flag: &str) -> Result<&'a str> {
+    args.get(idx)
+        .map(String::as_str)
+        .ok_or_else(|| EngineError::InvalidGeometry(format!("missing value after {flag}")))
+}

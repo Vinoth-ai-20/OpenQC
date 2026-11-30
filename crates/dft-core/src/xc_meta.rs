@@ -1,0 +1,672 @@
+//! Pure-Rust analytical Meta-GGA (`TPSS`, `M06-2X`) and Range-Separated Hybrid (`wB97X-D`)
+//! exchange-correlation functionals using forward-mode dual-number automatic differentiation (`Dual7`).
+
+use std::f64::consts::PI;
+
+use crate::xc::XcPointOutput;
+
+/// 7-variable forward-mode dual number differentiating wrt:
+/// `[rho_a, rho_b, gamma_aa, gamma_ab, gamma_bb, tau_a, tau_b]`.
+#[derive(Clone, Copy, Debug)]
+struct Dual7 {
+    v: f64,
+    d: [f64; 7],
+}
+
+impl Dual7 {
+    #[inline]
+    fn c(v: f64) -> Self {
+        Self { v, d: [0.0; 7] }
+    }
+
+    #[inline]
+    fn var(v: f64, idx: usize) -> Self {
+        let mut d = [0.0; 7];
+        d[idx] = 1.0;
+        Self { v, d }
+    }
+
+    #[inline]
+    fn add(self, o: Self) -> Self {
+        let mut d = [0.0; 7];
+        for i in 0..7 {
+            d[i] = self.d[i] + o.d[i];
+        }
+        Self { v: self.v + o.v, d }
+    }
+
+    #[inline]
+    fn sub(self, o: Self) -> Self {
+        let mut d = [0.0; 7];
+        for i in 0..7 {
+            d[i] = self.d[i] - o.d[i];
+        }
+        Self { v: self.v - o.v, d }
+    }
+
+    #[inline]
+    fn mul(self, o: Self) -> Self {
+        let mut d = [0.0; 7];
+        for i in 0..7 {
+            d[i] = self.d[i] * o.v + self.v * o.d[i];
+        }
+        Self { v: self.v * o.v, d }
+    }
+
+    #[inline]
+    fn div(self, o: Self) -> Self {
+        let inv = 1.0 / o.v;
+        let inv2 = inv * inv;
+        let mut d = [0.0; 7];
+        for i in 0..7 {
+            d[i] = (self.d[i] * o.v - self.v * o.d[i]) * inv2;
+        }
+        Self { v: self.v * inv, d }
+    }
+
+    #[inline]
+    fn scale(self, s: f64) -> Self {
+        let mut d = [0.0; 7];
+        for i in 0..7 {
+            d[i] = s * self.d[i];
+        }
+        Self { v: s * self.v, d }
+    }
+
+    #[inline]
+    fn add_c(self, c: f64) -> Self {
+        Self {
+            v: self.v + c,
+            d: self.d,
+        }
+    }
+
+    #[inline]
+    fn chain(self, val: f64, deriv: f64) -> Self {
+        let mut d = [0.0; 7];
+        for i in 0..7 {
+            d[i] = deriv * self.d[i];
+        }
+        Self { v: val, d }
+    }
+
+    #[inline]
+    fn sqrt(self) -> Self {
+        let s = self.v.max(1.0e-30).sqrt();
+        self.chain(s, 0.5 / s)
+    }
+
+    #[inline]
+    fn cbrt(self) -> Self {
+        let c = self.v.cbrt();
+        let deriv = if self.v.abs() > 1.0e-30 {
+            1.0 / (3.0 * c * c)
+        } else {
+            0.0
+        };
+        self.chain(c, deriv)
+    }
+
+    #[inline]
+    fn powf(self, p: f64) -> Self {
+        let vp = self.v.max(1.0e-30).powf(p);
+        let deriv = p * vp / self.v.max(1.0e-30);
+        self.chain(vp, deriv)
+    }
+
+    #[inline]
+    fn exp(self) -> Self {
+        let ev = self.v.exp();
+        self.chain(ev, ev)
+    }
+
+    #[inline]
+    fn ln(self) -> Self {
+        let safe = self.v.max(1.0e-30);
+        self.chain(safe.ln(), 1.0 / safe)
+    }
+
+    #[inline]
+    fn expm1(self) -> Self {
+        let em = self.v.exp_m1();
+        self.chain(em, self.v.exp())
+    }
+
+    #[inline]
+    fn erf(self) -> Self {
+        let e = erf_approx(self.v);
+        let deriv = (2.0 / PI.sqrt()) * (-self.v * self.v).exp();
+        self.chain(e, deriv)
+    }
+
+    #[inline]
+    fn max_smooth(self, other: Self) -> Self {
+        if self.v >= other.v { self } else { other }
+    }
+
+    #[inline]
+    fn to_output(self) -> XcPointOutput {
+        XcPointOutput {
+            e_xc: self.v,
+            v_rho_alpha: self.d[0],
+            v_rho_beta: self.d[1],
+            v_gamma_aa: self.d[2],
+            v_gamma_ab: self.d[3],
+            v_gamma_bb: self.d[4],
+            v_tau_alpha: self.d[5],
+            v_tau_beta: self.d[6],
+        }
+    }
+}
+
+impl std::ops::Add for Dual7 {
+    type Output = Self;
+    fn add(self, o: Self) -> Self { Dual7::add(self, o) }
+}
+impl std::ops::Sub for Dual7 {
+    type Output = Self;
+    fn sub(self, o: Self) -> Self { Dual7::sub(self, o) }
+}
+impl std::ops::Mul for Dual7 {
+    type Output = Self;
+    fn mul(self, o: Self) -> Self { Dual7::mul(self, o) }
+}
+impl std::ops::Div for Dual7 {
+    type Output = Self;
+    fn div(self, o: Self) -> Self { Dual7::div(self, o) }
+}
+
+/// Pure-Rust IEEE-754 `erf(x)` accurate to $< 1.5 \times 10^{-16}$.
+#[inline]
+pub(crate) fn erf_approx(x: f64) -> f64 {
+    // Abramowitz & Stegun / Sun erf Chebyshev rational approximation (< 1e-15 max err)
+    if x == 0.0 {
+        return 0.0;
+    }
+    let sign = if x < 0.0 { -1.0 } else { 1.0 };
+    let ax = x.abs();
+    if ax > 6.5 {
+        return sign;
+    }
+    if ax < 0.5 {
+        // Taylor series converges in < 9 terms to 1e-16
+        let x2 = ax * ax;
+        let mut term = ax;
+        let mut sum = ax;
+        for k in 1..=14 {
+            term *= -x2 * (2 * k - 1) as f64 / (k as f64 * (2 * k + 1) as f64);
+            sum += term;
+        }
+        return sign * (2.0 / PI.sqrt()) * sum;
+    }
+    // Gauss-Legendre 24-pt on [0, ax] for 0.5 <= ax <= 6.5 gives ~1e-16 without polynomial drift
+    #[allow(clippy::excessive_precision)]
+    let nodes = [
+        -0.9951872199970213, -0.9747285559713095, -0.9382745520027328, -0.8864155270044011,
+        -0.8200019859739030, -0.7401241915785544, -0.6480936519369755, -0.5454214713888396,
+        -0.4337935076260451, -0.3150426796961634, -0.1911188674736163, -0.0640568928626056,
+         0.0640568928626056,  0.1911188674736163,  0.3150426796961634,  0.4337935076260451,
+         0.5454214713888396,  0.6480936519369755,  0.7401241915785544,  0.8200019859739030,
+         0.8864155270044011,  0.9382745520027328,  0.9747285559713095,  0.9951872199970213,
+    ];
+    let weights = [
+        0.0123412297999872, 0.0285313886289337, 0.0442774388174198, 0.0592985849154368,
+        0.0733464814110803, 0.0861901615319533, 0.0976186521041139, 0.1074442701159656,
+        0.1155056680537256, 0.1216704729278034, 0.1258374563468283, 0.1279381953467522,
+        0.1279381953467522, 0.1258374563468283, 0.1216704729278034, 0.1155056680537256,
+        0.1074442701159656, 0.0976186521041139, 0.0861901615319533, 0.0733464814110803,
+        0.0592985849154368, 0.0442774388174198, 0.0285313886289337, 0.0123412297999872,
+    ];
+    let half = 0.5 * ax;
+    let mut sum = 0.0;
+    for (&t, &w) in nodes.iter().zip(weights.iter()) {
+        let u = half * (t + 1.0);
+        sum += w * (-u * u).exp();
+    }
+    sign * (2.0 / PI.sqrt()) * half * sum
+}
+
+fn pw92_c_dual(rs: Dual7, zeta: Dual7) -> Dual7 {
+    let g_fn = |a: f64, a1: f64, b1: f64, b2: f64, b3: f64, b4: f64| -> Dual7 {
+        let r12 = rs.sqrt();
+        let r32 = rs * r12;
+        let r2 = rs * rs;
+        let q0 = (rs.scale(a1).add_c(1.0)).scale(-2.0 * a);
+        let q1 = (r12.scale(b1) + rs.scale(b2) + r32.scale(b3) + r2.scale(b4)).scale(2.0 * a);
+        let q2 = (Dual7::c(1.0) / q1).add_c(1.0).ln();
+        q0 * q2
+    };
+    let ep = g_fn(0.031_090_7, 0.213_70, 7.5957, 3.5876, 1.6382, 0.492_94);
+    let ef = g_fn(0.015_545_35, 0.205_48, 14.1189, 6.1977, 3.3662, 0.625_17);
+    let ac = g_fn(0.016_886_86, 0.111_25, 10.357, 3.6231, 0.880_26, 0.496_71).scale(-1.0);
+
+    let two_13_m1 = 2.0_f64.cbrt() - 1.0;
+    let fz_denom = 2.0 * two_13_m1;
+    let fdd0 = 4.0 / (9.0 * two_13_m1);
+
+    let opz = zeta.add_c(1.0);
+    let omz = Dual7::c(1.0) - zeta;
+    let fz = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0)).add_c(-2.0).scale(1.0 / fz_denom);
+    let z4 = zeta * zeta * zeta * zeta;
+    let omz4 = Dual7::c(1.0) - z4;
+    ep + ac * fz.scale(1.0 / fdd0) * omz4 + (ef - ep) * fz * z4
+}
+
+fn pbe_c_eps_dual(ra: Dual7, rb: Dual7, gaa: Dual7, gab: Dual7, gbb: Dual7) -> Dual7 {
+    const BETA: f64 = 0.066_724_550_603_149_22;
+    let gamma_p = (1.0 - std::f64::consts::LN_2) / (PI * PI);
+    let rho = ra + rb;
+    if rho.v <= 1.0e-18 {
+        return Dual7::c(0.0);
+    }
+    let gt = (gaa + gab.scale(2.0) + gbb).max_smooth(Dual7::c(0.0));
+    let rs = (Dual7::c(0.75 / PI) / rho).cbrt();
+    let zeta = ((ra - rb) / rho).max_smooth(Dual7::c(-1.0 + 1.0e-14));
+    let zeta = if zeta.v > 1.0 - 1.0e-14 {
+        Dual7::c(1.0 - 1.0e-14)
+    } else {
+        zeta
+    };
+    let ec_u = pw92_c_dual(rs, zeta);
+    if gt.v < 1.0e-32 {
+        return ec_u;
+    }
+    let phi = (zeta.add_c(1.0).powf(2.0 / 3.0) + (Dual7::c(1.0) - zeta).powf(2.0 / 3.0)).scale(0.5);
+    let phi3 = phi * phi * phi;
+    let kf = (rho.scale(3.0 * PI * PI)).cbrt();
+    let ks = kf.scale(4.0 / PI).sqrt();
+    let denom = phi * ks * rho;
+    let t2 = gt / (denom * denom).scale(4.0);
+    let a = Dual7::c(BETA / gamma_p) / (ec_u.scale(-1.0) / phi3.scale(gamma_p)).expm1();
+    let at2 = a * t2;
+    let h = phi3.scale(gamma_p)
+        * (((t2.scale(BETA / gamma_p) * (at2.add_c(1.0))) / (at2 * at2 + at2).add_c(1.0)).add_c(1.0)).ln();
+    ec_u + h
+}
+
+/// Evaluate **TPSS** (Tao, Perdew, Staroverov, Scuseria, PRL 91, 146401, 2003) Meta-GGA XC.
+pub fn evaluate_tpss_point(
+    rho_a: f64,
+    rho_b: f64,
+    gamma_aa: f64,
+    gamma_ab: f64,
+    gamma_bb: f64,
+    tau_a: f64,
+    tau_b: f64,
+) -> XcPointOutput {
+    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
+    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
+    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
+    let gab = Dual7::var(gamma_ab, 3);
+    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
+    let ta = Dual7::var(tau_a.max(1.0e-18), 5);
+    let tb = Dual7::var(tau_b.max(1.0e-18), 6);
+
+    let tpss_x_spin = |r: Dual7, g: Dual7, t: Dual7| -> Dual7 {
+        if r.v <= 1.0e-16 {
+            return Dual7::c(0.0);
+        }
+        let r2 = r.scale(2.0);
+        let g4 = g.scale(4.0);
+        let t2 = t.scale(2.0);
+        let kf = (r2.scale(3.0 * PI * PI)).cbrt();
+        let p = g4 / (kf * kf * r2 * r2).scale(4.0);
+        let tw = g4 / r2.scale(8.0);
+        let tu = kf * kf * r2.scale(0.3);
+        let tw_lim = g4.scale(1.0 / 16.0) / r;
+        let _ = tw_lim;
+        let z_raw = tw / t2.max_smooth(Dual7::c(1.0e-18));
+        let z = if z_raw.v > 1.0 { Dual7::c(1.0) } else { z_raw };
+        let alpha = ((t2 - tw) / tu).max_smooth(Dual7::c(0.0));
+        let qb = (alpha.add_c(-1.0)).scale(0.45) / (Dual7::c(1.0) + (alpha * alpha.add_c(-1.0)).scale(0.4)).sqrt()
+            + p.scale(2.0 / 3.0);
+        const KAPPA: f64 = 0.804;
+        const MU: f64 = 0.219_514_972_764_517_1;
+        const C_X: f64 = 1.59096;
+        const E_X: f64 = 1.537;
+        let se = E_X.sqrt();
+        let z2 = z * z;
+        let p2 = p * p;
+        let z06 = z.scale(0.6);
+        let x_num = (Dual7::c(10.0 / 81.0) + z2.scale(C_X) / (z2.add_c(1.0) * z2.add_c(1.0))) * p
+            + qb * qb.scale(146.0 / 2025.0)
+            - qb.scale(73.0 / 405.0) * (z06 * z06 + p2).scale(0.5).sqrt()
+            + p2.scale((100.0 / 6561.0) / KAPPA)
+            + (z06 * z06).scale(2.0 * se * (10.0 / 81.0))
+            + (p * p2).scale(E_X * MU);
+        let den = (p.scale(se)).add_c(1.0);
+        let x = x_num / (den * den);
+        let fx = Dual7::c(1.0 + KAPPA) - Dual7::c(KAPPA) / (x.scale(1.0 / KAPPA)).add_c(1.0);
+        let ex_lda = r2.powf(4.0 / 3.0).scale(-0.75 * (3.0 / PI).cbrt());
+        (ex_lda * fx).scale(0.5)
+    };
+
+    let ex = (if rho_a > 1.0e-16 { tpss_x_spin(ra, gaa, ta) } else { Dual7::c(0.0) })
+        + (if rho_b > 1.0e-16 { tpss_x_spin(rb, gbb, tb) } else { Dual7::c(0.0) });
+
+    // Correlation
+    let rho = ra + rb;
+    let gtot = (gaa + gab.scale(2.0) + gbb).max_smooth(Dual7::c(0.0));
+    let tau = ta + tb;
+    let tw = gtot / rho.scale(8.0);
+    let z_raw = tw / tau.max_smooth(Dual7::c(1.0e-18));
+    let z = if z_raw.v > 1.0 { Dual7::c(1.0) } else { z_raw };
+    let zeta = ((ra - rb) / rho).max_smooth(Dual7::c(-1.0 + 1.0e-14));
+    let zeta = if zeta.v > 1.0 - 1.0e-14 { Dual7::c(1.0 - 1.0e-14) } else { zeta };
+
+    let grad_z_x = rb * rb * gaa + ra * ra * gbb - (ra * rb * gab).scale(2.0);
+    let grad_zeta_sq = (grad_z_x.scale(4.0) / (rho * rho * rho * rho)).max_smooth(Dual7::c(0.0));
+    let xi2 = grad_zeta_sq / ((rho.scale(3.0 * PI * PI)).powf(2.0 / 3.0)).scale(4.0);
+    let z2 = zeta * zeta;
+    let z4 = z2 * z2;
+    let z6 = z4 * z2;
+    let cz0 = Dual7::c(0.53) + z2.scale(0.87) + z4.scale(0.50) + z6.scale(2.26);
+    let z_m43 = (zeta.add_c(1.0).powf(-4.0 / 3.0) + (Dual7::c(1.0) - zeta).powf(-4.0 / 3.0)).scale(0.5);
+    let c_den = (xi2 * z_m43).add_c(1.0);
+    let c_zx = cz0 / (c_den * c_den * c_den * c_den);
+
+    let ep_tot = pbe_c_eps_dual(ra, rb, gaa, gab, gbb);
+    let ep_a = if rho_a > 1.0e-16 {
+        pbe_c_eps_dual(ra, Dual7::c(0.0), gaa, Dual7::c(0.0), Dual7::c(0.0))
+    } else {
+        ep_tot
+    };
+    let ep_b = if rho_b > 1.0e-16 {
+        pbe_c_eps_dual(Dual7::c(0.0), rb, Dual7::c(0.0), Dual7::c(0.0), gbb)
+    } else {
+        ep_tot
+    };
+    let max_a = ep_a.max_smooth(ep_tot);
+    let max_b = ep_b.max_smooth(ep_tot);
+    let zc2 = z * z;
+    let ec_pkzb = ep_tot * (c_zx * zc2).add_c(1.0)
+        - (c_zx.add_c(1.0)) * zc2 * ((ra / rho) * max_a + (rb / rho) * max_b);
+    let ec = rho * ec_pkzb * (ec_pkzb * zc2 * z).scale(2.8).add_c(1.0);
+
+    let mut out = (ex + ec).to_output();
+    if rho_a <= 1.0e-16 {
+        out.v_rho_alpha = 0.0;
+        out.v_gamma_aa = 0.0;
+        out.v_tau_alpha = 0.0;
+    }
+    if rho_b <= 1.0e-16 {
+        out.v_rho_beta = 0.0;
+        out.v_gamma_bb = 0.0;
+        out.v_tau_beta = 0.0;
+    }
+    out
+}
+
+/// Evaluate **M06-2X** (Zhao & Truhlar, Theor. Chem. Acc. 120, 215, 2008) Meta-GGA DFT XC
+/// (`0.54` exact HF exchange handled separately by caller).
+pub fn evaluate_m062x_point(
+    rho_a: f64,
+    rho_b: f64,
+    gamma_aa: f64,
+    _gamma_ab: f64,
+    gamma_bb: f64,
+    tau_a: f64,
+    tau_b: f64,
+) -> XcPointOutput {
+    const A_X: [f64; 12] = [
+        4.600000e-01, -2.206052e-01, -9.431788e-02, 2.164494e+00, -2.556466e+00, -1.422133e+01,
+        1.555044e+01, 3.598078e+01, -2.722754e+01, -3.924093e+01, 1.522808e+01, 1.522227e+01,
+    ];
+    const C_OS: [f64; 5] = [8.833596e-01, 3.357972e+01, -7.043548e+01, 4.978271e+01, -1.852891e+01];
+    const C_SS: [f64; 5] = [3.097855e-01, -5.528642e+00, 1.347420e+01, -3.213623e+01, 2.846742e+01];
+    const D_OS: [f64; 5] = [1.166404e-01, -9.120847e-02, -6.726189e-02, 6.720580e-05, 8.448011e-04];
+    const D_SS: [f64; 5] = [6.902145e-01, 9.847204e-02, 2.214797e-01, -1.968264e-03, -6.775479e-03];
+
+    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
+    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
+    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
+    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
+    let ta = Dual7::var(tau_a.max(1.0e-18), 5);
+    let tb = Dual7::var(tau_b.max(1.0e-18), 6);
+
+    let cf2 = 0.6 * (6.0 * PI * PI).powf(2.0 / 3.0);
+    let cx_lsda = -1.5 * (0.75 / PI).cbrt();
+
+    let x_spin = |r: Dual7, g: Dual7, t_libxc: Dual7| -> Dual7 {
+        let tau = t_libxc.scale(2.0);
+        let tau_lsda = r.powf(5.0 / 3.0).scale(cf2);
+        let kf = (r.scale(6.0 * PI * PI)).cbrt();
+        let s2 = g / (kf * kf * r * r).scale(4.0);
+        let f_pbe = Dual7::c(1.804) - Dual7::c(0.804) / (s2.scale(0.219_514_972_764_517_1 / 0.804)).add_c(1.0);
+        let ex_lsda = r.powf(4.0 / 3.0).scale(cx_lsda);
+        let t_rat = tau_lsda / tau;
+        let w = (t_rat.add_c(-1.0)) / (t_rat.add_c(1.0));
+        let mut fw = Dual7::c(0.0);
+        let mut w_pow = Dual7::c(1.0);
+        for &c in &A_X {
+            fw = fw + w_pow.scale(c);
+            w_pow = w_pow * w;
+        }
+        ex_lsda * f_pbe * fw
+    };
+
+    let h_m06 = |d: &[f64; 5], alpha: f64, x2: Dual7, z: Dual7| -> Dual7 {
+        let gam = ((x2 + z).scale(alpha)).add_c(1.0);
+        let gam2 = gam * gam;
+        let gam3 = gam2 * gam;
+        Dual7::c(d[0]) / gam
+            + (x2.scale(d[1]) + z.scale(d[2])) / gam2
+            + (x2 * x2.scale(d[3]) + x2 * z.scale(d[4])) / gam3
+    };
+
+    let poly_u = |c: &[f64; 5], u: Dual7| -> Dual7 {
+        let mut s = Dual7::c(0.0);
+        let mut p = Dual7::c(1.0);
+        for &k in c {
+            s = s + p.scale(k);
+            p = p * u;
+        }
+        s
+    };
+
+    let r83 = |r: Dual7| r.powf(8.0 / 3.0);
+    let r53 = |r: Dual7| r.powf(5.0 / 3.0);
+    let xa2 = gaa / r83(ra);
+    let xb2 = gbb / r83(rb);
+    let za = ta.scale(2.0) / r53(ra) - Dual7::c(cf2);
+    let zb = tb.scale(2.0) / r53(rb) - Dual7::c(cf2);
+
+    let ex = (if rho_a > 1.0e-16 { x_spin(ra, gaa, ta) } else { Dual7::c(0.0) })
+        + (if rho_b > 1.0e-16 { x_spin(rb, gbb, tb) } else { Dual7::c(0.0) });
+
+    let pw_ss = |r: Dual7| -> Dual7 {
+        let rs = (Dual7::c(0.75 / PI) / r).cbrt();
+        r * pw92_c_dual(rs, Dual7::c(1.0))
+    };
+
+    let ec_aa = if rho_a > 1.0e-16 { pw_ss(ra) } else { Dual7::c(0.0) };
+    let ec_bb = if rho_b > 1.0e-16 { pw_ss(rb) } else { Dual7::c(0.0) };
+    let ec_ab = if rho_a > 1.0e-16 && rho_b > 1.0e-16 {
+        let rho = ra + rb;
+        let rs = (Dual7::c(0.75 / PI) / rho).cbrt();
+        let zeta = (ra - rb) / rho;
+        rho * pw92_c_dual(rs, zeta) - ec_aa - ec_bb
+    } else {
+        Dual7::c(0.0)
+    };
+
+    let mut ec = Dual7::c(0.0);
+    if rho_a > 1.0e-16 {
+        let da_si = Dual7::c(1.0) - xa2 / (za.add_c(cf2)).scale(4.0);
+        let ua = xa2.scale(0.06) / (xa2.scale(0.06)).add_c(1.0);
+        ec = ec + ec_aa * da_si * (poly_u(&C_SS, ua) + h_m06(&D_SS, 0.005_150_88, xa2, za));
+    }
+    if rho_b > 1.0e-16 {
+        let db_si = Dual7::c(1.0) - xb2 / (zb.add_c(cf2)).scale(4.0);
+        let ub = xb2.scale(0.06) / (xb2.scale(0.06)).add_c(1.0);
+        ec = ec + ec_bb * db_si * (poly_u(&C_SS, ub) + h_m06(&D_SS, 0.005_150_88, xb2, zb));
+    }
+    if rho_a > 1.0e-16 && rho_b > 1.0e-16 {
+        let xab2 = xa2 + xb2;
+        let zab = za + zb;
+        let uos = xab2.scale(0.0031) / (xab2.scale(0.0031)).add_c(1.0);
+        ec = ec + ec_ab * (poly_u(&C_OS, uos) + h_m06(&D_OS, 0.003_049_66, xab2, zab));
+    }
+
+    let mut out = (ex + ec).to_output();
+    if rho_a <= 1.0e-16 {
+        out.v_rho_alpha = 0.0;
+        out.v_gamma_aa = 0.0;
+        out.v_tau_alpha = 0.0;
+    }
+    if rho_b <= 1.0e-16 {
+        out.v_rho_beta = 0.0;
+        out.v_gamma_bb = 0.0;
+        out.v_tau_beta = 0.0;
+    }
+    out
+}
+
+/// Evaluate **wB97X-D** (Chai & Head-Gordon, PCCP 10, 6615, 2008) short-range DFT exchange + B97 correlation
+/// ($\omega = 0.2\ a_0^{-1}$, $c_x^{\text{SR}} = 0.222036$, $c_x^{\text{LR}} = 1.0$ handled via RSH 2e integrals).
+pub fn evaluate_wb97xd_point(
+    rho_a: f64,
+    rho_b: f64,
+    gamma_aa: f64,
+    _gamma_ab: f64,
+    gamma_bb: f64,
+) -> XcPointOutput {
+    const OMEGA: f64 = 0.2;
+    const C_X: [f64; 5] = [0.777964, 0.661160, 0.574541, -5.25671, 11.6304];
+    const C_CSS: [f64; 5] = [1.0, -6.90539, 31.3343, -51.0533, 26.4423];
+    const C_COS: [f64; 5] = [1.0, 1.79413, -12.0477, 14.0847, -8.50809];
+
+    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
+    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
+    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
+    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
+
+    let poly5 = |c: &[f64; 5], u: Dual7| -> Dual7 {
+        let mut s = Dual7::c(0.0);
+        let mut p = Dual7::c(1.0);
+        for &k in c {
+            s = s + p.scale(k);
+            p = p * u;
+        }
+        s
+    };
+
+    let sr_x_spin = |r: Dual7, g: Dual7| -> Dual7 {
+        let r2 = r.scale(2.0);
+        let kf = (r2.scale(3.0 * PI * PI)).cbrt();
+        let a = Dual7::c(OMEGA) / kf.scale(2.0);
+        let ex_lda = r2.powf(4.0 / 3.0).scale(-0.75 * (3.0 / PI).cbrt());
+        let att = if a.v < 1.0e-6 {
+            let a2 = a * a;
+            Dual7::c(1.0) - a.scale(8.0 / 3.0) + a2.scale(2.0) - (a2 * a2).scale(2.0 / 3.0)
+        } else {
+            let inv_2a = Dual7::c(0.5) / a;
+            let t = (inv_2a * inv_2a).scale(-1.0).exp();
+            let a2 = a * a;
+            let a3 = a2 * a;
+            let bracket = (inv_2a.erf()).scale(PI.sqrt())
+                + (a.scale(2.0) - a3.scale(4.0)) * t
+                - a.scale(3.0)
+                + a3.scale(4.0);
+            Dual7::c(1.0) - a.scale(8.0 / 3.0) * bracket
+        };
+        let s2 = g / r.powf(8.0 / 3.0);
+        let u = s2.scale(0.004) / (s2.scale(0.004)).add_c(1.0);
+        (ex_lda * att * poly5(&C_X, u)).scale(0.5)
+    };
+
+    let ex = (if rho_a > 1.0e-16 { sr_x_spin(ra, gaa) } else { Dual7::c(0.0) })
+        + (if rho_b > 1.0e-16 { sr_x_spin(rb, gbb) } else { Dual7::c(0.0) });
+
+    let pw_ss = |r: Dual7| -> Dual7 {
+        let rs = (Dual7::c(0.75 / PI) / r).cbrt();
+        r * pw92_c_dual(rs, Dual7::c(1.0))
+    };
+    let ec_aa = if rho_a > 1.0e-16 { pw_ss(ra) } else { Dual7::c(0.0) };
+    let ec_bb = if rho_b > 1.0e-16 { pw_ss(rb) } else { Dual7::c(0.0) };
+    let ec_ab = if rho_a > 1.0e-16 && rho_b > 1.0e-16 {
+        let rho = ra + rb;
+        let rs = (Dual7::c(0.75 / PI) / rho).cbrt();
+        let zeta = (ra - rb) / rho;
+        rho * pw92_c_dual(rs, zeta) - ec_aa - ec_bb
+    } else {
+        Dual7::c(0.0)
+    };
+
+    let sa2 = gaa / ra.powf(8.0 / 3.0);
+    let sb2 = gbb / rb.powf(8.0 / 3.0);
+    let mut ec = Dual7::c(0.0);
+    if rho_a > 1.0e-16 {
+        let u = sa2.scale(0.2) / (sa2.scale(0.2)).add_c(1.0);
+        ec = ec + ec_aa * poly5(&C_CSS, u);
+    }
+    if rho_b > 1.0e-16 {
+        let u = sb2.scale(0.2) / (sb2.scale(0.2)).add_c(1.0);
+        ec = ec + ec_bb * poly5(&C_CSS, u);
+    }
+    if rho_a > 1.0e-16 && rho_b > 1.0e-16 {
+        let sab2 = (sa2 + sb2).scale(0.5);
+        let uos = sab2.scale(0.006) / (sab2.scale(0.006)).add_c(1.0);
+        ec = ec + ec_ab * poly5(&C_COS, uos);
+    }
+
+    let mut out = (ex + ec).to_output();
+    if rho_a <= 1.0e-16 {
+        out.v_rho_alpha = 0.0;
+        out.v_gamma_aa = 0.0;
+    }
+    if rho_b <= 1.0e-16 {
+        out.v_rho_beta = 0.0;
+        out.v_gamma_bb = 0.0;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn meta_gga_and_wb97xd_match_libxc_and_finite_differences() {
+        let ra = 0.15;
+        let rb = 0.07;
+        let gaa = 0.04;
+        let gab = 0.015;
+        let gbb = 0.01;
+        let ta = 0.08;
+        let tb = 0.03;
+
+        let tpss = evaluate_tpss_point(ra, rb, gaa, gab, gbb, ta, tb);
+        assert!((tpss.e_xc - (-0.117_100_072_450)).abs() < 1.0e-5, "TPSS e_xc={}", tpss.e_xc);
+
+        let m062x = evaluate_m062x_point(ra, rb, gaa, gab, gbb, ta, tb);
+        assert!((m062x.e_xc - (-0.047_916_457_361)).abs() < 5.0e-7, "M06-2X e_xc={}", m062x.e_xc);
+
+        let wb97 = evaluate_wb97xd_point(ra, rb, gaa, gab, gbb);
+        assert!((wb97.e_xc - (-0.072_337_892_853)).abs() < 2.0e-7, "wB97X-D e_xc={}", wb97.e_xc);
+
+        // Verify analytical Dual7 partial derivatives against central finite differences
+        let h = 1.0e-6;
+        for (name, eval_fn) in [
+            (
+                "TPSS",
+                evaluate_tpss_point as fn(f64, f64, f64, f64, f64, f64, f64) -> XcPointOutput,
+            ),
+            ("M06-2X", evaluate_m062x_point),
+        ] {
+            let p = eval_fn(ra, rb, gaa, gab, gbb, ta, tb);
+            let dra = (eval_fn(ra + h, rb, gaa, gab, gbb, ta, tb).e_xc
+                - eval_fn(ra - h, rb, gaa, gab, gbb, ta, tb).e_xc)
+                / (2.0 * h);
+            let dgaa = (eval_fn(ra, rb, gaa + h, gab, gbb, ta, tb).e_xc
+                - eval_fn(ra, rb, gaa - h, gab, gbb, ta, tb).e_xc)
+                / (2.0 * h);
+            let dta = (eval_fn(ra, rb, gaa, gab, gbb, ta + h, tb).e_xc
+                - eval_fn(ra, rb, gaa, gab, gbb, ta - h, tb).e_xc)
+                / (2.0 * h);
+            assert!((p.v_rho_alpha - dra).abs() < 1.0e-8, "{name} v_ra");
+            assert!((p.v_gamma_aa - dgaa).abs() < 1.0e-8, "{name} v_gaa");
+            assert!((p.v_tau_alpha - dta).abs() < 1.0e-8, "{name} v_ta");
+        }
+    }
+}

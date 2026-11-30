@@ -1,0 +1,28 @@
+[package]
+name = "openqc-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Gaussian-16W-inspired standalone desktop control center, batch queue, and live output monitor for OpenQC-RS."
+
+[[bin]]
+name = "openqc-gui"
+path = "src/main.rs"
+
+[dependencies]
+basis-sets.workspace = true
+compute-backend.workspace = true
+eframe.workspace = true
+egui.workspace = true
+egui_plot.workspace = true
+input-parser.workspace = true
+geometry-optimizer.workspace = true
+job-runner.workspace = true
+linear-algebra.workspace = true
+molecule-model.workspace = true
+output-writer.workspace = true
+quantum-types.workspace = true
+rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+vibrations.workspace = true

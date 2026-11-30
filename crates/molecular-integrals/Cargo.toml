@@ -1,0 +1,13 @@
+[package]
+name = "molecular-integrals"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust analytical Cartesian and Spherical GTO one- and two-electron molecular integrals."
+
+[dependencies]
+basis-sets.workspace = true
+linear-algebra.workspace = true
+molecule-model.workspace = true
+quantum-types.workspace = true
+rayon.workspace = true

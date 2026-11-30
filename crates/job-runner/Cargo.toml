@@ -1,0 +1,25 @@
+[package]
+name = "job-runner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared OpenQC-RS calculation orchestrator and live progress streamer for CLI, JSON-RPC, and Desktop GUI."
+
+[dependencies]
+basis-sets.workspace = true
+compute-backend.workspace = true
+correlation-methods.workspace = true
+dft-core.workspace = true
+geometry-optimizer.workspace = true
+gradients.workspace = true
+input-parser.workspace = true
+linear-algebra.workspace = true
+molecular-integrals.workspace = true
+molecule-model.workspace = true
+output-writer.workspace = true
+quantum-types.workspace = true
+scf-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+solvation.workspace = true
+vibrations.workspace = true

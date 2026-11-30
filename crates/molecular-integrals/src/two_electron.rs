@@ -1,0 +1,612 @@
+//! Pure-Rust analytical two-electron repulsion integrals $(\mu\nu|\lambda\sigma)$,
+//! Schwarz screening bounds, and 8-fold symmetric parallel Fock ($J/K$) contraction.
+
+use basis_sets::{BasisSet, ContractedShell, cartesian_normalization, cartesian_tuples};
+use linear_algebra::Matrix64;
+use quantum_types::Result;
+use rayon::prelude::*;
+
+use crate::hermite::{HermiteCoulombTable, hermite_e_1d};
+use crate::spherical::cartesian_to_spherical_matrix;
+
+/// Shell-pair Schwarz screening matrix $Q_{IJ} = \max_{\mu \in I, \nu \in J} \sqrt{(\mu\nu|\mu\nu)}$.
+#[derive(Debug, Clone)]
+pub struct SchwarzMatrix {
+    n_shells: usize,
+    values: Vec<f64>,
+    pub max_q: f64,
+}
+
+impl SchwarzMatrix {
+    /// Compute exact Schwarz upper bounds for all shell pairs in parallel.
+    pub fn compute(basis: &BasisSet) -> Result<Self> {
+        let ns = basis.shells.len();
+        let pairs: Vec<(usize, usize)> = (0..ns)
+            .flat_map(|i| (0..=i).map(move |j| (i, j)))
+            .collect();
+
+        let pair_vals: Result<Vec<(usize, usize, f64)>> = pairs
+            .into_par_iter()
+            .map(|(i, j)| {
+                let sa = &basis.shells[i];
+                let sb = &basis.shells[j];
+                let eri = shell_quartet_eri(sa, sb, sa, sb)?;
+                let na = sa.n_functions();
+                let nb = sb.n_functions();
+                let mut max_diag = 0.0_f64;
+                for a in 0..na {
+                    for b in 0..nb {
+                        let idx = ((a * nb + b) * na + a) * nb + b;
+                        max_diag = max_diag.max(eri[idx].abs());
+                    }
+                }
+                Ok((i, j, max_diag.sqrt()))
+            })
+            .collect();
+
+        let mut values = vec![0.0; ns * ns];
+        let mut max_q = 0.0_f64;
+        for (i, j, q) in pair_vals? {
+            values[i * ns + j] = q;
+            values[j * ns + i] = q;
+            max_q = max_q.max(q);
+        }
+
+        Ok(Self {
+            n_shells: ns,
+            values,
+            max_q,
+        })
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn get(&self, i: usize, j: usize) -> f64 {
+        self.values[i * self.n_shells + j]
+    }
+}
+
+/// Evaluate a shell quartet $(AB|CD)$ in chemist's notation, returning a flat buffer
+/// indexed as `((a * nb + b) * nc + c) * nd + d`.
+pub fn shell_quartet_eri(
+    sa: &ContractedShell,
+    sb: &ContractedShell,
+    sc: &ContractedShell,
+    sd: &ContractedShell,
+) -> Result<Vec<f64>> {
+    shell_quartet_eri_omega(sa, sb, sc, sd, None)
+}
+
+/// Evaluate either standard $1/r_{12}$ (`omega == None`) or long-range $\text{erf}(\omega r_{12})/r_{12}$
+/// (`omega == Some(w)`) shell quartet $(AB|CD)$ in chemist's notation.
+pub fn shell_quartet_eri_omega(
+    sa: &ContractedShell,
+    sb: &ContractedShell,
+    sc: &ContractedShell,
+    sd: &ContractedShell,
+    omega: Option<f64>,
+) -> Result<Vec<f64>> {
+    let tuples_a = cartesian_tuples(sa.angular_momentum.0);
+    let tuples_b = cartesian_tuples(sb.angular_momentum.0);
+    let tuples_c = cartesian_tuples(sc.angular_momentum.0);
+    let tuples_d = cartesian_tuples(sd.angular_momentum.0);
+
+    let nca = tuples_a.len();
+    let ncb = tuples_b.len();
+    let ncc = tuples_c.len();
+    let ncd = tuples_d.len();
+
+    let mut cart = vec![0.0; nca * ncb * ncc * ncd];
+
+    let a_pos = sa.center_bohr.0;
+    let b_pos = sb.center_bohr.0;
+    let c_pos = sc.center_bohr.0;
+    let d_pos = sd.center_bohr.0;
+
+    let l_ab = (sa.angular_momentum.0 + sb.angular_momentum.0) as usize;
+    let l_cd = (sc.angular_momentum.0 + sd.angular_momentum.0) as usize;
+    let l_tot = l_ab + l_cd;
+
+    let la = sa.angular_momentum.0 as usize;
+    let lb = sb.angular_momentum.0 as usize;
+    let lc = sc.angular_momentum.0 as usize;
+    let ld = sd.angular_momentum.0 as usize;
+
+    for pa in &sa.primitives {
+        for pb in &sb.primitives {
+            let p = pa.exponent + pb.exponent;
+            let px = (pa.exponent * a_pos[0] + pb.exponent * b_pos[0]) / p;
+            let py = (pa.exponent * a_pos[1] + pb.exponent * b_pos[1]) / p;
+            let pz = (pa.exponent * a_pos[2] + pb.exponent * b_pos[2]) / p;
+
+            let ex_ab = hermite_e_1d(la, lb, pa.exponent, pb.exponent, a_pos[0], b_pos[0]);
+            let ey_ab = hermite_e_1d(la, lb, pa.exponent, pb.exponent, a_pos[1], b_pos[1]);
+            let ez_ab = hermite_e_1d(la, lb, pa.exponent, pb.exponent, a_pos[2], b_pos[2]);
+            let wab = pa.coefficient * pb.coefficient;
+
+            for pc in &sc.primitives {
+                for pd in &sd.primitives {
+                    let q = pc.exponent + pd.exponent;
+                    let qx = (pc.exponent * c_pos[0] + pd.exponent * d_pos[0]) / q;
+                    let qy = (pc.exponent * c_pos[1] + pd.exponent * d_pos[1]) / q;
+                    let qz = (pc.exponent * c_pos[2] + pd.exponent * d_pos[2]) / q;
+
+                    let ex_cd = hermite_e_1d(lc, ld, pc.exponent, pd.exponent, c_pos[0], d_pos[0]);
+                    let ey_cd = hermite_e_1d(lc, ld, pc.exponent, pd.exponent, c_pos[1], d_pos[1]);
+                    let ez_cd = hermite_e_1d(lc, ld, pc.exponent, pd.exponent, c_pos[2], d_pos[2]);
+
+                    let rho = p * q / (p + q);
+                    let prefactor =
+                        2.0 * std::f64::consts::PI.powf(2.5) / (p * q * (p + q).sqrt());
+                    let r_tab = match omega {
+                        Some(w) => HermiteCoulombTable::compute_erf_attenuated(
+                            l_tot,
+                            rho,
+                            [px - qx, py - qy, pz - qz],
+                            w,
+                        ),
+                        None => HermiteCoulombTable::compute(
+                            l_tot,
+                            rho,
+                            [px - qx, py - qy, pz - qz],
+                        ),
+                    };
+
+                    let wabcd = wab * pc.coefficient * pd.coefficient * prefactor;
+
+                    // Pre-contract CD Hermite factors into intermediate array per (t, u, v, ic, id)
+                    let dim_ab = l_ab + 1;
+                    let mut cd_terms = vec![0.0; ncc * ncd * dim_ab * dim_ab * dim_ab];
+                    for (ic, &[cx, cy, cz]) in tuples_c.iter().enumerate() {
+                        let nc_norm = cartesian_normalization(pc.exponent, cx, cy, cz);
+                        let cx = cx as usize;
+                        let cy = cy as usize;
+                        let cz = cz as usize;
+                        for (id, &[dx, dy, dz]) in tuples_d.iter().enumerate() {
+                            let nd_norm = cartesian_normalization(pd.exponent, dx, dy, dz);
+                            let wcd_norm = wabcd * nc_norm * nd_norm;
+                            let base_cd = (ic * ncd + id) * dim_ab * dim_ab * dim_ab;
+
+                            let dx = dx as usize;
+                            let dy = dy as usize;
+                            let dz = dz as usize;
+
+                            for tau in 0..=(cx + dx) {
+                                let sign_t = if tau % 2 == 0 { 1.0 } else { -1.0 };
+                                let etau = sign_t * ex_cd.get(cx, dx, tau);
+                                for nu in 0..=(cy + dy) {
+                                    let sign_u = if nu % 2 == 0 { 1.0 } else { -1.0 };
+                                    let enu = sign_u * ey_cd.get(cy, dy, nu);
+                                    for phi in 0..=(cz + dz) {
+                                        let sign_v = if phi % 2 == 0 { 1.0 } else { -1.0 };
+                                        let w_herm = wcd_norm * etau * enu * sign_v * ez_cd.get(cz, dz, phi);
+                                        if w_herm.abs() < 1.0e-20 {
+                                            continue;
+                                        }
+                                        for t in 0..=l_ab {
+                                            for u in 0..=(l_ab - t) {
+                                                for v in 0..=(l_ab - t - u) {
+                                                    let idx = base_cd + (t * dim_ab + u) * dim_ab + v;
+                                                    cd_terms[idx] += w_herm * r_tab.get(t + tau, u + nu, v + phi);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    for (ia, &[ax, ay, az]) in tuples_a.iter().enumerate() {
+                        let na_norm = cartesian_normalization(pa.exponent, ax, ay, az);
+                        let ax = ax as usize;
+                        let ay = ay as usize;
+                        let az = az as usize;
+                        for (ib, &[bx, by, bz]) in tuples_b.iter().enumerate() {
+                            let nb_norm = cartesian_normalization(pb.exponent, bx, by, bz);
+                            let wab_norm = na_norm * nb_norm;
+                            let ab_stride = (ia * ncb + ib) * ncc * ncd;
+
+                            let bx = bx as usize;
+                            let by = by as usize;
+                            let bz = bz as usize;
+
+                            for t in 0..=(ax + bx) {
+                                let et = wab_norm * ex_ab.get(ax, bx, t);
+                                for u in 0..=(ay + by) {
+                                    let etu = et * ey_ab.get(ay, by, u);
+                                    for v in 0..=(az + bz) {
+                                        let etuv = etu * ez_ab.get(az, bz, v);
+                                        if etuv.abs() < 1.0e-20 {
+                                            continue;
+                                        }
+                                        let tuv_off = (t * dim_ab + u) * dim_ab + v;
+                                        for icd in 0..(ncc * ncd) {
+                                            let c_off = icd * dim_ab * dim_ab * dim_ab + tuv_off;
+                                            cart[ab_stride + icd] += etuv * cd_terms[c_off];
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    transform_quartet_if_spherical(sa, sb, sc, sd, nca, ncb, ncc, ncd, cart)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn transform_quartet_if_spherical(
+    sa: &ContractedShell,
+    sb: &ContractedShell,
+    sc: &ContractedShell,
+    sd: &ContractedShell,
+    nca: usize,
+    ncb: usize,
+    ncc: usize,
+    ncd: usize,
+    cart: Vec<f64>,
+) -> Result<Vec<f64>> {
+    let shells = [sa, sb, sc, sd];
+    let ncarts = [nca, ncb, ncc, ncd];
+    let needs: Vec<bool> = shells
+        .iter()
+        .map(|s| s.is_spherical && s.angular_momentum.0 >= 2)
+        .collect();
+    if needs.iter().all(|&b| !b) {
+        return Ok(cart);
+    }
+
+    let mut mats: [Option<Vec<f64>>; 4] = [None, None, None, None];
+    let mut nout = ncarts;
+    for k in 0..4 {
+        if needs[k] {
+            let (rows, cols, m) = cartesian_to_spherical_matrix(shells[k].angular_momentum.0)?;
+            debug_assert_eq!(cols, ncarts[k]);
+            nout[k] = rows;
+            mats[k] = Some(m);
+        }
+    }
+
+    // Transform one index at a time to keep complexity O(N^4) rather than O(N^8)
+    let t0 = transform_axis_0(&cart, ncarts[0], nout[0], ncarts[1] * ncarts[2] * ncarts[3], mats[0].as_deref());
+    let t1 = transform_axis_1(&t0, nout[0], ncarts[1], nout[1], ncarts[2] * ncarts[3], mats[1].as_deref());
+    let t2 = transform_axis_1(&t1, nout[0] * nout[1], ncarts[2], nout[2], ncarts[3], mats[2].as_deref());
+    let t3 = transform_axis_last(&t2, nout[0] * nout[1] * nout[2], ncarts[3], nout[3], mats[3].as_deref());
+    Ok(t3)
+}
+
+fn transform_axis_0(src: &[f64], in0: usize, out0: usize, rest: usize, mat: Option<&[f64]>) -> Vec<f64> {
+    let Some(m) = mat else {
+        return src.to_vec();
+    };
+    let mut dst = vec![0.0; out0 * rest];
+    for o in 0..out0 {
+        for i in 0..in0 {
+            let w = m[o * in0 + i];
+            if w == 0.0 {
+                continue;
+            }
+            let src_slice = &src[i * rest..(i + 1) * rest];
+            let dst_slice = &mut dst[o * rest..(o + 1) * rest];
+            for r in 0..rest {
+                dst_slice[r] += w * src_slice[r];
+            }
+        }
+    }
+    dst
+}
+
+fn transform_axis_1(
+    src: &[f64],
+    outer: usize,
+    in1: usize,
+    out1: usize,
+    inner: usize,
+    mat: Option<&[f64]>,
+) -> Vec<f64> {
+    let Some(m) = mat else {
+        return src.to_vec();
+    };
+    let mut dst = vec![0.0; outer * out1 * inner];
+    for a in 0..outer {
+        for o in 0..out1 {
+            let dst_base = (a * out1 + o) * inner;
+            for i in 0..in1 {
+                let w = m[o * in1 + i];
+                if w == 0.0 {
+                    continue;
+                }
+                let src_base = (a * in1 + i) * inner;
+                for r in 0..inner {
+                    dst[dst_base + r] += w * src[src_base + r];
+                }
+            }
+        }
+    }
+    dst
+}
+
+fn transform_axis_last(src: &[f64], outer: usize, in_last: usize, out_last: usize, mat: Option<&[f64]>) -> Vec<f64> {
+    let Some(m) = mat else {
+        return src.to_vec();
+    };
+    let mut dst = vec![0.0; outer * out_last];
+    for a in 0..outer {
+        let s_base = a * in_last;
+        let d_base = a * out_last;
+        for o in 0..out_last {
+            let mut acc = 0.0;
+            for i in 0..in_last {
+                acc += m[o * in_last + i] * src[s_base + i];
+            }
+            dst[d_base + o] = acc;
+        }
+    }
+    dst
+}
+
+/// Build the full 4-index ERI tensor (only for small validation systems, $N_{\text{basis}} \le 40$)
+/// using 8-fold permutational symmetry.
+pub fn compute_eri_tensor(basis: &BasisSet) -> Result<Vec<f64>> {
+    compute_eri_tensor_omega(basis, None)
+}
+
+/// Build the full 4-index ERI tensor using $1/r_{12}$ (`None`) or $\text{erf}(\omega r_{12})/r_{12}$ (`Some(omega)`).
+pub fn compute_eri_tensor_omega(basis: &BasisSet, omega: Option<f64>) -> Result<Vec<f64>> {
+    let n = basis.n_basis();
+    let ns = basis.shells.len();
+    let mut tensor = vec![0.0; n * n * n * n];
+
+    for i in 0..ns {
+        let si = &basis.shells[i];
+        let oi = basis.shell_ao_offsets[i];
+        let ni = si.n_functions();
+        for j in 0..=i {
+            let sj = &basis.shells[j];
+            let oj = basis.shell_ao_offsets[j];
+            let nj = sj.n_functions();
+            let ij = i * (i + 1) / 2 + j;
+
+            for k in 0..ns {
+                let sk = &basis.shells[k];
+                let ok = basis.shell_ao_offsets[k];
+                let nk = sk.n_functions();
+                for l in 0..=k {
+                    let kl = k * (k + 1) / 2 + l;
+                    if kl > ij {
+                        continue;
+                    }
+                    let sl = &basis.shells[l];
+                    let ol = basis.shell_ao_offsets[l];
+                    let nl = sl.n_functions();
+
+                    let block = shell_quartet_eri_omega(si, sj, sk, sl, omega)?;
+                    for a in 0..ni {
+                        let p = oi + a;
+                        for b in 0..nj {
+                            let q = oj + b;
+                            for c in 0..nk {
+                                let r = ok + c;
+                                for d in 0..nl {
+                                    let s = ol + d;
+                                    let val = block[((a * nj + b) * nk + c) * nl + d];
+                                    set_8fold(&mut tensor, n, p, q, r, s, val);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(tensor)
+}
+
+#[inline]
+fn set_8fold(t: &mut [f64], n: usize, p: usize, q: usize, r: usize, s: usize, val: f64) {
+    let put = |t: &mut [f64], a: usize, b: usize, c: usize, d: usize| {
+        t[((a * n + b) * n + c) * n + d] = val;
+    };
+    put(t, p, q, r, s);
+    put(t, q, p, r, s);
+    put(t, p, q, s, r);
+    put(t, q, p, s, r);
+    put(t, r, s, p, q);
+    put(t, s, r, p, q);
+    put(t, r, s, q, p);
+    put(t, s, r, q, p);
+}
+
+/// Build integral-direct Coulomb ($J$) and Exchange ($K$) matrices in parallel using
+/// Schwarz screening and 8-fold shell symmetry:
+/// $$J_{\mu\nu} = \sum_{\lambda\sigma} P_{\lambda\sigma} (\mu\nu|\lambda\sigma), \qquad K_{\mu\nu} = \sum_{\lambda\sigma} P_{\lambda\sigma} (\mu\lambda|\nu\sigma)$$
+pub fn build_jk_direct(
+    basis: &BasisSet,
+    schwarz: &SchwarzMatrix,
+    density: &Matrix64,
+    eri_threshold: f64,
+) -> Result<(Matrix64, Matrix64)> {
+    build_jk_direct_omega(basis, schwarz, density, eri_threshold, None)
+}
+
+/// Build long-range $\text{erf}(\omega r_{12})/r_{12}$ Exchange matrix $K^{\text{LR}}(\omega)$
+/// for range-separated hybrid functionals (e.g., $\omega$B97X-D).
+pub fn build_k_lr_direct(
+    basis: &BasisSet,
+    schwarz: &SchwarzMatrix,
+    density: &Matrix64,
+    eri_threshold: f64,
+    omega: f64,
+) -> Result<Matrix64> {
+    let (_, k_lr) = build_jk_direct_omega(basis, schwarz, density, eri_threshold, Some(omega))?;
+    Ok(k_lr)
+}
+
+fn build_jk_direct_omega(
+    basis: &BasisSet,
+    schwarz: &SchwarzMatrix,
+    density: &Matrix64,
+    eri_threshold: f64,
+    omega: Option<f64>,
+) -> Result<(Matrix64, Matrix64)> {
+    let n = basis.n_basis();
+    let ns = basis.shells.len();
+    let mut quartets = Vec::new();
+    for i in 0..ns {
+        for j in 0..=i {
+            let ij = i * (i + 1) / 2 + j;
+            let q_ij = schwarz.get(i, j);
+            if q_ij * schwarz.max_q < eri_threshold {
+                continue;
+            }
+            for k in 0..ns {
+                for l in 0..=k {
+                    let kl = k * (k + 1) / 2 + l;
+                    if kl > ij {
+                        continue;
+                    }
+                    if q_ij * schwarz.get(k, l) >= eri_threshold {
+                        quartets.push((i, j, k, l));
+                    }
+                }
+            }
+        }
+    }
+
+    let (j_flat, k_flat) = quartets
+        .into_par_iter()
+        .try_fold(
+            || (vec![0.0; n * n], vec![0.0; n * n]),
+            |(mut j_acc, mut k_acc), (i, j, k, l)| -> Result<(Vec<f64>, Vec<f64>)> {
+                let si = &basis.shells[i];
+                let sj = &basis.shells[j];
+                let sk = &basis.shells[k];
+                let sl = &basis.shells[l];
+                let block = shell_quartet_eri_omega(si, sj, sk, sl, omega)?;
+
+                let oi = basis.shell_ao_offsets[i];
+                let oj = basis.shell_ao_offsets[j];
+                let ok = basis.shell_ao_offsets[k];
+                let ol = basis.shell_ao_offsets[l];
+                let ni = si.n_functions();
+                let nj = sj.n_functions();
+                let nk = sk.n_functions();
+                let nl = sl.n_functions();
+
+                let ij_eq = i == j;
+                let kl_eq = k == l;
+                let ij_kl_eq = (i == k) && (j == l);
+
+                for a in 0..ni {
+                    let p = oi + a;
+                    for b in 0..nj {
+                        let q = oj + b;
+                        if ij_eq && q > p {
+                            continue;
+                        }
+                        let pq = p * (p + 1) / 2 + q;
+                        for c in 0..nk {
+                            let r = ok + c;
+                            for d in 0..nl {
+                                let s = ol + d;
+                                if kl_eq && s > r {
+                                    continue;
+                                }
+                                let rs = r * (r + 1) / 2 + s;
+                                if ij_kl_eq && rs > pq {
+                                    continue;
+                                }
+                                let eri = block[((a * nj + b) * nk + c) * nl + d];
+                                if eri.abs() < 1.0e-18 {
+                                    continue;
+                                }
+                                accumulate_jk_8fold(
+                                    &mut j_acc,
+                                    &mut k_acc,
+                                    density,
+                                    n,
+                                    p,
+                                    q,
+                                    r,
+                                    s,
+                                    eri,
+                                );
+                            }
+                        }
+                    }
+                }
+                Ok((j_acc, k_acc))
+            },
+        )
+        .try_reduce(
+            || (vec![0.0; n * n], vec![0.0; n * n]),
+            |(mut ja, mut ka), (jb, kb)| {
+                for idx in 0..ja.len() {
+                    ja[idx] += jb[idx];
+                    ka[idx] += kb[idx];
+                }
+                Ok((ja, ka))
+            },
+        )?;
+
+    Ok((
+        Matrix64::from_row_major(n, n, &j_flat)?,
+        Matrix64::from_row_major(n, n, &k_flat)?,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn accumulate_jk_8fold(
+    j_mat: &mut [f64],
+    k_mat: &mut [f64],
+    d: &Matrix64,
+    n: usize,
+    p: usize,
+    q: usize,
+    r: usize,
+    s: usize,
+    eri: f64,
+) {
+    //Canonical unique index symmetries for p>=q, r>=s, (pq)>=(rs)
+    let pq_deg = if p == q { 1.0 } else { 2.0 };
+    let rs_deg = if r == s { 1.0 } else { 2.0 };
+    let same_pair = (p == r) && (q == s);
+
+    // Coulomb J: J_pq += D_rs * (pq|rs)
+    j_mat[p * n + q] += rs_deg * d.get(r, s) * eri;
+    if p != q {
+        j_mat[q * n + p] += rs_deg * d.get(r, s) * eri;
+    }
+    if !same_pair {
+        j_mat[r * n + s] += pq_deg * d.get(p, q) * eri;
+        if r != s {
+            j_mat[s * n + r] += pq_deg * d.get(p, q) * eri;
+        }
+    }
+
+    // Exchange K: visit unique tuples in the 8-fold orbit of (p,q,r,s)
+    let tuples = [
+        (p, q, r, s),
+        (q, p, r, s),
+        (p, q, s, r),
+        (q, p, s, r),
+        (r, s, p, q),
+        (s, r, p, q),
+        (r, s, q, p),
+        (s, r, q, p),
+    ];
+    for idx in 0..8 {
+        let tup = tuples[idx];
+        // Skip duplicates of earlier tuples in the orbit
+        if tuples[..idx].contains(&tup) {
+            continue;
+        }
+        let (a, b, c, dd) = tup;
+        k_mat[a * n + c] += d.get(b, dd) * eri;
+    }
+}

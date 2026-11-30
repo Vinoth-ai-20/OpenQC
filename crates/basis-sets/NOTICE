@@ -1,0 +1,11 @@
+Basis Set Data Attribution
+==========================
+
+The JSON basis set parameter files in `data/` are sourced from the
+MolSSI Basis Set Exchange (https://www.basissetexchange.org),
+distributed under the BSD-3-Clause License.
+
+Primary citations:
+- Pritchard et al., J. Chem. Inf. Model. 2019, 59, 11, 4814-4820.
+- Feller, J. Comput. Chem. 1996, 17, 1571-1586.
+- Schuchardt et al., J. Chem. Inf. Model. 2007, 47, 1045-1052.

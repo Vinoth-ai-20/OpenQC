@@ -1,0 +1,10 @@
+[package]
+name = "quantum-types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core physical constants, units, element metadata, and typed errors for OpenQC-RS."
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true

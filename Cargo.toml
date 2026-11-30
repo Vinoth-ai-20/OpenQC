@@ -1,0 +1,61 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/quantum-types",
+    "crates/molecule-model",
+    "crates/basis-sets",
+    "crates/linear-algebra",
+    "crates/compute-backend",
+    "crates/molecular-integrals",
+    "crates/scf-core",
+    "crates/dft-core",
+    "crates/gradients",
+    "crates/geometry-optimizer",
+    "crates/vibrations",
+    "crates/correlation-methods",
+    "crates/solvation",
+    "crates/input-parser",
+    "crates/output-writer",
+    "crates/job-runner",
+    "crates/engine-cli",
+    "crates/openqc-gui",
+    "crates/validation-fixtures",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts", "accesskit"] }
+egui = "0.37.0"
+egui_plot = "0.38.0"
+faer = "0.22"
+rayon = "1.12"
+rfd = "0.18.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tracing = "0.1"
+
+quantum-types = { path = "crates/quantum-types" }
+molecule-model = { path = "crates/molecule-model" }
+basis-sets = { path = "crates/basis-sets" }
+linear-algebra = { path = "crates/linear-algebra" }
+compute-backend = { path = "crates/compute-backend" }
+molecular-integrals = { path = "crates/molecular-integrals" }
+scf-core = { path = "crates/scf-core" }
+dft-core = { path = "crates/dft-core" }
+gradients = { path = "crates/gradients" }
+geometry-optimizer = { path = "crates/geometry-optimizer" }
+vibrations = { path = "crates/vibrations" }
+correlation-methods = { path = "crates/correlation-methods" }
+solvation = { path = "crates/solvation" }
+input-parser = { path = "crates/input-parser" }
+output-writer = { path = "crates/output-writer" }
+job-runner = { path = "crates/job-runner" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,18 @@
+[package]
+name = "correlation-methods"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+basis-sets = { workspace = true }
+compute-backend = { workspace = true }
+dft-core = { workspace = true }
+linear-algebra = { workspace = true }
+molecular-integrals = { workspace = true }
+molecule-model = { workspace = true }
+quantum-types = { workspace = true }
+scf-core = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]

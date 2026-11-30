@@ -1,0 +1,7 @@
+Lebedev Quadrature and Atomic Grid Parameter Attribution
+=========================================================
+
+`data/lebedev_grids.json` contains Lebedev-Laikov spherical quadrature
+nodes/weights (orders 50, 110, 194, 302, 590) and Treutler-Ahlrichs /
+Bragg-Slater atomic radii extracted from PySCF (`pyscf.dft`),
+distributed under the Apache License 2.0.

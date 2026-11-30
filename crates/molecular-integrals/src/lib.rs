@@ -1,0 +1,27 @@
+//! Pure-Rust analytical one- and two-electron molecular integral engine.
+
+pub mod boys;
+pub mod ecp;
+pub mod gradients;
+pub mod hermite;
+pub mod nmr;
+pub mod one_electron;
+pub mod spherical;
+pub mod two_electron;
+
+pub use boys::boys_array;
+pub use ecp::{compute_ecp_integrals, ecp_gradient_contraction};
+pub use gradients::{
+    nuclear_repulsion_gradient, one_electron_gradient_contraction, two_electron_gradient_contraction,
+    two_electron_gradient_contraction_rsh, two_electron_gradient_contraction_with_2pdm,
+};
+pub use nmr::{NmrIntegrals, compute_nmr_integrals};
+pub use one_electron::{
+    OneElectronIntegrals, compute_gaussian_charge_potentials, compute_one_electron_integrals,
+    evaluate_esp_at_points,
+};
+pub use spherical::cartesian_to_spherical_matrix;
+pub use two_electron::{
+    SchwarzMatrix, build_jk_direct, build_k_lr_direct, compute_eri_tensor,
+    compute_eri_tensor_omega, shell_quartet_eri, shell_quartet_eri_omega,
+};

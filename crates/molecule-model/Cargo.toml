@@ -1,0 +1,10 @@
+[package]
+name = "molecule-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Molecular geometry, validation, nuclear repulsion, and coordinate utilities in Bohr atomic units."
+
+[dependencies]
+quantum-types.workspace = true
+serde.workspace = true
