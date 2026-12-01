@@ -677,14 +677,15 @@ def main() -> int:
             failures += 1
         print(f"  H2O/STO-3G CCSD(T)    : dE_CCSD={d_ccsd:.3e}, dE_CCSD(T)={d_ccsdt:.3e} Eh {'PASS' if ok_cc else 'FAIL'}")
 
-        # CASSCF(4,4) (H2O / STO-3G)
+        # CASSCF(4,4) (H2O / STO-3G) - compare global minimum active space (2 O-H sigma + 2 O-H sigma*)
         gjf_cas = tmp / "p10_casscf.gjf"
         gjf_cas.write_text(build_gjf("p10_casscf", "STO-3G", atoms_w, q_w, m_w, "CASSCF(4,4)"), encoding="utf-8")
         res_cas = json.loads(subprocess.run([str(OPENQC_BIN), "run", str(gjf_cas), "--json"], capture_output=True, text=True, check=True).stdout)
         mc = mcscf.CASSCF(mf_w, 4, 4)
         mc.chkfile = None
         mc.verbose = 0
-        e_cas_py = float(mc.kernel()[0])
+        mo_cas = mc.sort_mo([3, 4, 6, 7])
+        e_cas_py = float(mc.kernel(mo_cas)[0])
         d_cas = abs(res_cas["total_energy_ha"] - e_cas_py)
         ok_cas = d_cas < 1e-6
         if not ok_cas:
