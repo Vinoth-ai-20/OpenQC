@@ -1,10 +1,10 @@
-# OpenQC-RS
+# OpenQC
 
 **Independent, Open-Source, Pure-Rust Quantum Chemistry Computational Engine (`MIT OR Apache-2.0`)**
 
-OpenQC-RS is an independently developed computational chemistry engine inspired by documented electronic structure workflows and validated against PySCF 2.15.1 and official Gaussian reference format samples. It provides a modular Rust library suite, a headless CLI (`openqc`), a JSON-RPC 2.0 streaming daemon (`openqc --rpc`), a Gaussian-16W-style desktop control & batch GUI (`openqc-gui`), and first-class integration with `Molecular-Workbench` (`GaussView-OSS`).
+OpenQC is an independently developed computational chemistry engine inspired by documented electronic structure workflows and validated against PySCF 2.15.1 and official Gaussian reference format samples. It provides a modular Rust library suite, a headless CLI (`openqc`), a JSON-RPC 2.0 streaming daemon (`openqc --rpc`), a Gaussian-16W-style desktop control & batch GUI (`openqc-gui`), and first-class integration with `Molecular-Workbench` (`GaussView-OSS`).
 
-> **Disclaimer:** OpenQC-RS is an independent open-source project and is **not** affiliated with, derived from, or an official product of Gaussian, Inc.
+> **Disclaimer:** OpenQC is an independent open-source project and is **not** affiliated with, derived from, or an official product of Gaussian, Inc.
 
 ---
 

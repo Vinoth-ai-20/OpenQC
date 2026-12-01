@@ -199,7 +199,7 @@ pub fn evaluate_cube_data_with_spin(
         .collect();
 
     Ok(CubeData {
-        comment1: "OpenQC-RS Volumetric Cube File".to_string(),
+        comment1: "OpenQC Volumetric Cube File".to_string(),
         comment2,
         origin_bohr: min_xyz,
         voxel_axes_bohr: [[step, 0.0, 0.0], [0.0, step, 0.0], [0.0, 0.0, step]],

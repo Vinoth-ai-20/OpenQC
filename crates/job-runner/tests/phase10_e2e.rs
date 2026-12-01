@@ -24,7 +24,7 @@ H    0.000000000000   -0.757199671081   -0.469168514187
         res.total_energy_ha
     );
     assert!(res.log_text.contains("CCSD(T)"));
-    assert!(res.log_text.contains("Normal termination of OpenQC-RS"));
+    assert!(res.log_text.contains("Normal termination of OpenQC"));
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! Human-readable scientific `.log` formatter for OpenQC-RS.
+//! Human-readable scientific `.log` formatter for OpenQC.
 
 use std::fmt::Write as _;
 
@@ -22,7 +22,7 @@ fn write_banner(out: &mut String, deck: &ParsedJobDeck, caps: &DeviceCapabilitie
     let _ = writeln!(out, "========================================================================");
     let _ = writeln!(
         out,
-        " OpenQC-RS v{} -- Independent Open-Source Quantum Chemistry Engine",
+        " OpenQC v{} -- Independent Open-Source Quantum Chemistry Engine",
         env!("CARGO_PKG_VERSION")
     );
     let _ = writeln!(
@@ -81,7 +81,7 @@ fn write_dipole_section(out: &mut String, dipole_au: &[f64; 3], dipole_debye: f6
     );
 }
 
-/// Format a complete OpenQC-RS `.log` report.
+/// Format a complete OpenQC `.log` report.
 #[must_use]
 pub fn format_log(
     deck: &ParsedJobDeck,
@@ -164,11 +164,11 @@ pub fn format_log(
     }
 
     write_dipole_section(&mut out, &rhf.dipole_au, rhf.dipole_debye);
-    let _ = writeln!(out, "\nNormal termination of OpenQC-RS.");
+    let _ = writeln!(out, "\nNormal termination of OpenQC.");
     out
 }
 
-/// Format a complete OpenQC-RS `.log` report for a UHF calculation.
+/// Format a complete OpenQC `.log` report for a UHF calculation.
 #[must_use]
 pub fn format_log_uhf(
     deck: &ParsedJobDeck,
@@ -216,11 +216,11 @@ pub fn format_log_uhf(
         }
     }
     write_dipole_section(&mut out, &uhf.dipole_au, uhf.dipole_debye);
-    let _ = writeln!(out, "\nNormal termination of OpenQC-RS.");
+    let _ = writeln!(out, "\nNormal termination of OpenQC.");
     out
 }
 
-/// Format a complete OpenQC-RS `.log` report for an ROHF calculation.
+/// Format a complete OpenQC `.log` report for an ROHF calculation.
 #[must_use]
 pub fn format_log_rohf(
     deck: &ParsedJobDeck,
@@ -258,11 +258,11 @@ pub fn format_log_rohf(
         write_mulliken_section(&mut out, &deck.molecule, &rohf.mulliken_charges);
     }
     write_dipole_section(&mut out, &rohf.dipole_au, rohf.dipole_debye);
-    let _ = writeln!(out, "\nNormal termination of OpenQC-RS.");
+    let _ = writeln!(out, "\nNormal termination of OpenQC.");
     out
 }
 
-/// Format a complete OpenQC-RS `.log` report for a Kohn-Sham DFT calculation.
+/// Format a complete OpenQC `.log` report for a Kohn-Sham DFT calculation.
 #[must_use]
 pub fn format_log_dft(
     deck: &ParsedJobDeck,
@@ -304,12 +304,12 @@ pub fn format_log_dft(
         write_mulliken_section(&mut out, &deck.molecule, &dft.mulliken_charges);
     }
     write_dipole_section(&mut out, &dft.dipole_au, dft.dipole_debye);
-    let _ = writeln!(out, "\nNormal termination of OpenQC-RS.");
+    let _ = writeln!(out, "\nNormal termination of OpenQC.");
     out
 }
 
 fn splice_before_termination(log_text: &mut String, section: &str) {
-    let marker = "\nNormal termination of OpenQC-RS.";
+    let marker = "\nNormal termination of OpenQC.";
     if let Some(pos) = log_text.rfind(marker) {
         let tail = log_text[pos..].to_string();
         log_text.truncate(pos);

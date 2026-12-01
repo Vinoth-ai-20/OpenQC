@@ -1,4 +1,4 @@
-//! Typed error definitions for OpenQC-RS.
+//! Typed error definitions for OpenQC.
 
 use thiserror::Error;
 

@@ -1,7 +1,7 @@
 //! Built-in sample Gaussian-style `.gjf` templates, route builder, and structured
 //! multi-step (`--Link1--`) section helpers for `openqc-gui`.
 
-/// Named starter calculation deck shown in the OpenQC-RS Desktop GUI.
+/// Named starter calculation deck shown in the OpenQC Desktop GUI.
 #[derive(Debug, Clone, Copy)]
 pub struct SampleDeck {
     pub label: &'static str,
@@ -157,7 +157,7 @@ impl JobStepForm {
             out.push_str("\n\n");
         }
         let t = if self.title_section.trim().is_empty() {
-            "OpenQC-RS Calculation"
+            "OpenQC Calculation"
         } else {
             self.title_section.trim()
         };

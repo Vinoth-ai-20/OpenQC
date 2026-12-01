@@ -1,4 +1,4 @@
-name: OpenQC-RS CI
+name: OpenQC CI
 
 on:
   push:

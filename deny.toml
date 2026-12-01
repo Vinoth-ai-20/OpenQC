@@ -1,4 +1,4 @@
-# cargo-deny configuration for OpenQC-RS (MIT OR Apache-2.0 clean-room policy)
+# cargo-deny configuration for OpenQC (MIT OR Apache-2.0 clean-room policy)
 
 [graph]
 all-features = false

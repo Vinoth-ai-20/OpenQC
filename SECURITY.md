@@ -2,7 +2,7 @@
 
 ## 1. Threat Surface
 
-Because `OpenQC-RS` parses external chemical input decks (`.gjf`, `.com`), JSON-RPC 2.0 stdio streams, and checkpoint files (`.ochk`), and loads native OS GPU driver shared libraries (`nvcuda.dll`/`libcuda.so.1`, `vulkan-1.dll`/`libvulkan.so.1`), its key security boundaries are:
+Because `OpenQC` parses external chemical input decks (`.gjf`, `.com`), JSON-RPC 2.0 stdio streams, and checkpoint files (`.ochk`), and loads native OS GPU driver shared libraries (`nvcuda.dll`/`libcuda.so.1`, `vulkan-1.dll`/`libvulkan.so.1`), its key security boundaries are:
 
 1. **Input Deck & JSON-RPC Parsing:**
    - Reject malformed geometries, NaN/Inf coordinates, spin-parity violations, and unsupported route keywords deterministically before running SCF kernels.

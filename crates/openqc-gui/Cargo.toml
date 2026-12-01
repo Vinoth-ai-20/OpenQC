@@ -3,7 +3,7 @@ name = "openqc-gui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Gaussian-16W-inspired standalone desktop control center, batch queue, and live output monitor for OpenQC-RS."
+description = "Gaussian-16W-inspired standalone desktop control center, batch queue, and live output monitor for OpenQC."
 
 [[bin]]
 name = "openqc-gui"

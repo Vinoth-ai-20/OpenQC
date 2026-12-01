@@ -174,9 +174,9 @@ pub fn probe_vulkan_devices() -> Vec<VulkanDeviceInfo> {
         let app_info = VkApplicationInfo {
             s_type: 0, // VK_STRUCTURE_TYPE_APPLICATION_INFO
             p_next: ptr::null(),
-            p_application_name: c"OpenQC-RS".as_ptr().cast(),
+            p_application_name: c"OpenQC".as_ptr().cast(),
             application_version: 1,
-            p_engine_name: c"OpenQC-RS".as_ptr().cast(),
+            p_engine_name: c"OpenQC".as_ptr().cast(),
             engine_version: 1,
             api_version: (1 << 22) | (1 << 12), // Vulkan 1.1
         };

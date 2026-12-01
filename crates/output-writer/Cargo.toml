@@ -3,7 +3,7 @@ name = "output-writer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "OpenQC-RS .log, .fchk, .cub volumetric, and native .ochk checkpoint writers."
+description = "OpenQC .log, .fchk, .cub volumetric, and native .ochk checkpoint writers."
 
 [dependencies]
 basis-sets.workspace = true

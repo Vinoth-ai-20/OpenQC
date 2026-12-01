@@ -13,7 +13,7 @@ const B_6_31GD_JSON: &str = include_str!("../data/6-31gd.json");
 const DEF2_SVP_JSON: &str = include_str!("../data/def2-svp.json");
 const LANL2DZ_JSON: &str = include_str!("../data/lanl2dz.json");
 
-/// Standard built-in basis set names shipped offline with OpenQC-RS.
+/// Standard built-in basis set names shipped offline with OpenQC.
 #[must_use]
 pub const fn supported_builtin_bases() -> &'static [&'static str] {
     &["STO-3G", "3-21G", "6-31G", "6-31G(d)", "def2-SVP", "LANL2DZ"]

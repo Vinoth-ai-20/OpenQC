@@ -27,10 +27,10 @@ From direct inspection of [Cargo.toml](file:///D:/Projects/GaussView-OSS/Cargo.t
 
 ## 2. Two-Stage Integration Design
 
-To integrate `OpenQC-RS` without forcing `Molecular-Workbench` to embed quantum chemistry math or lose standalone stability:
+To integrate `OpenQC` without forcing `Molecular-Workbench` to embed quantum chemistry math or lose standalone stability:
 
 ### Stage A: Drop-In External Subprocess Adapter (Zero Protocol Risk, Matches Existing `JobManager`)
-1. `OpenQC-RS` provides the `openqc` CLI binary accepting standard `.gjf` input:
+1. `OpenQC` provides the `openqc` CLI binary accepting standard `.gjf` input:
    ```bash
    openqc run job.gjf --log job.log --fchk job.fchk --chk job.ochk --json-events job.events.jsonl
    ```

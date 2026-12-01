@@ -152,7 +152,7 @@ pub fn execute_multi_step_deck(
     Ok(final_job)
 }
 
-/// Execute any supported OpenQC-RS calculation (`SP`, `Force`, `Opt`, `Freq`, `OptFreq`)
+/// Execute any supported OpenQC calculation (`SP`, `Force`, `Opt`, `Freq`, `OptFreq`)
 /// while streaming SCF and optimization progress callbacks and checking cooperative cancellation.
 pub fn execute_deck(
     deck: &ParsedJobDeck,
@@ -193,7 +193,7 @@ fn execute_deck_with_control(
                 }
             }
             let summary_line = format!(
-                "Normal termination of OpenQC-RS: {} ({:.12} Eh)",
+                "Normal termination of OpenQC: {} ({:.12} Eh)",
                 eval.summary_label, eval.energy_ha
             );
             Ok(ExecutedJob {
@@ -268,7 +268,7 @@ fn execute_deck_with_control(
                 "final_molecule": opt.final_molecule,
             });
             let summary_line = format!(
-                "Normal termination of OpenQC-RS: Opt {} ({} steps, E={:.12} Eh)",
+                "Normal termination of OpenQC: Opt {} ({} steps, E={:.12} Eh)",
                 if opt.converged { "converged" } else { "stopped" },
                 opt.steps.len(),
                 opt.final_energy_ha,
@@ -337,7 +337,7 @@ fn execute_deck_with_control(
                 payload["anharmonic"] = serde_json::to_value(&anh).map_err(|e| EngineError::Io(e.to_string()))?;
             }
             let summary_line = format!(
-                "Normal termination of OpenQC-RS: Freq ({} modes, ZPE={:.6} Eh)",
+                "Normal termination of OpenQC: Freq ({} modes, ZPE={:.6} Eh)",
                 freq.modes.len(),
                 freq.thermochemistry.zero_point_energy_ha
             );
@@ -429,7 +429,7 @@ fn execute_deck_with_control(
                 "freq": freq,
             });
             let summary_line = format!(
-                "Normal termination of OpenQC-RS: Opt+Freq (E={:.12} Eh, ZPE={:.6} Eh)",
+                "Normal termination of OpenQC: Opt+Freq (E={:.12} Eh, ZPE={:.6} Eh)",
                 opt.final_energy_ha, freq.thermochemistry.zero_point_energy_ha
             );
             Ok(ExecutedJob {
@@ -501,7 +501,7 @@ fn execute_deck_with_control(
             append_ts_section(&mut log_text, &ts);
             let payload = serde_json::to_value(&ts).map_err(|e| EngineError::Io(e.to_string()))?;
             let summary_line = format!(
-                "Normal termination of OpenQC-RS: Opt=TS {} (E={:.12} Eh, n_neg={})",
+                "Normal termination of OpenQC: Opt=TS {} (E={:.12} Eh, n_neg={})",
                 if ts.converged { "converged" } else { "stopped" },
                 ts.final_energy_ha,
                 ts.n_negative_eigenvalues
@@ -549,7 +549,7 @@ fn execute_deck_with_control(
             final_eval.json_payload["scan"] =
                 serde_json::to_value(&scan).map_err(|e| EngineError::Io(e.to_string()))?;
             let summary_line = format!(
-                "Normal termination of OpenQC-RS: Scan ({} points)",
+                "Normal termination of OpenQC: Scan ({} points)",
                 scan.points.len()
             );
             Ok(ExecutedJob {
@@ -599,7 +599,7 @@ fn execute_deck_with_control(
             final_eval.json_payload["irc"] =
                 serde_json::to_value(&irc).map_err(|e| EngineError::Io(e.to_string()))?;
             let summary_line = format!(
-                "Normal termination of OpenQC-RS: IRC ({} points, E_TS={:.6} Eh)",
+                "Normal termination of OpenQC: IRC ({} points, E_TS={:.6} Eh)",
                 irc.points.len(),
                 irc.ts_energy_ha
             );

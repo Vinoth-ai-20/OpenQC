@@ -1,6 +1,6 @@
 # Algorithm Dependency Map & Cargo Workspace Architecture
 
-This document defines the strict Directed Acyclic Graph (DAG) of algorithms and proposed Rust crates for `OpenQC-RS`. Rather than blindly creating 35 empty crates upfront, we group responsibilities into **clean, well-bounded crates** added progressively by phase.
+This document defines the strict Directed Acyclic Graph (DAG) of algorithms and proposed Rust crates for `OpenQC`. Rather than blindly creating 35 empty crates upfront, we group responsibilities into **clean, well-bounded crates** added progressively by phase.
 
 ---
 
@@ -50,7 +50,7 @@ flowchart TD
 | `compute-backend` | Hardware discovery (`BackendCapabilities`), `ComputeBackend` trait, CPU reference backend (Phase 2), GPU dispatch router (Phase 5) | `linear-algebra`, `molecular-integrals` |
 | `scf-core` | RHF/UHF SCF driver, `Hcore` & SAD guess, Pulay DIIS, damping, level-shifting, convergence checks, Mulliken/dipole | `compute-backend`, `linear-algebra` |
 | `input-parser` | Gaussian `.gjf`/`.com` Link 0 + Route + Molecule + `ModRedundant`/`Gen` parser with strict unsupported-keyword errors | `quantum-types`, `molecule-model` |
-| `output-writer` | OpenQC-RS `.log` text writer, `.fchk` ASCII exporter, `.cub` volumetric writer, native checkpoint serializer | `scf-core`, `serde_json` |
+| `output-writer` | OpenQC `.log` text writer, `.fchk` ASCII exporter, `.cub` volumetric writer, native checkpoint serializer | `scf-core`, `serde_json` |
 | `engine-cli` / `engine-api` | CLI binary (`openqc`), JSON-RPC 2.0 stdio server (`openqc --rpc`), job lifecycle & cancellation | `input-parser`, `scf-core`, `output-writer`, `tracing` |
 
 ### Tier 2: Phase 4 Scientific Expansion Crates (Add When Phase 3 Validates)

@@ -1,5 +1,5 @@
 //! Comprehensive context-sensitive brief tooltips, `"More details & tutorial"` interactive
-//! hover cards, and built-in educational tutorial browser for every OpenQC-RS UI control.
+//! hover cards, and built-in educational tutorial browser for every OpenQC UI control.
 
 use eframe::egui::{self, Color32, RichText};
 
@@ -181,7 +181,7 @@ pub const fn topic_doc(topic: HelpTopic) -> TopicDoc {
             category: "Configuration & Paths",
             brief: "Configure Scratch/Output/Input paths, external ASCII/PDB viewer, GPU Mandatory policy, and default Route.",
             status_hint: "Edit default directories, GPU execution rules, display options, and route presets.",
-            details: "Replicates all 5 Gaussian Preferences categories (Paths, Display, Edit, Process, Route) plus OpenQC-RS Mandatory GPU settings (CUDA device ordinal & startup pre-warming).",
+            details: "Replicates all 5 Gaussian Preferences categories (Paths, Display, Edit, Process, Route) plus OpenQC Mandatory GPU settings (CUDA device ordinal & startup pre-warming).",
             syntax: "File -> Preferences (Ctrl+P)",
             tutorial_steps: &[
                 "1. Open File -> Preferences.",
@@ -240,7 +240,7 @@ pub const fn topic_doc(topic: HelpTopic) -> TopicDoc {
             title: "Resume Job",
             category: "Execution Control",
             brief: "Release a paused calculation (or Pause @Next Link hold) and continue streaming output.",
-            status_hint: "Resume the paused OpenQC-RS calculation.",
+            status_hint: "Resume the paused OpenQC calculation.",
             details: "Clears both Pause and Pause @Next Link barriers and wakes the worker thread immediately.",
             syntax: "Process -> Resume",
             tutorial_steps: &[
@@ -310,7 +310,7 @@ pub const fn topic_doc(topic: HelpTopic) -> TopicDoc {
             category: "Job Entry Sections",
             brief: "Specify memory (%mem), CPU threads (%nprocshared), and checkpoint names (%chk / %oldchk).",
             status_hint: "Resource and checkpoint directives starting with '%'.",
-            details: "Link 0 directives configure runtime limits and file links prior to electronic structure evaluation. OpenQC-RS parses %mem, %nprocshared, %chk, %oldchk, and %nosave cleanly.",
+            details: "Link 0 directives configure runtime limits and file links prior to electronic structure evaluation. OpenQC parses %mem, %nprocshared, %chk, %oldchk, and %nosave cleanly.",
             syntax: "%mem=2GB\n%nprocshared=4\n%chk=water.chk",
             tutorial_steps: &[
                 "1. Always place % lines before the # route line.",
@@ -352,7 +352,7 @@ pub const fn topic_doc(topic: HelpTopic) -> TopicDoc {
             category: "Job Entry Sections",
             brief: "Two integers: net molecular charge q and spin multiplicity (2S + 1).",
             status_hint: "Format: '<charge> <multiplicity>' (e.g. '0 1' singlet, '0 3' triplet).",
-            details: "OpenQC-RS checks spin parity strictly: (sum(Z_A) - charge) must have the same odd/even parity as (multiplicity - 1). For triplet O2 (16 e-, S=1), use '0 3'.",
+            details: "OpenQC checks spin parity strictly: (sum(Z_A) - charge) must have the same odd/even parity as (multiplicity - 1). For triplet O2 (16 e-, S=1), use '0 3'.",
             syntax: "0 1   (neutral closed-shell singlet)\n0 3   (neutral triplet)\n1 2   (monocation doublet)",
             tutorial_steps: &[
                 "1. Enter '0 1' for closed-shell neutral molecules like H2O or NH3.",
@@ -437,7 +437,7 @@ pub const fn topic_doc(topic: HelpTopic) -> TopicDoc {
             category: "Route Builder",
             brief: "Choose HF (RHF/UHF/ROHF), DFT (LDA/GGA/Hybrid/TPSS/M06-2X/wB97X-D), MP2/UMP2, CCSD/CCSD(T), CASSCF, CIS, or TD-DFT.",
             status_hint: "Wavefunction, Kohn-Sham meta-GGA/RSH DFT, Coupled-Cluster, or Multireference level.",
-            details: "OpenQC-RS implements RHF/UHF/ROHF, SVWN5, PBE, BLYP, B3LYP, PBE0, meta-GGAs (TPSS, M06-2X), range-separated hybrid wB97X-D, MP2 (energy+analytical gradients), UMP2, spin-orbital CCSD / CCSD(T), exact CASCI/CASSCF, CIS, and TD-DFT.",
+            details: "OpenQC implements RHF/UHF/ROHF, SVWN5, PBE, BLYP, B3LYP, PBE0, meta-GGAs (TPSS, M06-2X), range-separated hybrid wB97X-D, MP2 (energy+analytical gradients), UMP2, spin-orbital CCSD / CCSD(T), exact CASCI/CASSCF, CIS, and TD-DFT.",
             syntax: "B3LYP | TPSS | M06-2X | wB97X-D | MP2 | UMP2 | CCSD(T) | CASSCF(4,4) | TD=(NStates=4)",
             tutorial_steps: &[
                 "1. For equilibrium geometries and thermochemistry, 'wB97X-D', 'M06-2X', or 'B3LYP' + 'GD3BJ' excel.",
@@ -493,7 +493,7 @@ pub const fn topic_doc(topic: HelpTopic) -> TopicDoc {
             category: "Route Builder",
             brief: "Control radial/angular Lebedev quadrature density (Coarse, Medium, Fine, UltraFine 99,590).",
             status_hint: "Becke Voronoi + Treutler-Ahlrichs M4 radial + Lebedev spherical quadrature.",
-            details: "UltraFine (99 radial shells x 590 angular points per atom) matches Gaussian 16's default grid and eliminates spurious grid noise in forces and frequencies. OpenQC-RS pre-batches active grid AOs onto GPU/parallel CPU!",
+            details: "UltraFine (99 radial shells x 590 angular points per atom) matches Gaussian 16's default grid and eliminates spurious grid noise in forces and frequencies. OpenQC pre-batches active grid AOs onto GPU/parallel CPU!",
             syntax: "Int=Grid=UltraFine",
             tutorial_steps: &[
                 "1. Keep 'UltraFine' for final Opt and Freq calculations.",
@@ -549,7 +549,7 @@ pub const fn topic_doc(topic: HelpTopic) -> TopicDoc {
             category: "GPU Acceleration",
             brief: "Require a live FP64-capable NVIDIA CUDA GPU; fail fast rather than silently falling back to CPU.",
             status_hint: "Enforce mandatory GPU execution (NVIDIA CUDA PTX 7.0 IEEE-754 FP64).",
-            details: "When enabled (default when CUDA hardware is present), OpenQC-RS initializes the GPU context via nvcuda.dll / libcuda.so.1, executes matrix & DFT quadrature contractions on GPU via PTX 7.0 FP64 kernels, and refuses silent CPU fallback.",
+            details: "When enabled (default when CUDA hardware is present), OpenQC initializes the GPU context via nvcuda.dll / libcuda.so.1, executes matrix & DFT quadrature contractions on GPU via PTX 7.0 FP64 kernels, and refuses silent CPU fallback.",
             syntax: "openqc run job.gjf --backend cuda-required",
             tutorial_steps: &[
                 "1. Open Hardware Backends tab or File -> Preferences -> Process.",
@@ -563,7 +563,7 @@ pub const fn topic_doc(topic: HelpTopic) -> TopicDoc {
             category: "GPU Acceleration",
             brief: "Select CUDA Mandatory, CUDA, Auto, or CPU Reference execution backend.",
             status_hint: "Choose compute backend policy for SCF matrix ops and batched DFT quadrature.",
-            details: "OpenQC-RS compiles IEEE-754 FP64 PTX 7.0 kernels (dgemm_tiled16_f64, dgemm_at_b_tiled16_f64, row_dot_f64) natively through the NVIDIA driver without requiring nvcc or CMake, using a persistent VRAM buffer pool.",
+            details: "OpenQC compiles IEEE-754 FP64 PTX 7.0 kernels (dgemm_tiled16_f64, dgemm_at_b_tiled16_f64, row_dot_f64) natively through the NVIDIA driver without requiring nvcc or CMake, using a persistent VRAM buffer pool.",
             syntax: "--backend cuda-required | cuda | auto | cpu",
             tutorial_steps: &[
                 "1. Verify your CUDA GPU and SMs appear in the Hardware Backends tab.",
@@ -664,7 +664,7 @@ pub const fn topic_doc(topic: HelpTopic) -> TopicDoc {
             title: "FormChk (.ochk -> .fchk Converter)",
             category: "Utilities (G09W Workflow)",
             brief: "Export portable Gaussian ASCII Formatted Checkpoints (.fchk) from native .ochk files.",
-            status_hint: "Convert lossless OpenQC-RS .ochk checkpoint into standard .fchk format.",
+            status_hint: "Convert lossless OpenQC .ochk checkpoint into standard .fchk format.",
             details: "Produces strict column-43 Gaussian .fchk files including Pure/Cartesian shell flags, AO coefficients permuted to Gaussian convention, Spin SCF Density, Cartesian Gradients, and Hessians (Vib-E2/Vib-Modes).",
             syntax: "Utilities -> FormChk",
             tutorial_steps: &[
@@ -705,7 +705,7 @@ pub const fn topic_doc(topic: HelpTopic) -> TopicDoc {
             category: "Utilities (G09W Workflow)",
             brief: "Convert structures cleanly between .gjf, .xyz, .pdb, and .fchk/.ochk coordinates.",
             status_hint: "Convert coordinates and checkpoint metadata between open interchange formats.",
-            details: "Inspired by G09W's C8609 conversion menu entry: provides clean interchange between .gjf, .xyz, .pdb, and OpenQC-RS checkpoints.",
+            details: "Inspired by G09W's C8609 conversion menu entry: provides clean interchange between .gjf, .xyz, .pdb, and OpenQC checkpoints.",
             syntax: "Utilities -> C8609 / Converter",
             tutorial_steps: &[
                 "1. Export any computed or optimized geometry as .xyz or .pdb for external visualization.",
@@ -732,7 +732,7 @@ pub const fn topic_doc(topic: HelpTopic) -> TopicDoc {
             category: "3D Visualization",
             brief: "Interactive rotatable 3D atomic structure with covalent bonds, Dipole arrow (Debye), and analytical Forces.",
             status_hint: "Drag to orbit, right-drag to pan, scroll to zoom the 3D molecular result.",
-            details: "Renders CPK-colored shaded spheres with perspective depth-sorting, analytical gradient arrows (-∇E), and total dipole vector (μ) directly inside OpenQC-RS.",
+            details: "Renders CPK-colored shaded spheres with perspective depth-sorting, analytical gradient arrows (-∇E), and total dipole vector (μ) directly inside OpenQC.",
             syntax: "3D Results Tab -> Structure / Forces",
             tutorial_steps: &[
                 "1. Run any SP, Force, or Opt calculation.",
@@ -956,7 +956,7 @@ impl HelpSystemState {
         }
         let mut load_example = None;
         let mut open = self.drawer_open;
-        egui::Window::new("OpenQC-RS Function Guide & Interactive Tutorials")
+        egui::Window::new("OpenQC Function Guide & Interactive Tutorials")
             .open(&mut open)
             .default_size([760.0, 520.0])
             .resizable(true)

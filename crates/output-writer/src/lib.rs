@@ -1,4 +1,4 @@
-//! Output writers for OpenQC-RS: `.log` scientific report, `.fchk` formatted checkpoint,
+//! Output writers for OpenQC: `.log` scientific report, `.fchk` formatted checkpoint,
 //! `.cub` volumetric density/MO/ESP grids, `CubMan` operations, and native `.ochk` checkpoint persistence.
 
 pub mod charges;
@@ -37,7 +37,7 @@ pub use log_writer::{
     format_log_dft, format_log_rohf, format_log_uhf,
 };
 
-/// Native OpenQC-RS lossless checkpoint (`.ochk`).
+/// Native OpenQC lossless checkpoint (`.ochk`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NativeCheckpoint {
     pub schema_version: u32,

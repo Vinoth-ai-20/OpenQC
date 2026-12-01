@@ -1,4 +1,4 @@
-"""End-to-end cross-validation of OpenQC-RS against PySCF 2.15.1 + NumPy.
+"""End-to-end cross-validation of OpenQC against PySCF 2.15.1 + NumPy.
 
 Validates:
 1. Phase 2/3 exact basis parity using identical MolSSI BSE JSON files
@@ -261,7 +261,7 @@ def main() -> int:
 
             symbols = [s for s, _ in atoms]
             bse_dict, is_cart = load_bse_for_pyscf(basis_name, symbols)
-            # Pass identical Bohr coordinates (using OpenQC-RS's CODATA 2018 BOHR_TO_ANGSTROM)
+            # Pass identical Bohr coordinates (using OpenQC's CODATA 2018 BOHR_TO_ANGSTROM)
             # so geometry rounding / CODATA year differences do not contaminate E_nn.
             atom_str = "; ".join(
                 f"{s} {x / BOHR_TO_ANGSTROM:.15f} {y / BOHR_TO_ANGSTROM:.15f} {z / BOHR_TO_ANGSTROM:.15f}"

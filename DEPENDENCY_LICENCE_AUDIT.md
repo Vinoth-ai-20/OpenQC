@@ -1,6 +1,6 @@
 # Dependency and Open-Source Licence Audit
 
-**Goal:** Ensure `OpenQC-RS` can be cleanly published as a permissive open-source project (`MIT` or `Apache-2.0`) without accidental GPL/AGPL contamination or proprietary asset leakage.
+**Goal:** Ensure `OpenQC` can be cleanly published as a permissive open-source project (`MIT` or `Apache-2.0`) without accidental GPL/AGPL contamination or proprietary asset leakage.
 
 ---
 
@@ -28,7 +28,7 @@
 
 ---
 
-## 2. Recommended Project Licence for `OpenQC-RS`
+## 2. Recommended Project Licence for `OpenQC`
 
 - **Recommendation:** **Dual-licensed `MIT OR Apache-2.0`** (matching standard Rust ecosystem crates like `rayon`/`serde`/`cudarc`, and compatible with `GaussView-OSS`'s `MIT` licence!).
 - **Why not GPL-3.0?** Many universities, national labs, and downstream molecular workbenches (`GaussView-OSS` is `MIT`) prefer permissive licensing so the library crate (`openqc-core`) can be embedded freely without forcing viral copyleft across the entire desktop app.

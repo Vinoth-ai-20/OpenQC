@@ -94,7 +94,7 @@ fn handle_request(
                 out,
                 id,
                 json!({
-                    "engine": "OpenQC-RS",
+                    "engine": "OpenQC",
                     "version": env!("CARGO_PKG_VERSION"),
                     "protocol_version": "1.0",
                     "methods": ["RHF", "UHF", "ROHF", "HF", "SVWN5", "PBE", "BLYP", "B3LYP", "PBE0", "MP2", "CIS", "TD-DFT"],

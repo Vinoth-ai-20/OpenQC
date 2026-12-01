@@ -1,6 +1,6 @@
 # Numerical Accuracy & Precision Strategy
 
-**Core Rule:** IEEE-754 **FP64 (`f64`, 53-bit significand, $\epsilon_{\text{mach}} \approx 2.22 \times 10^{-16}$)** is the **non-negotiable scientific reference precision** for `OpenQC-RS`.
+**Core Rule:** IEEE-754 **FP64 (`f64`, 53-bit significand, $\epsilon_{\text{mach}} \approx 2.22 \times 10^{-16}$)** is the **non-negotiable scientific reference precision** for `OpenQC`.
 
 ---
 

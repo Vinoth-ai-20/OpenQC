@@ -3,7 +3,7 @@ name = "engine-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "OpenQC-RS command-line runner and JSON-RPC 2.0 stdio server."
+description = "OpenQC command-line runner and JSON-RPC 2.0 stdio server."
 
 [[bin]]
 name = "openqc"

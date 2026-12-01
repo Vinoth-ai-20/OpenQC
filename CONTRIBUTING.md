@@ -1,4 +1,4 @@
-# Contributing to OpenQC-RS
+# Contributing to OpenQC
 
 ## 1. Independence & Clean-Room Discipline
 
@@ -13,4 +13,4 @@ Every contribution touching integrals, SCF, DFT, gradients, geometry optimizatio
 1. `cargo clippy --workspace --all-targets -- -D warnings`
 2. `cargo test --workspace`
 3. Finite-difference derivative verification and `python scripts/validate_against_pyscf.py` parity checks where applicable.
-4. Honest updates to [KNOWN_LIMITATIONS.md](file:///D:/Projects/Gaussian16-OSS/KNOWN_LIMITATIONS.md) and [RESEARCH_EVIDENCE.md](file:///D:/Projects/Gaussian16-OSS/RESEARCH_EVIDENCE.md).
+4. Honest updates to [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) and [RESEARCH_EVIDENCE.md](RESEARCH_EVIDENCE.md).

@@ -15,7 +15,7 @@ Case-insensitive, parenthesized options parser recognizing `Method/Basis`, job t
 - **Example:** `#P B3LYP/6-31G(d) Opt=(Tight) Freq EmpiricalDispersion=GD3BJ SCRF=(PCM,Solvent=Water)`
 - **Strict Validation Rule:** Every parsed token must resolve to either:
   1. A **Supported** capability in the active engine version, OR
-  2. An **Unsupported** directive → **FAIL FAST before starting SCF** with a clear message naming the exact unsupported keyword (`"Keyword 'CCSD(T)' is not yet supported in OpenQC-RS v0.1; supported methods: RHF, UHF"`), unless a user passes an explicit `--allow-ignored-keywords` diagnostic flag (off by default). **Never silently ignore physics keywords.**
+  2. An **Unsupported** directive → **FAIL FAST before starting SCF** with a clear message naming the exact unsupported keyword (`"Keyword 'CCSD(T)' is not yet supported in OpenQC v0.1; supported methods: RHF, UHF"`), unless a user passes an explicit `--allow-ignored-keywords` diagnostic flag (off by default). **Never silently ignore physics keywords.**
 - **Spin-Parity Validation:** Verify `(sum(Z) - charge) % 2 == (multiplicity - 1) % 2` before launching.
 
 ### 1.3 Molecule Specification & Additional Sections
@@ -29,7 +29,7 @@ Case-insensitive, parenthesized options parser recognizing `Method/Basis`, job t
 ## 2. Output Format Specification (`.log` / `.out` + JSON Events)
 
 ### 2.1 Honest Identity Policy
-- Every output file opens with an explicit **`OpenQC-RS`** banner, version, Git commit/build target, active backend (`CPU Rayon FP64` / `CUDA`), and citation notice.
+- Every output file opens with an explicit **`OpenQC`** banner, version, Git commit/build target, active backend (`CPU Rayon FP64` / `CUDA`), and citation notice.
 - It **never** prints `Gaussian 16`, `Gaussian, Inc.`, or impersonates Gaussian link banners (`Entering Link 1...`).
 
 ### 2.2 Structured Output Sections (Scientific & Parser-Friendly)
@@ -37,11 +37,11 @@ Case-insensitive, parenthesized options parser recognizing `Method/Basis`, job t
 2. **Input Summary & Parsed Route AST:** Echoes exact input, resolved basis function count (`NBasis`, Cartesian `6d` vs. spherical `5d`), symmetry point group (or `C1`), charge/multiplicity, nuclear repulsion energy ($E_{\text{nn}}$).
 3. **Geometry Table:** Input orientation and standard coordinates (Å).
 4. **SCF Iteration Log:** Cycle number, total energy ($E_h$), $\Delta E$, RMS density change ($\Delta P_{\text{rms}}$), Max density change, DIIS error.
-5. **SCF Summary:** Exact `SCF Done: E(RHF) = -76.02677... A.U. after 9 cycles` (clearly labeled OpenQC-RS format while exposing stable key lines for standard scientific tooling).
+5. **SCF Summary:** Exact `SCF Done: E(RHF) = -76.02677... A.U. after 9 cycles` (clearly labeled OpenQC format while exposing stable key lines for standard scientific tooling).
 6. **Orbital Energies:** Occupied and virtual $\alpha$/$\beta$ eigenvalues ($E_h$ and $\text{eV}$), HOMO–LUMO gap.
 7. **Molecular Properties:** Mulliken/Löwdin charges, dipole moment ($X, Y, Z$, Total in Debye & a.u.).
 8. **Gradients / Optimization / Frequencies (Phase 4):** Max/RMS force & displacement, convergence checkboxes (`YES`/`NO`), harmonic frequencies, IR intensities, RRHO thermochemistry.
-9. **Termination Line:** `Normal termination of OpenQC-RS` or `Error termination: <reason>` with exit code.
+9. **Termination Line:** `Normal termination of OpenQC` or `Error termination: <reason>` with exit code.
 
 ---
 

@@ -33,7 +33,7 @@ H   0.00000000  -0.75720000  -0.46920000
     assert!(deck.pcm.is_some());
 
     // Official Sample Files/test0000.gjf contains symbolic/internal Z-matrix coordinates;
-    // OpenQC-RS must fail fast with a clear diagnostic rather than silently misparsing.
+    // OpenQC must fail fast with a clear diagnostic rather than silently misparsing.
     let zmat_gjf = "\
 # SP, RHF/STO-3G
 
@@ -122,7 +122,7 @@ fn fchk_and_cube_conform_to_gaussian_column_and_shell_conventions() {
     let log_txt = format_log(&deck, &basis_cart, backend.capabilities(), &rhf);
     assert!(log_txt.contains("Input orientation:"));
     assert!(log_txt.contains("Dipole moment (field-independent basis, Debye):"));
-    assert!(log_txt.contains("Normal termination of OpenQC-RS."));
+    assert!(log_txt.contains("Normal termination of OpenQC."));
 
     let _ = std::fs::remove_file(&mo_cube);
     let _ = std::fs::remove_file(&dens_cube);

@@ -100,7 +100,7 @@ impl PreferencesState {
         let mut applied_work_dir = None;
         let mut close_clicked = false;
         let mut is_open = self.open;
-        egui::Window::new("OpenQC-RS Preferences")
+        egui::Window::new("OpenQC Preferences")
             .open(&mut is_open)
             .default_size([640.0, 380.0])
             .resizable(true)
@@ -320,7 +320,7 @@ impl UtilitiesState {
         let mut action = None;
         let mut is_open = self.open;
 
-        egui::Window::new("OpenQC-RS Scientific Utilities (G09W Workflow)")
+        egui::Window::new("OpenQC Scientific Utilities (G09W Workflow)")
             .open(&mut is_open)
             .default_size([760.0, 560.0])
             .resizable(true)

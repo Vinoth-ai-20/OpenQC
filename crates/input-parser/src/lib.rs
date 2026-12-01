@@ -247,9 +247,9 @@ fn parse_gjf_single_step(
     }
     let title = if title_lines.is_empty() {
         if step_idx > 0 {
-            format!("OpenQC-RS Step {}", step_idx + 1)
+            format!("OpenQC Step {}", step_idx + 1)
         } else {
-            "OpenQC-RS Job".to_string()
+            "OpenQC Job".to_string()
         }
     } else {
         title_lines.join(" ")

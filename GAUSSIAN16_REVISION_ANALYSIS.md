@@ -20,15 +20,15 @@
 
 ## 2. Critical Behavioural Defaults Changed Between G09 and G16
 
-When validating `OpenQC-RS` against published literature or a licensed reference engine, default mismatches are a classic source of discrepancy:
+When validating `OpenQC` against published literature or a licensed reference engine, default mismatches are a classic source of discrepancy:
 1. **DFT Integration Grid:** G09 defaulted to `FineGrid` `(75,302)`; **G16 defaults to `UltraFine`** `(99,590)` (and supports `SuperFineGrid`).
 2. **Two-Electron Integral Cutoff:** G16 tightened default two-electron integral accuracy to **`10^-12`** (vs. `10^-10` in earlier G09 workflows for some steps).
 3. **Default Dispersion / Functionals:** G16 introduced `APFD`, `MN15`, `wB97XD` workflows, and `PM7` as built-ins, while retaining G09's `10^-8` RMS density SCF convergence default and `2006 CODATA` constants (with `2014` / updated constants in newer contexts — always verify exact physical constants against our reference!).
-4. **GPU Scope in G16:** Even in G16 Rev. C.02, **GPU acceleration is strictly Linux-only, enterprise Tesla/A100-only (12+ GiB VRAM), and limited to HF/DFT SCF, gradients, frequencies, and TD-DFT**. Post-HF (MP2, CCSD) and Windows/macOS runs in G16 are CPU-only. `OpenQC-RS` aims to surpass this by supporting cross-platform GPU acceleration (Windows/Linux/macOS) via capability-aware backends, while keeping CPU FP64 authoritative.
+4. **GPU Scope in G16:** Even in G16 Rev. C.02, **GPU acceleration is strictly Linux-only, enterprise Tesla/A100-only (12+ GiB VRAM), and limited to HF/DFT SCF, gradients, frequencies, and TD-DFT**. Post-HF (MP2, CCSD) and Windows/macOS runs in G16 are CPU-only. `OpenQC` aims to surpass this by supporting cross-platform GPU acceleration (Windows/Linux/macOS) via capability-aware backends, while keeping CPU FP64 authoritative.
 
 ---
 
-## 3. Target Baseline Revision for `OpenQC-RS`
+## 3. Target Baseline Revision for `OpenQC`
 
 Because `Setup.exe`'s exact revision is unverified and Gaussian 16 Rev. **C.01/C.02** represents the mature documented G16 specification:
 - **Primary Capability Target:** Documented **Gaussian 16 (Rev. C.01/C.02 feature baseline)** for input syntax, defaults (`UltraFine` equivalent grid, `10^-8` RMS density SCF convergence, `10^-12` integral screening), and output semantics.

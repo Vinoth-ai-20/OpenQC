@@ -10,7 +10,7 @@
 |---|---|---|---|
 | **PySCF** (`github.com/pyscf/pyscf`) | `Apache-2.0` | **Primary oracle** for RHF/UHF/ROHF, DFT (`libxc` + Lebedev grids), MP2, CCSD(T), TD-DFT, gradients, `.fchk`/`.cube` cross-checks | Python API allows automated exact-setting scripts (same geometry, basis JSON, grid, tolerances) in CI! |
 | **Psi4** (`github.com/psi4/psi4`) | `LGPL-3.0` | **Secondary oracle** for RHF/UHF, DF-MP2, CCSD(T), frequencies, SAPT/properties | Confirms independent agreement across two distinct integral engines (`libcint` vs. `Libint2`). |
-| **Basis Set Exchange** (`molssi-bse/basis_set_exchange`) | `BSD-3-Clause` | **Authoritative basis data** | Guarantees identical exponents & contraction coefficients across `OpenQC-RS`, PySCF, and Psi4. |
+| **Basis Set Exchange** (`molssi-bse/basis_set_exchange`) | `BSD-3-Clause` | **Authoritative basis data** | Guarantees identical exponents & contraction coefficients across `OpenQC`, PySCF, and Psi4. |
 | **Licensed Gaussian 16** *(optional, user-supplied)* | Commercial | **Black-box comparison only** | Used strictly via standard `.gjf` → `.log`/`.fchk` I/O comparison when user has a valid license; never required for CI. |
 
 ---

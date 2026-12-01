@@ -3,7 +3,7 @@ name = "job-runner"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Shared OpenQC-RS calculation orchestrator and live progress streamer for CLI, JSON-RPC, and Desktop GUI."
+description = "Shared OpenQC calculation orchestrator and live progress streamer for CLI, JSON-RPC, and Desktop GUI."
 
 [dependencies]
 basis-sets.workspace = true

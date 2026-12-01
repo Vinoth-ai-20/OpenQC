@@ -1,4 +1,4 @@
-# OpenQC-RS Reproducible Benchmark & Hardware Report
+# OpenQC Reproducible Benchmark & Hardware Report
 
 **Date:** 2026-11-30  
 **Release Binaries:** `target/release/openqc.exe` (`5,017,088` bytes), `target/release/openqc-gui.exe` (`18,428,928` bytes)  
@@ -14,7 +14,7 @@
 | `256 x 256` | `0.49 ms` | `2.04 ms` | `0.000e0` | GA107 1:64 FP64 cap vs L3-resident AVX2 `faer` |
 | `512 x 512` | `2.84 ms` | `10.71 ms` | `0.000e0` | Consumer Ampere FP64 ratio (1:64) limits single-GPU FP64 throughput |
 
-> **Engineering Note:** OpenQC-RS enforces exact IEEE-754 `f64` precision across CPU and CUDA paths (`max|C_gpu - C_cpu| = 0.000e0`). Consumer GA107 hardware intentionally throttles FP64 throughput to 1:64 of FP32; real FP64 wall-clock speedups require uncapped datacenter FP64 GPUs (`A100`, `H100`, `MI250`) plus future batched 2e-ERI and DFT grid CUDA kernels.
+> **Engineering Note:** OpenQC enforces exact IEEE-754 `f64` precision across CPU and CUDA paths (`max|C_gpu - C_cpu| = 0.000e0`). Consumer GA107 hardware intentionally throttles FP64 throughput to 1:64 of FP32; real FP64 wall-clock speedups require uncapped datacenter FP64 GPUs (`A100`, `H100`, `MI250`) plus future batched 2e-ERI and DFT grid CUDA kernels.
 
 ---
 

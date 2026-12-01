@@ -26,7 +26,7 @@ fn main() -> ExitCode {
     match dispatch(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("Error termination of OpenQC-RS: {err}");
+            eprintln!("Error termination of OpenQC: {err}");
             ExitCode::FAILURE
         }
     }
@@ -51,7 +51,7 @@ fn dispatch(args: &[String]) -> Result<()> {
 
 fn print_usage() {
     println!(
-        "OpenQC-RS v{}\n\n\
+        "OpenQC v{}\n\n\
          Usage:\n\
            openqc run <input.gjf> [--backend auto|cpu|cuda|cuda-required] [--log <out.log>] [--fchk <out.fchk>] [--ochk <out.ochk>] [--json]\n\
            openqc cube --ochk <in.ochk> --kind <density|spin|esp|mo=N|homo|lumo> --out <out.cub> [--grid coarse|medium|fine]\n\
@@ -68,7 +68,7 @@ fn cmd_capabilities(args: &[String]) -> Result<()> {
     let all_caps = discover_all_capabilities();
     if args.iter().any(|a| a == "--json") {
         let info = serde_json::json!({
-            "engine": "OpenQC-RS",
+            "engine": "OpenQC",
             "version": env!("CARGO_PKG_VERSION"),
             "protocol_version": "1.0",
             "methods": ["RHF", "UHF", "ROHF", "HF", "SVWN5", "PBE", "BLYP", "B3LYP", "PBE0", "TPSS", "M06-2X", "wB97X-D", "MP2", "UMP2", "CCSD", "CCSD(T)", "CASSCF", "CIS", "TD-DFT"],
