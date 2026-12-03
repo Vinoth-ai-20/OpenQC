@@ -39,22 +39,22 @@ serde_json = "1.0"
 thiserror = "2.0"
 tracing = "0.1"
 
-quantum-types = { path = "crates/quantum-types" }
-molecule-model = { path = "crates/molecule-model" }
-basis-sets = { path = "crates/basis-sets" }
-linear-algebra = { path = "crates/linear-algebra" }
-compute-backend = { path = "crates/compute-backend" }
-molecular-integrals = { path = "crates/molecular-integrals" }
-scf-core = { path = "crates/scf-core" }
-dft-core = { path = "crates/dft-core" }
-gradients = { path = "crates/gradients" }
-geometry-optimizer = { path = "crates/geometry-optimizer" }
-vibrations = { path = "crates/vibrations" }
-correlation-methods = { path = "crates/correlation-methods" }
-solvation = { path = "crates/solvation" }
-input-parser = { path = "crates/input-parser" }
-output-writer = { path = "crates/output-writer" }
-job-runner = { path = "crates/job-runner" }
+quantum-types = { path = "crates/quantum-types", version = "0.1.0" }
+molecule-model = { path = "crates/molecule-model", version = "0.1.0" }
+basis-sets = { path = "crates/basis-sets", version = "0.1.0" }
+linear-algebra = { path = "crates/linear-algebra", version = "0.1.0" }
+compute-backend = { path = "crates/compute-backend", version = "0.1.0" }
+molecular-integrals = { path = "crates/molecular-integrals", version = "0.1.0" }
+scf-core = { path = "crates/scf-core", version = "0.1.0" }
+dft-core = { path = "crates/dft-core", version = "0.1.0" }
+gradients = { path = "crates/gradients", version = "0.1.0" }
+geometry-optimizer = { path = "crates/geometry-optimizer", version = "0.1.0" }
+vibrations = { path = "crates/vibrations", version = "0.1.0" }
+correlation-methods = { path = "crates/correlation-methods", version = "0.1.0" }
+solvation = { path = "crates/solvation", version = "0.1.0" }
+input-parser = { path = "crates/input-parser", version = "0.1.0" }
+output-writer = { path = "crates/output-writer", version = "0.1.0" }
+job-runner = { path = "crates/job-runner", version = "0.1.0" }
 
 [profile.release]
 lto = "thin"
