@@ -772,6 +772,8 @@ impl CudaComputeBackend {
     }
 
     /// Execute row-major FP64 matrix multiplication $C(m \times n) = A(m \times k) \cdot B(k \times n)$ on CUDA GPU.
+    /// Automatically chunks large matrices into row-bands so each kernel launch stays well under
+    /// Windows WDDM TDR watchdog limits (< 200 ms per launch).
     pub fn dgemm_row_major(
         &self,
         a: &[f64],
@@ -780,7 +782,26 @@ impl CudaComputeBackend {
         k: usize,
         n: usize,
     ) -> Result<Vec<f64>> {
-        self.launch_dgemm_kernel(self.dgemm_fn, a, b, m, k, n)
+        const TDR_SAFE_MKN_BUDGET: usize = 64_000_000;
+        let total_work = m.saturating_mul(k).saturating_mul(n);
+        if total_work > TDR_SAFE_MKN_BUDGET && m > 16 {
+            let band_rows = (TDR_SAFE_MKN_BUDGET / (k.saturating_mul(n)).max(1))
+                .max(16)
+                .min(m);
+            let mut c_out = Vec::with_capacity(m * n);
+            let mut row_start = 0;
+            while row_start < m {
+                let row_end = (row_start + band_rows).min(m);
+                let chunk_m = row_end - row_start;
+                let a_slice = &a[row_start * k..row_end * k];
+                let chunk_c = self.launch_dgemm_kernel(self.dgemm_fn, a_slice, b, chunk_m, k, n)?;
+                c_out.extend_from_slice(&chunk_c);
+                row_start = row_end;
+            }
+            Ok(c_out)
+        } else {
+            self.launch_dgemm_kernel(self.dgemm_fn, a, b, m, k, n)
+        }
     }
 
     /// Execute row-major FP64 transposed-A multiplication $C(m \times n) = A(k \times m)^T \cdot B(k \times n)$ on CUDA GPU.

@@ -13,6 +13,7 @@ use molecular_integrals::{compute_eri_tensor, compute_one_electron_integrals};
 use molecule_model::Molecule;
 use quantum_types::constants::HARTREE_TO_EV;
 use quantum_types::{EngineError, Result};
+use rayon::prelude::*;
 use scf_core::{RhfResult, UhfResult};
 use serde::{Deserialize, Serialize};
 
@@ -491,76 +492,81 @@ pub(crate) fn transform_eri_two_pairs(
     n4: usize,
 ) -> Vec<f64> {
     // 1) (p,q,r,s) -> (i1, q, r, s)
-    let mut t1 = vec![0.0; n1 * n * n * n];
-    for p in 0..n {
-        let p_stride = n * n * n;
-        for i1 in 0..n1 {
-            let w = c1[p * n1 + i1];
-            if w == 0.0 {
-                continue;
-            }
-            let src = &ao[p * p_stride..(p + 1) * p_stride];
-            let dst = &mut t1[i1 * p_stride..(i1 + 1) * p_stride];
-            for k in 0..p_stride {
-                dst[k] += w * src[k];
-            }
-        }
-    }
-
-    // 2) -> (i1, i2, r, s)
-    let mut t2 = vec![0.0; n1 * n2 * n * n];
-    let n2_rem = n * n;
-    for i1 in 0..n1 {
-        for q in 0..n {
-            for i2 in 0..n2 {
-                let w = c2[q * n2 + i2];
+    let p_stride = n * n * n;
+    let mut t1 = vec![0.0; n1 * p_stride];
+    t1.par_chunks_mut(p_stride)
+        .enumerate()
+        .for_each(|(i1, dst)| {
+            for p in 0..n {
+                let w = c1[p * n1 + i1];
                 if w == 0.0 {
                     continue;
                 }
-                let src = &t1[(i1 * n + q) * n2_rem..(i1 * n + q + 1) * n2_rem];
-                let dst = &mut t2[(i1 * n2 + i2) * n2_rem..(i1 * n2 + i2 + 1) * n2_rem];
-                for k in 0..n2_rem {
+                let src = &ao[p * p_stride..(p + 1) * p_stride];
+                for k in 0..p_stride {
                     dst[k] += w * src[k];
                 }
             }
-        }
-    }
+        });
+
+    // 2) -> (i1, i2, r, s)
+    let n2_rem = n * n;
+    let mut t2 = vec![0.0; n1 * n2 * n2_rem];
+    t2.par_chunks_mut(n2 * n2_rem)
+        .enumerate()
+        .for_each(|(i1, dst_i1)| {
+            for q in 0..n {
+                let src = &t1[(i1 * n + q) * n2_rem..(i1 * n + q + 1) * n2_rem];
+                for i2 in 0..n2 {
+                    let w = c2[q * n2 + i2];
+                    if w == 0.0 {
+                        continue;
+                    }
+                    let dst = &mut dst_i1[i2 * n2_rem..(i2 + 1) * n2_rem];
+                    for k in 0..n2_rem {
+                        dst[k] += w * src[k];
+                    }
+                }
+            }
+        });
     drop(t1);
 
     // 3) -> (i1, i2, i3, s)
     let mut t3 = vec![0.0; n1 * n2 * n3 * n];
-    for i12 in 0..(n1 * n2) {
-        let s_base = i12 * n * n;
-        let d_base = i12 * n3 * n;
-        for r in 0..n {
-            for i3 in 0..n3 {
-                let w = c3[r * n3 + i3];
-                if w == 0.0 {
-                    continue;
-                }
-                for s in 0..n {
-                    t3[d_base + i3 * n + s] += w * t2[s_base + r * n + s];
+    t3.par_chunks_mut(n3 * n)
+        .enumerate()
+        .for_each(|(i12, dst)| {
+            let s_base = i12 * n * n;
+            for r in 0..n {
+                for i3 in 0..n3 {
+                    let w = c3[r * n3 + i3];
+                    if w == 0.0 {
+                        continue;
+                    }
+                    for s in 0..n {
+                        dst[i3 * n + s] += w * t2[s_base + r * n + s];
+                    }
                 }
             }
-        }
-    }
+        });
     drop(t2);
 
     // 4) -> (i1, i2, i3, i4)
     let mut out = vec![0.0; n1 * n2 * n3 * n4];
-    for i123 in 0..(n1 * n2 * n3) {
-        let s_base = i123 * n;
-        let d_base = i123 * n4;
-        for s in 0..n {
-            let sval = t3[s_base + s];
-            if sval == 0.0 {
-                continue;
+    out.par_chunks_mut(n4)
+        .enumerate()
+        .for_each(|(i123, dst)| {
+            let s_base = i123 * n;
+            for s in 0..n {
+                let sval = t3[s_base + s];
+                if sval == 0.0 {
+                    continue;
+                }
+                for i4 in 0..n4 {
+                    dst[i4] += sval * c4[s * n4 + i4];
+                }
             }
-            for i4 in 0..n4 {
-                out[d_base + i4] += sval * c4[s * n4 + i4];
-            }
-        }
-    }
+        });
     out
 }
 

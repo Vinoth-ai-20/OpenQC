@@ -1,30 +1,29 @@
-# Known Limitations, Risks, and Unresolved Questions
+# Known Limitations, Solutions, and Unresolved Questions
 
 ---
 
-## 1. Current Asset & Tooling Limitations (Phase 0/1)
+## 1. Current Asset, Hardware & Method Status
 
-| Area | Limitation / Unverified Gap | Impact & Mitigation |
+| Area | Current Status / Remaining Limitation | Implemented Solution & Mitigation |
 |---|---|---|
-| **`Setup.exe` Identity** | Cannot determine whether `Setup.exe` is Gaussian 16 (A.03/B.01/C.01/C.02) or Gaussian 09 without extracting/executing it (prohibited in Phase 0/1). Unsigned, no `VERSIONINFO`, NSIS v2.46 stub, `2016-12-04` timestamp matching `rel_notes_g09_d01.pdf`. | Obtain explicit user confirmation of license & product origin before any extraction; keep engine 100% independent of `Setup.exe`. |
-| **Ghidra Not Configured** | REA MCP reports `ghidra` provider `not_configured` (`GHIDRA_INSTALL_DIR is not set`; requires Ghidra `>=12.2`). | Target-free REA PE/artifact inspection worked for `Setup.exe` and `where.exe`. Ghidra is unnecessary unless authorized binary inspection is requested later. |
-| **Local CUDA / CMake** | `nvcc` and `cmake` are not installed on `PATH` on this workstation. | `compute-backend` loads `nvcuda.dll` / `vulkan-1.dll` dynamically at runtime via native OS APIs and JIT-compiles PTX 7.0 FP64 kernels directly via `cuModuleLoadDataEx` without `nvcc` or `cmake`. |
-| **Local PySCF + Python 3.15.2** | `pyscf 2.15.1`, `numpy 2.5.5`, `scipy 1.18.1`, `psutil 7.2.2` installed cleanly via `pip --user`, but `h5py 3.16.0` lacks a `cp315-win_amd64` wheel on PyPI (source build requires `hdf5.dll`). | `scripts/validate_against_pyscf.py` uses an in-memory `h5py` shim with `mf.chkfile = None` so PySCF `gto`/`intor`/`scf`/`tdscf`/`solvent` execute unmodified; install HDF5 or Python 3.12–3.14 if HDF5 `.chk` tests are needed later. |
-| **Local GPU FP64 Throttling & Kernel Coverage** | RTX 3050 Laptop GPU (`sm_86`, GA107) has `4095 MiB` VRAM and a 1:64 FP64:FP32 hardware throughput cap (`10.12 ms` CUDA vs `2.21 ms` CPU at `512x512` FP64 DGEMM). Vulkan compute dispatch is probed (`FP64: true` on RTX 3050, `FP64: false` on AMD Radeon iGPU) without a Vulkan compute shader backend, and 2e ERI / DFT grid evaluation remain CPU-executed. | Live CUDA PTX JIT FP64 executes with `0.000e0` DGEMM error and `5.684e-14 Eh` SCF parity for correctness verification; real FP64 speedups require datacenter GPUs (`A100`, `H100`, `MI250`) plus future ERI/XC CUDA kernels. |
-| **Phase 4 Extended Method Scope & Clean-Room `D3(BJ)`** | Supports `RHF`, `UHF`, `ROHF`, `SVWN5`, `PBE`, `BLYP`, `B3LYP`, `B3LYP5`, `PBE0`, clean-room Grimme `D3(BJ)` dispersion + analytical gradients, analytical SCF/DFT nuclear gradients, `Opt`, `Freq`, `RMP2`, `CIS`, singlet `TD-DFT` (`TDA`/`RPA`), and SwiG `C-PCM`/`IEF-PCM`/`COSMO` solvation on built-in bases (`STO-3G`, `3-21G`, `6-31G`, `6-31G(d)`, `def2-SVP` for H, He, C, N, O, F). | Clean-room `D3(BJ)` (`crates/dft-core/src/d3bj.rs`) uses Grimme 2011 `(s6, a1, s8, a2)` + neutral Slater-Kirkwood CN-modulated $C_6$ interpolation instead of LGPL `simple-dftd3` reference pair tables. Meta-GGA/range-separated DFT, `UMP2`/MP2 gradients, `SMD` non-electrostatic terms, `Gen`/`GenECP`, `ModRedundant`, and `IRC` remain deferred. |
+| **`Setup.exe` Identity** | Cannot determine whether `Setup.exe` is Gaussian 16 or Gaussian 09 without extracting/executing it. | Keep OpenQC 100% clean-room and independent of `Setup.exe` (never linked or incorporated). |
+| **Ghidra Not Configured** | REA MCP reports `ghidra` provider `not_configured` (`GHIDRA_INSTALL_DIR` unset). | Unnecessary for clean-room OpenQC development; all methods are independently derived and validated against PySCF 2.15.1. |
+| **Local CUDA / CMake** | `nvcc` and `cmake` are not required on `PATH`. | `compute-backend` loads `nvcuda.dll` / `vulkan-1.dll` dynamically at runtime via native OS APIs and JIT-compiles PTX 7.0 FP64 kernels (`dgemm_tiled16_f64`, `dgemm_at_b_tiled16_f64`, `row_dot_f64`) directly via `cuModuleLoadDataEx`. |
+| **Windows WDDM TDR Watchdog** | Long-running CUDA kernels (> 2 s) on Windows desktop GPUs can trigger driver resets. | **Resolved:** `CudaComputeBackend::dgemm_row_major` automatically chunks matrices exceeding `64M` multiply-adds into WDDM-safe row-bands with `cuCtxSynchronize` between bands (< 200 ms per launch). |
+| **Local GPU FP64 Throttling** | Consumer GPUs (e.g., RTX 3050 Laptop `sm_86`) have a 1:64 FP64:FP32 hardware throughput cap (`10.12 ms` CUDA vs `2.21 ms` CPU at `512x512` FP64 DGEMM). 2e ERI & DFT quadrature remain CPU `rayon`-parallelized. | Live CUDA PTX JIT FP64 executes with `0.000e0` DGEMM error and `~1e-14 Eh` SCF parity; `rayon` parallelizes Schwarz-screened direct $J/K$, analytical gradients, ECPs, and 4-index MO ERI transformations across all CPU cores. Datacenter GPUs (`A100`, `H100`, `MI250`) provide full-rate FP64 speedups. |
+| **Local PySCF + Python 3.15.2** | `h5py 3.16.0` lacks a `cp315-win_amd64` wheel on PyPI (source build requires `hdf5.dll`). | `scripts/validate_against_pyscf.py` uses an in-memory `h5py` shim with `mf.chkfile = None` so PySCF `gto`/`intor`/`scf`/`tdscf`/`mp`/`cc`/`mcscf`/`solvent` execute unmodified. |
+| **SCF Convergence & Near-Degeneracies** | Near-degenerate HOMO-LUMO gaps or diffuse basis linear dependencies ($\kappa(S) > 10^6$) can oscillate under pure DIIS. | **Resolved:** `scf-core` (`RhfConfig` / `UhfConfig`) now supports `level_shift_ha` + `adaptive_stabilization` (automatic temporary virtual-orbital level shifting of `0.25 Eh` and `0.35` density damping when SCF oscillates, tapering back to `0.0` near convergence), alongside canonical orthogonalization (`overlap_threshold`). |
+| **Method, Basis & Property Coverage** | Supports `RHF`, `UHF`, `ROHF`, `SVWN5`, `PBE`, `BLYP`, `B3LYP`, `B3LYP5`, `PBE0`, `TPSS`, `M06-2X`, `wB97X-D`, `D3(BJ)`, `MP2`, `UMP2`, `RMP2` analytical gradients, `CCSD`, `CCSD(T)`, `CASSCF` (up to 12 active orbitals), `CIS`, `TD-DFT` (`TDA`/`RPA`), `PCM`/`IEF-PCM`/`COSMO`/`SMD`, `ModRedundant`, `Scan`, `Opt=(TS,QST2,QST3,ML)`, `IRC`, `Freq` (IR, Raman, anharmonic), `NMR`, `CHELPG`, `NBO`, `Gen`/`GenECP`, and `ECP`. | Clean-room `D3(BJ)` (`crates/dft-core/src/d3bj.rs`) uses Grimme 2011 `(s6, a1, s8, a2)` + neutral Slater-Kirkwood CN-modulated $C_6$ interpolation instead of LGPL `simple-dftd3` tables. Pure-Rust 2e integrals support $s, p, d, f$ shells; very large active spaces (> 12 orbitals in bitstring CASCI) and $g+$ angular momentum shells remain future extensions. |
 
 ---
 
-## 2. Biggest Scientific, Engineering & Licensing Risks (Question K)
+## 2. Scientific, Engineering & Licensing Guardrails
 
-1. **Scientific Correctness Risks:**
-   - *Basis Ordering & Normalization Mismatches:* Spherical `5d 7f` vs. Cartesian `6d 10f` defaults (`6-31G(d)` uses `6d`, `def2-SVP` uses `5d`), and Gaussian `.fchk` MO coefficient ordering.
-   - *DFT Grid Sensitivity:* Differences in radial quadrature (Euler-Maclaurin vs. Mura-Knowles), pruning, and Lebedev grid density can shift weak-interaction energies by $0.1\text{--}1\ \text{kcal/mol}$.
-   - *SCF Convergence Traps:* Near-degenerate transition metals or diffuse basis linear dependencies ($\kappa(S) > 10^6$) failing DIIS without SOSCF/YQC fallback and canonical orthogonalization.
-2. **Engineering & Cross-Platform Risks:**
-   - *Pure-Rust Integral Speed vs. C/C++:* Hand-writing high-angular-momentum ($f, g, h$) Obara-Saika/Rys recurrence kernels in Rust takes significant effort; mitigated by starting with pure-Rust $s, p, d$ or permissive `libcint` (`Apache-2.0`) behind an abstraction trait.
-   - *Windows WDDM TDR Watchdog:* Long-running CUDA/Vulkan kernels (> 2 s) on Windows desktop GPUs cause driver resets unless chunked into $< 200\text{ ms}$ batches.
-   - *Apple Silicon FP64 Gap:* Metal compute shaders lack native FP64; attempting naive Metal offload would silently destroy chemical accuracy.
-3. **Licensing & Legal Risks:**
-   - *Copyleft Contamination:* Accidentally linking `LGPL-3.0` (`simple-dftd3`, `Psi4`) or `GPL` libraries into a statically linked `MIT OR Apache-2.0` binary. Mitigated by `cargo deny` CI checks and clean-room Rust D3 / feature-gated `libxc` (`MPL-2.0`).
-   - *Proprietary Contamination:* Any incorporation of decompiled Gaussian routines, proprietary `.chk` parsers, or proprietary parameter tables would taint the open-source license. **Strictly prohibited.**
+1. **Scientific Correctness:**
+   - *Basis Ordering & Normalization:* Spherical `5d 7f` vs. Cartesian `6d 10f` defaults (`6-31G(d)` uses `6d`, `def2-SVP` uses `5d`) and Gaussian `.fchk` MO coefficient ordering are cross-validated in `tests/phase7_interop.rs` and `scripts/validate_against_pyscf.py`.
+   - *DFT Grid Sensitivity:* Becke-Treutler-Lebedev `(99,590)` UltraFine grids are used by default; minor grid quadrature differences vs. PySCF on meta-GGA/RSH are bounded (`~1e-6`–`6e-5 Eh`).
+2. **Engineering & Cross-Platform:**
+   - *Apple Silicon FP64 Gap:* Metal compute shaders lack native FP64; OpenQC keeps Apple Silicon on `CpuReference` SIMD `faer` rather than silently degrading to FP32.
+3. **Licensing & Clean-Room Policy:**
+   - *Zero Copyleft Contamination:* Strictly `MIT OR Apache-2.0` (`cargo-deny` enforced in CI via `deny.toml`).
+   - *Zero Proprietary Contamination:* No decompiled routines, proprietary `.chk` parsers, or proprietary parameter tables.

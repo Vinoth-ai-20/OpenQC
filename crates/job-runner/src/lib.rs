@@ -1009,6 +1009,7 @@ fn evaluate_single_point(
                 diis_subspace: deck.scf_config.diis_subspace,
                 guess: deck.scf_config.guess,
                 mix_homo_lumo: deck.mix_homo_lumo,
+                adaptive_stabilization: deck.scf_config.adaptive_stabilization,
             };
             let uhf =
                 run_uhf_with_ext(&mol_eff, &basis, backend, &uhf_cfg, ext_pot, cancel, |c| {
@@ -1328,6 +1329,7 @@ fn evaluate_single_point(
                 diis_subspace: deck.scf_config.diis_subspace,
                 guess: deck.scf_config.guess,
                 mix_homo_lumo: deck.mix_homo_lumo,
+                adaptive_stabilization: deck.scf_config.adaptive_stabilization,
             };
             let uhf =
                 run_uhf_with_ext(&mol_eff, &basis, backend, &uhf_cfg, ext_pot, cancel, |c| {
@@ -1401,6 +1403,7 @@ fn evaluate_single_point(
                     diis_subspace: deck.scf_config.diis_subspace,
                     guess: deck.scf_config.guess,
                     mix_homo_lumo: deck.mix_homo_lumo,
+                    adaptive_stabilization: deck.scf_config.adaptive_stabilization,
                 };
                 let uhf =
                     run_uhf_with_ext(&mol_eff, &basis, backend, &uhf_cfg, ext_pot, cancel, |c| {

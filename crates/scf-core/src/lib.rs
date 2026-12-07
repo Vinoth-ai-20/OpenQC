@@ -40,6 +40,10 @@ pub enum InitialGuess {
     Core,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Configuration for a Restricted Hartree-Fock calculation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RhfConfig {
@@ -50,6 +54,12 @@ pub struct RhfConfig {
     pub overlap_threshold: f64,
     pub diis_subspace: usize,
     pub damping_factor: Option<f64>,
+    /// Optional fixed virtual-orbital level shift (Eh) that tapers to 0.0 near convergence.
+    #[serde(default)]
+    pub level_shift_ha: Option<f64>,
+    /// Automatically engage temporary level-shifting + damping when SCF oscillates.
+    #[serde(default = "default_true")]
+    pub adaptive_stabilization: bool,
     pub guess: InitialGuess,
 }
 
@@ -63,6 +73,8 @@ impl Default for RhfConfig {
             overlap_threshold: DEFAULT_OVERLAP_THRESHOLD,
             diis_subspace: 8,
             damping_factor: None,
+            level_shift_ha: None,
+            adaptive_stabilization: true,
             guess: InitialGuess::Sad,
         }
     }
@@ -215,9 +227,31 @@ where
         let (maybe_f_diis, max_diis_err) = diis.push_and_extrapolate(fock.clone(), err_orth);
         let fock_for_step = maybe_f_diis.unwrap_or(fock);
 
-        let (new_eps, new_c) = solve_roothaan(&fock_for_step, &ortho.x, backend)?;
+        let active_shift = if let Some(s) = config.level_shift_ha {
+            if max_diis_err > 1.0e-3 { s } else { 0.0 }
+        } else if config.adaptive_stabilization
+            && cycle > 6
+            && (delta_e > 1.0e-3 || (cycle > 10 && max_diis_err > 0.1))
+        {
+            0.25
+        } else {
+            0.0
+        };
+
+        let (new_eps, new_c) = if active_shift > 0.0 {
+            solve_roothaan_level_shifted(&fock_for_step, &mo_coeffs, n_occ, active_shift, backend)?
+        } else {
+            solve_roothaan(&fock_for_step, &ortho.x, backend)?
+        };
         let mut new_density = build_closed_shell_density(&new_c, n_occ, backend)?;
-        if let Some(damp) = config.damping_factor
+        let effective_damp = if let Some(damp) = config.damping_factor {
+            Some(damp)
+        } else if active_shift > 0.0 {
+            Some(0.35)
+        } else {
+            None
+        };
+        if let Some(damp) = effective_damp
             && cycle > 1
             && (0.0..1.0).contains(&damp)
         {
@@ -294,6 +328,25 @@ fn solve_roothaan(
     let f_orth = backend.matmul(&x.transpose(), fock)?.matmul(x)?;
     let eig = backend.symmetric_eigh(&f_orth)?;
     let c = backend.matmul(x, &eig.eigenvectors)?;
+    Ok((eig.eigenvalues, c))
+}
+
+/// Level-shifted Roothaan step in the previous $S$-orthonormal MO basis,
+/// shifting virtual orbital diagonals by `shift_ha` (> 0) to widen the HOMO-LUMO gap.
+pub fn solve_roothaan_level_shifted(
+    fock: &Matrix64,
+    prev_c: &Matrix64,
+    n_occ: usize,
+    shift_ha: f64,
+    backend: &dyn ComputeBackend,
+) -> Result<(Vec<f64>, Matrix64)> {
+    let mut f_mo = backend.matmul(&prev_c.transpose(), fock)?.matmul(prev_c)?;
+    let n_indep = f_mo.nrows();
+    for i in n_occ..n_indep {
+        f_mo.set(i, i, f_mo.get(i, i) + shift_ha);
+    }
+    let eig = backend.symmetric_eigh(&f_mo)?;
+    let c = backend.matmul(prev_c, &eig.eigenvectors)?;
     Ok((eig.eigenvalues, c))
 }
 

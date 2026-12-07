@@ -17,6 +17,10 @@ use crate::diis::DiisExtrapolator;
 use crate::sad::build_sad_density;
 use crate::{InitialGuess, ScfCycleRecord, add_matrices, matrix_to_row_major, rms_difference, sub_matrices};
 
+fn default_true() -> bool {
+    true
+}
+
 /// Configuration for an Unrestricted Hartree-Fock calculation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UhfConfig {
@@ -29,6 +33,9 @@ pub struct UhfConfig {
     pub guess: InitialGuess,
     /// Break alpha/beta spatial symmetry by mixing HOMO and LUMO on the initial guess (`Guess=Mix`).
     pub mix_homo_lumo: bool,
+    /// Automatically engage temporary level-shifting + damping when SCF oscillates.
+    #[serde(default = "default_true")]
+    pub adaptive_stabilization: bool,
 }
 
 impl Default for UhfConfig {
@@ -42,6 +49,7 @@ impl Default for UhfConfig {
             diis_subspace: 8,
             guess: InitialGuess::Sad,
             mix_homo_lumo: false,
+            adaptive_stabilization: true,
         }
     }
 }
@@ -178,10 +186,30 @@ where
             None => (f_alpha, f_beta),
         };
 
-        let (ea, ca) = solve_fock(&f_a_step, &ortho.x, backend)?;
-        let (eb, cb) = solve_fock(&f_b_step, &ortho.x, backend)?;
-        let new_pa = build_spin_density(&ca, n_alpha, backend)?;
-        let new_pb = build_spin_density(&cb, n_beta, backend)?;
+        let active_shift = if config.adaptive_stabilization
+            && cycle > 6
+            && (delta_e > 1.0e-3 || (cycle > 10 && max_diis_err > 0.1))
+        {
+            0.25
+        } else {
+            0.0
+        };
+        let (ea, ca) = if active_shift > 0.0 {
+            crate::solve_roothaan_level_shifted(&f_a_step, &c_alpha, n_alpha, active_shift, backend)?
+        } else {
+            solve_fock(&f_a_step, &ortho.x, backend)?
+        };
+        let (eb, cb) = if active_shift > 0.0 {
+            crate::solve_roothaan_level_shifted(&f_b_step, &c_beta, n_beta, active_shift, backend)?
+        } else {
+            solve_fock(&f_b_step, &ortho.x, backend)?
+        };
+        let mut new_pa = build_spin_density(&ca, n_alpha, backend)?;
+        let mut new_pb = build_spin_density(&cb, n_beta, backend)?;
+        if active_shift > 0.0 && cycle > 1 {
+            new_pa = crate::blend_matrices(&p_alpha, &new_pa, 0.35);
+            new_pb = crate::blend_matrices(&p_beta, &new_pb, 0.35);
+        }
 
         let rms_dp = 0.5 * (rms_difference(&new_pa, &p_alpha) + rms_difference(&new_pb, &p_beta));
         let rec = ScfCycleRecord {

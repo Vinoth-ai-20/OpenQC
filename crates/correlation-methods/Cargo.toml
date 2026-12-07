@@ -12,6 +12,7 @@ linear-algebra = { workspace = true }
 molecular-integrals = { workspace = true }
 molecule-model = { workspace = true }
 quantum-types = { workspace = true }
+rayon = { workspace = true }
 scf-core = { workspace = true }
 serde = { workspace = true }
 

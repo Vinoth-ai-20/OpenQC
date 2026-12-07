@@ -662,6 +662,7 @@ dependencies = [
  "molecular-integrals",
  "molecule-model",
  "quantum-types",
+ "rayon",
  "scf-core",
  "serde",
 ]
