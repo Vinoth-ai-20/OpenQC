@@ -26,6 +26,10 @@ jobs:
             target: aarch64-apple-darwin
             artifact_name: openqc-macos-arm64
             ext: ""
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            artifact_name: openqc-macos-x86_64
+            ext: ""
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -65,8 +69,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            artifacts/*/*.zip
-            artifacts/*/*.tar.gz
-            artifacts/openqc-windows-x86_64/openqc.exe
-            artifacts/openqc-windows-x86_64/openqc-gui.exe
+            artifacts/**/*.zip
+            artifacts/**/*.tar.gz
+            artifacts/**/openqc.exe
+            artifacts/**/openqc-gui.exe
           generate_release_notes: true
