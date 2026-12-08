@@ -41,12 +41,30 @@ fn dispatch(args: &[String]) -> Result<()> {
         "--rpc" => rpc::run_rpc_server(),
         "capabilities" => cmd_capabilities(&args[1..]),
         "benchmark" => cmd_benchmark(&args[1..]),
+        "check" => cmd_check(&args[1..]),
         "run" => cmd_run(&args[1..]),
         "cube" => cmd_cube(&args[1..]),
         other => Err(EngineError::UnsupportedFeature(format!(
-            "unknown subcommand '{other}' (expected: run, cube, capabilities, benchmark, --rpc)"
+            "unknown subcommand '{other}' (expected: run, check, cube, capabilities, benchmark, --rpc)"
         ))),
     }
+}
+
+fn cmd_check(args: &[String]) -> Result<()> {
+    let input_path = args.first().ok_or_else(|| {
+        EngineError::UnsupportedFeature("missing <input.gjf> path for 'check'".into())
+    })?;
+    let txt = fs::read_to_string(input_path)
+        .map_err(|e| EngineError::Io(format!("failed to read '{input_path}': {e}")))?;
+    let steps = parse_multi_step_gjf(&txt)?;
+    let summary = serde_json::json!({
+        "ok": true,
+        "steps": steps.len(),
+        "first_basis": steps[0].basis_name,
+        "first_atoms": steps[0].molecule.atoms.len(),
+    });
+    println!("{summary}");
+    Ok(())
 }
 
 fn print_usage() {

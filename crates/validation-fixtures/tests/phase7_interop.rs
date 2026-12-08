@@ -32,8 +32,8 @@ H   0.00000000  -0.75720000  -0.46920000
     assert!(deck.empirical_dispersion_d3bj);
     assert!(deck.pcm.is_some());
 
-    // Official Sample Files/test0000.gjf contains symbolic/internal Z-matrix coordinates;
-    // OpenQC must fail fast with a clear diagnostic rather than silently misparsing.
+    // Official Sample Files/test0000.gjf contains Z-matrix coordinates;
+    // OpenQC now converts Z-matrix (including symbolic variables and dummy atoms) to Cartesian.
     let zmat_gjf = "\
 # SP, RHF/STO-3G
 
@@ -44,7 +44,9 @@ O
 H 1 0.96
 H 1 0.96 2 109.471221
 ";
-    assert!(parse_gjf(zmat_gjf).is_err());
+    let z_deck = parse_gjf(zmat_gjf).expect("Z-matrix water must parse cleanly");
+    assert_eq!(z_deck.molecule.atoms.len(), 3);
+    assert_eq!(z_deck.basis_name, "STO-3G");
 }
 
 #[test]

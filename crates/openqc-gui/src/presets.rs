@@ -230,8 +230,8 @@ pub struct RouteBuilderState {
 impl Default for RouteBuilderState {
     fn default() -> Self {
         Self {
-            mem_spec: "2GB".into(),
-            nproc: 4,
+            mem_spec: "16GB".into(),
+            nproc: 12,
             job_kind: "Opt Freq",
             method: "B3LYP",
             basis: "6-31G(d)",

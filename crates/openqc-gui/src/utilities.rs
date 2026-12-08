@@ -83,8 +83,8 @@ impl PreferencesState {
             gpu_mandatory: has_cuda,
             cuda_ordinal: 0,
             auto_prewarm_gpu: true,
-            nproc_default: 4,
-            default_mem: "2GB".into(),
+            nproc_default: 12,
+            default_mem: "16GB".into(),
             default_route: "#P B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ".into(),
         }
     }

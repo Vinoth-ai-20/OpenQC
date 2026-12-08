@@ -76,6 +76,17 @@ impl PcmConfig {
             "toluene" => ("Toluene", 2.3741),
             "benzene" => ("Benzene", 2.2706),
             "cyclohexane" => ("Cyclohexane", 2.0165),
+            "ccl4" | "carbontetrachloride" | "tetrachloromethane" => ("CCl4", 2.2280),
+            "heptane" | "nheptane" => ("Heptane", 1.9113),
+            "hexane" | "nhexane" => ("Hexane", 1.8819),
+            "diethylether" | "ether" => ("DiethylEther", 4.2400),
+            "dmf" | "dimethylformamide" => ("DMF", 37.219),
+            "pyridine" => ("Pyridine", 12.978),
+            "aceticacid" => ("AceticAcid", 6.2528),
+            "fluorobenzene" => ("Fluorobenzene", 5.42),
+            "chlorobenzene" => ("Chlorobenzene", 5.6968),
+            "aniline" => ("Aniline", 6.8882),
+            "nitromethane" => ("Nitromethane", 36.562),
             _ => {
                 return Err(EngineError::UnsupportedFeature(format!(
                     "unknown PCM solvent '{name}' (specify e.g. Water, Methanol, Ethanol, Acetonitrile, DMSO, Chloroform, THF, Acetone, Toluene, Benzene)"
