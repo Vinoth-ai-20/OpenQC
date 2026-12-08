@@ -8,6 +8,7 @@ use crate::shell::{BasisConvention, BasisSet};
 
 const STO_3G_JSON: &str = include_str!("../data/sto-3g.json");
 const B_3_21G_JSON: &str = include_str!("../data/3-21g.json");
+const B_4_31G_JSON: &str = include_str!("../data/4-31g.json");
 const B_6_31G_JSON: &str = include_str!("../data/6-31g.json");
 const B_6_31GD_JSON: &str = include_str!("../data/6-31gd.json");
 const DEF2_SVP_JSON: &str = include_str!("../data/def2-svp.json");
@@ -16,7 +17,7 @@ const LANL2DZ_JSON: &str = include_str!("../data/lanl2dz.json");
 /// Standard built-in basis set names shipped offline with OpenQC.
 #[must_use]
 pub const fn supported_builtin_bases() -> &'static [&'static str] {
-    &["STO-3G", "3-21G", "6-31G", "6-31G(d)", "def2-SVP", "LANL2DZ"]
+    &["STO-3G", "3-21G", "4-31G", "6-31G", "6-31G(d)", "def2-SVP", "LANL2DZ"]
 }
 
 /// Load a built-in basis set by standard name (case-insensitive) for the given molecule.
@@ -44,6 +45,12 @@ pub fn load_builtin_basis(
         "3-21g" | "321g" => parse_bse_json(
             B_3_21G_JSON,
             "3-21G",
+            molecule,
+            convention_override.or(Some(BasisConvention::Cartesian)),
+        ),
+        "4-31g" | "431g" => parse_bse_json(
+            B_4_31G_JSON,
+            "4-31G",
             molecule,
             convention_override.or(Some(BasisConvention::Cartesian)),
         ),

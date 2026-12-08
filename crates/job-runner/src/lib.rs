@@ -16,7 +16,7 @@ use geometry_optimizer::{
     OptConfig, OptStepRecord, optimize_geometry, optimize_mod_redundant, optimize_ts,
     qst_initial_guess, run_coordinate_scan, run_irc,
 };
-use gradients::{NuclearGradient, dft_gradient, rhf_gradient, rmp2_gradient, uhf_gradient};
+use gradients::{NuclearGradient, dft_gradient, rhf_gradient, rmp2_gradient, rohf_gradient, uhf_gradient};
 use input_parser::{CalculationMethod, EspChargeKind, JobKind, ParsedJobDeck};
 use linear_algebra::Matrix64;
 use molecular_integrals::compute_one_electron_integrals;
@@ -658,9 +658,6 @@ fn ensure_gradient_supported(deck: &ParsedJobDeck) -> Result<()> {
         ));
     }
     match deck.method {
-        CalculationMethod::Rohf => Err(EngineError::UnsupportedFeature(
-            "analytical ROHF nuclear gradients (Opt/Freq/Force) are not supported yet; use UHF for open-shell gradients".into(),
-        )),
         CalculationMethod::Ump2 => Err(EngineError::UnsupportedFeature(
             "analytical UMP2 nuclear gradients are not supported yet; use closed-shell RMP2 or UHF/DFT".into(),
         )),
@@ -1092,7 +1089,11 @@ fn evaluate_single_point(
                     on_progress(ProgressEvent::ScfCycle(c))
                 })?;
             let mut energy_ha = rohf.total_energy_ha;
-            let mut dummy_grad = None;
+            let mut gradient = if need_grad {
+                Some(rohf_gradient(&mol_eff, &basis, &rohf, rohf_cfg.eri_threshold)?)
+            } else {
+                None
+            };
             let p_tot: Vec<f64> = rohf
                 .alpha_density_matrix
                 .iter()
@@ -1110,11 +1111,16 @@ fn evaluate_single_point(
                 Some((&rohf.alpha_density_matrix, &rohf.beta_density_matrix)),
                 None,
                 false,
-                &mut dummy_grad,
+                &mut gradient,
                 &mut energy_ha,
                 &mut log_text,
                 &mut json_payload,
             )?;
+            json_payload["total_energy_ha"] = json!(energy_ha);
+            if let Some(g) = &gradient {
+                json_payload["gradient"] =
+                    serde_json::to_value(g).map_err(|e| EngineError::Io(e.to_string()))?;
+            }
             let fchk_text = Some(format_fchk_rohf(&deck.title, &basis_name, &mol_eff, &basis, &rohf));
             let n_cycles = rohf.cycles.len();
             let checkpoint = Some(NativeCheckpoint::from_rohf(
@@ -1128,7 +1134,7 @@ fn evaluate_single_point(
             Ok(SinglePointEval {
                 energy_ha,
                 dipole_au: rohf.dipole_au,
-                gradient: None,
+                gradient,
                 log_text,
                 fchk_text,
                 checkpoint,

@@ -1109,6 +1109,18 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                     method = Some((parse_cis_method(m_opt.as_deref())?, true));
                 } else if m_kw == "casscf" || m_kw == "cas" {
                     method = Some((parse_casscf_method(m_opt.as_deref())?, true));
+                } else if m_kw == "gvb" {
+                    let n_pairs = m_opt
+                        .as_deref()
+                        .and_then(|s| s.trim().parse::<usize>().ok())
+                        .unwrap_or(0);
+                    if n_pairs == 0 {
+                        method = Some((CalculationMethod::Rohf, true));
+                    } else {
+                        return Err(EngineError::UnsupportedFeature(format!(
+                            "GVB({n_pairs}) with >0 geminal pairs is not supported yet (GVB(0) maps to ROHF)"
+                        )));
+                    }
                 } else {
                     let base_m = if m_kw == "mp2" || m_kw == "rmp2" || m_kw == "ump2" || m_kw == "ccsd" || m_kw == "rccsd" || m_kw == "uccsd" {
                         m_kw.as_str()
@@ -1160,6 +1172,19 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
             }
             "cis" | "rcis" | "ucis" => method = Some((parse_cis_method(opt.as_deref())?, true)),
             "casscf" | "cas" => method = Some((parse_casscf_method(opt.as_deref())?, true)),
+            "gvb" => {
+                let n_pairs = opt
+                    .as_deref()
+                    .and_then(|s| s.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                if n_pairs == 0 {
+                    method = Some((CalculationMethod::Rohf, true));
+                } else {
+                    return Err(EngineError::UnsupportedFeature(format!(
+                        "GVB({n_pairs}) with >0 geminal pairs is not supported yet (GVB(0) maps to ROHF)"
+                    )));
+                }
+            }
             "td" | "tddft" => td_request = Some(parse_td_options(opt.as_deref(), false)?),
             "tda" => td_request = Some(parse_td_options(opt.as_deref(), true)?),
             "empiricaldispersion" => {

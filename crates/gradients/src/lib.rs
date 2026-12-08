@@ -6,13 +6,14 @@ use correlation_methods::compute_rmp2_gradient_tensors;
 use dft_core::{DftResult, GridLevel, MolecularGrid, xc_gradient_contraction};
 use linear_algebra::Matrix64;
 use molecular_integrals::{
-    SchwarzMatrix, nuclear_repulsion_gradient, one_electron_gradient_contraction,
+    SchwarzMatrix, build_jk_direct, compute_one_electron_integrals,
+    nuclear_repulsion_gradient, one_electron_gradient_contraction,
     two_electron_gradient_contraction, two_electron_gradient_contraction_rsh,
     two_electron_gradient_contraction_with_2pdm,
 };
 use molecule_model::Molecule;
 use quantum_types::Result;
-use scf_core::{RhfResult, UhfResult};
+use scf_core::{RhfResult, RohfResult, UhfResult};
 use serde::{Deserialize, Serialize};
 
 /// Nuclear gradient vector in Hartrees per Bohr ($E_h / a_0$) and summary norms.
@@ -139,6 +140,54 @@ pub fn uhf_gradient(
     let w = add_matrices(&wa, &wb)?;
 
     let schwarz = SchwarzMatrix::compute(basis)?;
+    let g_nn = nuclear_repulsion_gradient(molecule);
+    let g_1e = one_electron_gradient_contraction(molecule, basis, &p_tot, &w)?;
+    let g_2e = two_electron_gradient_contraction(
+        molecule.atoms.len(),
+        basis,
+        &schwarz,
+        &pa,
+        &pb,
+        1.0,
+        eri_threshold,
+    )?;
+
+    Ok(combine_grads(&[&g_nn, &g_1e, &g_2e]))
+}
+
+/// Compute exact analytical nuclear gradient for converged ROHF.
+/// Uses the AO-basis Pulay energy-weighted density $W = P_\alpha F_\alpha P_\alpha + P_\beta F_\beta P_\beta$.
+pub fn rohf_gradient(
+    molecule: &Molecule,
+    basis: &BasisSet,
+    rohf: &RohfResult,
+    eri_threshold: f64,
+) -> Result<NuclearGradient> {
+    let n = rohf.n_basis;
+    let pa = Matrix64::from_row_major(n, n, &rohf.alpha_density_matrix)?;
+    let pb = Matrix64::from_row_major(n, n, &rohf.beta_density_matrix)?;
+    let p_tot = add_matrices(&pa, &pb)?;
+
+    let schwarz = SchwarzMatrix::compute(basis)?;
+    let one_e = compute_one_electron_integrals(molecule, basis)?;
+    let (j_tot, k_a) = build_jk_direct(basis, &schwarz, &p_tot, eri_threshold)?;
+    let (_, k_b) = build_jk_direct(basis, &schwarz, &pb, eri_threshold)?;
+    let (_, k_a_spin) = build_jk_direct(basis, &schwarz, &pa, eri_threshold)?;
+    let _ = k_a;
+
+    let mut fa = Matrix64::zeros(n, n);
+    let mut fb = Matrix64::zeros(n, n);
+    for r in 0..n {
+        for c in 0..n {
+            let h_j = one_e.core_hamiltonian.get(r, c) + j_tot.get(r, c);
+            fa.set(r, c, h_j - k_a_spin.get(r, c));
+            fb.set(r, c, h_j - k_b.get(r, c));
+        }
+    }
+    let wa = pa.matmul(&fa)?.matmul(&pa)?;
+    let wb = pb.matmul(&fb)?.matmul(&pb)?;
+    let w = add_matrices(&wa, &wb)?;
+
     let g_nn = nuclear_repulsion_gradient(molecule);
     let g_1e = one_electron_gradient_contraction(molecule, basis, &p_tot, &w)?;
     let g_2e = two_electron_gradient_contraction(
