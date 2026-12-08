@@ -11,57 +11,57 @@ pub struct SampleDeck {
 
 pub const SAMPLE_DECKS: &[SampleDeck] = &[
     SampleDeck {
-        label: "H2O — B3LYP-D3BJ/6-31G(d) Opt+Freq",
+        label: "H2O: B3LYP-D3BJ/6-31G(d) Opt+Freq",
         stem: "water_opt_freq",
         gjf: "%mem=2GB\n%nprocshared=4\n#P B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ Opt Freq\n\nWater Geometry Optimization & Frequencies\n\n0 1\nO    0.000000    0.000000    0.150000\nH    0.000000    0.800000   -0.470000\nH    0.000000   -0.800000   -0.470000\n\n",
     },
     SampleDeck {
-        label: "H2O — ML-Kriging Opt=ML -> Freq (--Link1--)",
+        label: "H2O: ML-Kriging Opt=ML -> Freq (--Link1--)",
         stem: "water_ml_link1",
         gjf: "%mem=2GB\n%nprocshared=4\n#P B3LYP/6-31G(d) Opt=ML\n\nStep 1: ML-Kriging Surrogate Geometry Optimization\n\n0 1\nO    0.000000    0.000000    0.150000\nH    0.000000    0.800000   -0.470000\nH    0.000000   -0.800000   -0.470000\n\n--Link1--\n%mem=2GB\n%nprocshared=4\n#P B3LYP/6-31G(d) Freq Geom=AllCheck Guess=Read\n\nStep 2: Harmonic Frequency & RRHO Thermochemistry\n\n",
     },
     SampleDeck {
-        label: "H2O — RHF/6-31G(d) Single Point",
+        label: "H2O: RHF/6-31G(d) Single Point",
         stem: "water_rhf",
         gjf: "%mem=1GB\n%nprocshared=4\n#P RHF/6-31G(d)\n\nWater RHF Single Point\n\n0 1\nO    0.000000    0.000000    0.117300\nH    0.000000    0.757200   -0.469200\nH    0.000000   -0.757200   -0.469200\n\n",
     },
     SampleDeck {
-        label: "H2O (Aqueous) — B3LYP/6-31G(d) C-PCM",
+        label: "H2O (Aqueous): B3LYP/6-31G(d) C-PCM",
         stem: "water_cpcm",
         gjf: "%mem=2GB\n%nprocshared=4\n#P B3LYP/6-31G(d) SCRF=(CPCM,Solvent=Water)\n\nWater in Aqueous SwiG C-PCM Continuum\n\n0 1\nO    0.000000    0.000000    0.117300\nH    0.000000    0.757200   -0.469200\nH    0.000000   -0.757200   -0.469200\n\n",
     },
     SampleDeck {
-        label: "O2 Triplet — ROHF/6-31G(d)",
+        label: "O2 Triplet: ROHF/6-31G(d)",
         stem: "o2_rohf",
         gjf: "%mem=1GB\n%nprocshared=4\n#P ROHF/6-31G(d)\n\nTriplet Dioxygen ROHF\n\n0 3\nO    0.000000    0.000000    0.605000\nO    0.000000    0.000000   -0.605000\n\n",
     },
     SampleDeck {
-        label: "H2O — TD-B3LYP(NStates=4)/6-31G(d)",
+        label: "H2O: TD-B3LYP(NStates=4)/6-31G(d)",
         stem: "water_tddft",
         gjf: "%mem=2GB\n%nprocshared=4\n#P B3LYP/6-31G(d) TD=(NStates=4)\n\nWater Singlet Casida TD-DFT Excited States\n\n0 1\nO    0.000000    0.000000    0.117300\nH    0.000000    0.757200   -0.469200\nH    0.000000   -0.757200   -0.469200\n\n",
     },
     SampleDeck {
-        label: "NH3 — MP2/6-31G(d) Correlation",
+        label: "NH3: MP2/6-31G(d) Correlation",
         stem: "nh3_mp2",
         gjf: "%mem=2GB\n%nprocshared=4\n#P MP2/6-31G(d)\n\nAmmonia Restricted MP2 Energy\n\n0 1\nN    0.000000    0.000000    0.116000\nH    0.000000    0.939000   -0.271000\nH    0.813000   -0.469500   -0.271000\nH   -0.813000   -0.469500   -0.271000\n\n",
     },
     SampleDeck {
-        label: "H2O — CCSD(T)/STO-3G",
+        label: "H2O: CCSD(T)/STO-3G",
         stem: "water_ccsdt",
         gjf: "%mem=2GB\n%nprocshared=4\n#P CCSD(T)/STO-3G\n\nWater Coupled-Cluster CCSD(T)\n\n0 1\nO    0.000000    0.000000    0.117300\nH    0.000000    0.757200   -0.469200\nH    0.000000   -0.757200   -0.469200\n\n",
     },
     SampleDeck {
-        label: "H2O — CASSCF(4,4)/6-31G(d)",
+        label: "H2O: CASSCF(4,4)/6-31G(d)",
         stem: "water_casscf",
         gjf: "%mem=2GB\n%nprocshared=4\n#P CASSCF(4,4)/6-31G(d)\n\nWater Multiconfigurational CASSCF(4,4)\n\n0 1\nO    0.000000    0.000000    0.117300\nH    0.000000    0.757200   -0.469200\nH    0.000000   -0.757200   -0.469200\n\n",
     },
     SampleDeck {
-        label: "H2O — M06-2X/6-31G(d) NMR Pop=(CHELPG,NBO) SMD",
+        label: "H2O: M06-2X/6-31G(d) NMR Pop=(CHELPG,NBO) SMD",
         stem: "water_nmr_nbo_smd",
         gjf: "%mem=2GB\n%nprocshared=4\n#P M06-2X/6-31G(d) NMR Pop=(CHELPG,NBO) SCRF=(SMD,Solvent=Water)\n\nWater Meta-GGA NMR, NBO, CHELPG, SMD Solvation\n\n0 1\nO    0.000000    0.000000    0.117300\nH    0.000000    0.757200   -0.469200\nH    0.000000   -0.757200   -0.469200\n\n",
     },
     SampleDeck {
-        label: "HI — B3LYP/LANL2DZ ECP Heavy-Element",
+        label: "HI: B3LYP/LANL2DZ ECP Heavy-Element",
         stem: "hi_lanl2dz",
         gjf: "%mem=2GB\n%nprocshared=4\n#P B3LYP/LANL2DZ\n\nHydrogen Iodide ECP Relativistic Valence Calculation\n\n0 1\nH    0.000000    0.000000    0.000000\nI    0.000000    0.000000    1.609000\n\n",
     },

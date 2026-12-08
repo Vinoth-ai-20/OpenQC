@@ -4,7 +4,7 @@ use eframe::egui::{self, Align2, CornerRadius, Key, Margin, RichText, Stroke};
 
 use crate::presets::SAMPLE_DECKS;
 use crate::utilities::UtilityTab;
-use crate::zed_theme::ZedPalette;
+use crate::zed_theme::ZedTokens;
 
 #[derive(Debug, Clone)]
 pub enum PaletteCommand {
@@ -59,7 +59,7 @@ impl CommandPaletteState {
         self.focus_input = true;
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, p: &ZedPalette) -> Option<PaletteCommand> {
+    pub fn show(&mut self, ctx: &egui::Context, p: &ZedTokens) -> Option<PaletteCommand> {
         if !self.open {
             return None;
         }
@@ -81,7 +81,7 @@ impl CommandPaletteState {
             PaletteItem { category: "File", label: "Open .gjf / .bcf File...".into(), shortcut: "Ctrl+O", cmd: PaletteCommand::OpenJob },
             PaletteItem { category: "File", label: "Save Current .gjf...".into(), shortcut: "", cmd: PaletteCommand::SaveJob },
             PaletteItem { category: "File", label: "Preferences".into(), shortcut: "Ctrl+P", cmd: PaletteCommand::OpenPreferences },
-            PaletteItem { category: "View", label: "Switch Theme (Zed One Dark / One Light)".into(), shortcut: "", cmd: PaletteCommand::ToggleTheme },
+            PaletteItem { category: "View", label: "Cycle Theme (One Dark / One Light / Nord / Dracula / Gruvbox / Solarized)".into(), shortcut: "", cmd: PaletteCommand::ToggleTheme },
             PaletteItem { category: "View", label: "Toggle Left Dock (Explorer & Batch)".into(), shortcut: "Ctrl+B", cmd: PaletteCommand::ToggleLeftDock },
             PaletteItem { category: "View", label: "Toggle Bottom Dock (Diagnostics & Progress)".into(), shortcut: "Ctrl+J", cmd: PaletteCommand::ToggleBottomDock },
             PaletteItem { category: "View", label: "Toggle Right Dock (Inspector & Tutorials)".into(), shortcut: "Ctrl+\\", cmd: PaletteCommand::ToggleRightDock },
@@ -147,8 +147,8 @@ impl CommandPaletteState {
             .fixed_size(egui::vec2(560.0, 380.0))
             .frame(
                 egui::Frame::new()
-                    .fill(p.bg_elevated)
-                    .stroke(Stroke::new(1.0, p.border_strong))
+                    .fill(p.elevated_surface_bg)
+                    .stroke(Stroke::new(1.0, p.border))
                     .corner_radius(CornerRadius::same(8))
                     .inner_margin(Margin::same(10)),
             )
@@ -174,7 +174,7 @@ impl CommandPaletteState {
                     .show(ui, |ui| {
                         for (idx, item) in filtered.iter().enumerate() {
                             let is_sel = idx == self.selected_idx;
-                            let bg = if is_sel { p.bg_selection } else { egui::Color32::TRANSPARENT };
+                            let bg = if is_sel { p.border_selected } else { egui::Color32::TRANSPARENT };
                             let resp = egui::Frame::new()
                                 .fill(bg)
                                 .corner_radius(CornerRadius::same(4))
@@ -185,9 +185,9 @@ impl CommandPaletteState {
                                             RichText::new(format!("[{}]", item.category))
                                                 .small()
                                                 .strong()
-                                                .color(p.accent_indigo),
+                                                .color(p.text_accent),
                                         );
-                                        ui.label(RichText::new(&item.label).color(p.text_primary));
+                                        ui.label(RichText::new(&item.label).color(p.text));
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Center),
                                             |ui| {
@@ -196,7 +196,7 @@ impl CommandPaletteState {
                                                         RichText::new(item.shortcut)
                                                             .small()
                                                             .monospace()
-                                                            .color(p.text_dim),
+                                                            .color(p.text_placeholder),
                                                     );
                                                 }
                                             },

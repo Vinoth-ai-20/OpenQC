@@ -11,13 +11,35 @@ const B_3_21G_JSON: &str = include_str!("../data/3-21g.json");
 const B_4_31G_JSON: &str = include_str!("../data/4-31g.json");
 const B_6_31G_JSON: &str = include_str!("../data/6-31g.json");
 const B_6_31GD_JSON: &str = include_str!("../data/6-31gd.json");
+const B_6_31GDP_JSON: &str = include_str!("../data/6-31gdp.json");
+const B_6_31PGD_JSON: &str = include_str!("../data/6-31+gd.json");
+const B_6_311G_JSON: &str = include_str!("../data/6-311g.json");
+const B_6_311GD_JSON: &str = include_str!("../data/6-311gd.json");
+const B_6_311GDP_JSON: &str = include_str!("../data/6-311gdp.json");
+const CC_PVDZ_JSON: &str = include_str!("../data/cc-pvdz.json");
+const AUG_CC_PVDZ_JSON: &str = include_str!("../data/aug-cc-pvdz.json");
 const DEF2_SVP_JSON: &str = include_str!("../data/def2-svp.json");
 const LANL2DZ_JSON: &str = include_str!("../data/lanl2dz.json");
 
 /// Standard built-in basis set names shipped offline with OpenQC.
 #[must_use]
 pub const fn supported_builtin_bases() -> &'static [&'static str] {
-    &["STO-3G", "3-21G", "4-31G", "6-31G", "6-31G(d)", "def2-SVP", "LANL2DZ"]
+    &[
+        "STO-3G",
+        "3-21G",
+        "4-31G",
+        "6-31G",
+        "6-31G(d)",
+        "6-31G(d,p)",
+        "6-31+G(d)",
+        "6-311G",
+        "6-311G(d)",
+        "6-311G(d,p)",
+        "cc-pVDZ",
+        "aug-cc-pVDZ",
+        "def2-SVP",
+        "LANL2DZ",
+    ]
 }
 
 /// Load a built-in basis set by standard name (case-insensitive) for the given molecule.
@@ -65,6 +87,48 @@ pub fn load_builtin_basis(
             "6-31G(d)",
             molecule,
             convention_override.or(Some(BasisConvention::Cartesian)),
+        ),
+        "6-31g(d,p)" | "6-31g**" | "631gdp" => parse_bse_json(
+            B_6_31GDP_JSON,
+            "6-31G(d,p)",
+            molecule,
+            convention_override.or(Some(BasisConvention::Cartesian)),
+        ),
+        "6-31+g(d)" | "6-31+g*" => parse_bse_json(
+            B_6_31PGD_JSON,
+            "6-31+G(d)",
+            molecule,
+            convention_override.or(Some(BasisConvention::Cartesian)),
+        ),
+        "6-311g" | "6311g" => parse_bse_json(
+            B_6_311G_JSON,
+            "6-311G",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
+        ),
+        "6-311g(d)" | "6-311g*" => parse_bse_json(
+            B_6_311GD_JSON,
+            "6-311G(d)",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
+        ),
+        "6-311g(d,p)" | "6-311g**" => parse_bse_json(
+            B_6_311GDP_JSON,
+            "6-311G(d,p)",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
+        ),
+        "cc-pvdz" | "ccpvdz" => parse_bse_json(
+            CC_PVDZ_JSON,
+            "cc-pVDZ",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
+        ),
+        "aug-cc-pvdz" | "augccpvdz" => parse_bse_json(
+            AUG_CC_PVDZ_JSON,
+            "aug-cc-pVDZ",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
         ),
         "def2-svp" | "def2svp" => parse_bse_json(
             DEF2_SVP_JSON,

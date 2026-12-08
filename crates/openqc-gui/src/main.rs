@@ -6,6 +6,7 @@
 
 mod command_palette;
 mod help_catalog;
+mod icons;
 mod presets;
 mod utilities;
 mod viz_3d;
@@ -40,12 +41,12 @@ use presets::{
 };
 use utilities::{PreferencesState, UtilitiesState};
 use viz_3d::{ActiveResultsSnapshot, Viz3dState};
-use zed_theme::ZedThemeMode;
+use zed_theme::{UiDensity, ZedThemeMode};
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("OpenQC — Quantum Chemistry Workbench")
+            .with_title("OpenQC: Quantum Chemistry Workbench")
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([1080.0, 680.0]),
         ..Default::default()
@@ -154,6 +155,7 @@ struct OpenQcGuiApp {
     bottom_dock_tab: BottomDockTab,
     split_raw_preview: bool,
     theme_mode: ZedThemeMode,
+    ui_density: UiDensity,
     cmd_palette: CommandPaletteState,
     live_output_lines: Vec<String>,
     full_log_text: String,
@@ -240,6 +242,7 @@ impl OpenQcGuiApp {
             bottom_dock_tab: BottomDockTab::Diagnostics,
             split_raw_preview: true,
             theme_mode: ZedThemeMode::OneDark,
+            ui_density: UiDensity::Standard,
             cmd_palette: CommandPaletteState::default(),
             live_output_lines: vec![
                 "OpenQC Workbench Ready (Zed Design Language + G09W Workflow + GPU FP64 + 3D + ML-Opt).".into(),
@@ -556,7 +559,7 @@ impl OpenQcGuiApp {
             ctrl.pause.store(true, Ordering::SeqCst);
             self.is_paused_ui = true;
             self.stage_banner = "Paused by user".into();
-            self.status_banner = "Paused — click Resume to continue or Kill to stop.".into();
+            self.status_banner = "Paused: click Resume to continue or Kill to stop.".into();
         }
     }
 
@@ -978,7 +981,7 @@ impl OpenQcGuiApp {
                 Ok((_, msg)) => self.status_banner = format!("Check-Route OK: {msg}"),
                 Err(e) => self.status_banner = format!("Check-Route Error: {e}"),
             },
-            PaletteCommand::ToggleTheme => self.theme_mode = self.theme_mode.toggle(),
+            PaletteCommand::ToggleTheme => self.theme_mode = self.theme_mode.cycle(),
             PaletteCommand::ToggleLeftDock => self.left_dock_open = !self.left_dock_open,
             PaletteCommand::ToggleRightDock => self.right_dock_open = !self.right_dock_open,
             PaletteCommand::ToggleBottomDock => self.bottom_dock_open = !self.bottom_dock_open,

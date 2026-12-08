@@ -383,7 +383,7 @@ pub const fn topic_doc(topic: HelpTopic) -> TopicDoc {
             details: "Each Additional Step executes sequentially after the previous step completes. Using 'Geom=AllCheck Guess=Read' in Step 2 automatically passes Step 1's optimized equilibrium geometry forward.",
             syntax: "--Link1--\n%chk=water.chk\n#P B3LYP/6-31G(d) Freq Geom=AllCheck Guess=Read",
             tutorial_steps: &[
-                "1. Load 'H2O — ML-Kriging Opt=ML -> Freq (--Link1--)' or click '+ Add Step' in Job Entry.",
+                "1. Load 'H2O: ML-Kriging Opt=ML -> Freq (--Link1--)' or click '+ Add Step' in Job Entry.",
                 "2. Configure Step 1 as an Opt job and Step 2 with Freq Geom=AllCheck.",
                 "3. Run the deck; Pause @Next Link can pause cleanly between Step 1 and Step 2.",
             ],
@@ -426,7 +426,7 @@ pub const fn topic_doc(topic: HelpTopic) -> TopicDoc {
             details: "SP computes electronic wavefunction; Force computes analytical gradients; Opt minimizes energy (with Redundant Internals / ModRedundant); Opt=(TS,QST2,QST3) locates first-order saddle points; Scan steps coordinates; IRC follows Gonzalez-Schlegel mass-weighted reaction paths; Freq computes IR, Raman, and VPT2 anharmonic spectra.",
             syntax: "SP | Force | Opt | Opt=TS | Opt=QST2 | Opt=QST3 | Scan | IRC | Freq=(Raman,Anharmonic)",
             tutorial_steps: &[
-                "1. Always optimize geometry ('Opt' or 'Opt Freq') before interpreting harmonic frequencies — frequencies are only stationary at minima or saddle points.",
+                "1. Always optimize geometry ('Opt' or 'Opt Freq') before interpreting harmonic frequencies, because frequencies are only stationary at minima or saddle points.",
                 "2. For reaction paths: run Opt=TS (or QST2/QST3) to verify 1 imaginary frequency, then launch IRC.",
             ],
             example_deck_idx: Some(0),
@@ -845,7 +845,7 @@ impl Default for HelpSystemState {
             drawer_open: false,
             selected_topic: HelpTopic::BeginProcessing,
             tutorial_filter: String::new(),
-            status_bar_hint: "Ready — Hover any control for a brief tip + tutorial link (F1 for Help).".into(),
+            status_bar_hint: "Ready: Hover any control for a brief tip + tutorial link (F1 for Help).".into(),
             hovered_card: None,
             popup_rect: None,
             seen_topic_this_frame: false,

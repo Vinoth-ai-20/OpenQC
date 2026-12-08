@@ -1,10 +1,11 @@
-//! Zed-inspired multi-pane IDE workspace layout for `OpenQcGuiApp`.
+//! OpenMV-aligned Zed multi-pane IDE workspace layout for `OpenQcGuiApp`.
 //! Features:
-//! - Unified Zed Titlebar with Command Palette pill, Execution Pill Cluster, GPU badge, Theme & Dock toggles
+//! - Unified Zed Titlebar with Command Palette pill, Execution Pill Cluster, GPU badge, Theme & Density & Dock toggles
+//! - Clean-room geometric vector icons (`icons.rs`) matching OpenMV
 //! - Left Dock (`Ctrl+B`): Explorer & Batch Queue, Document Outline (`--Link1--` tree), Sample Presets
 //! - Center Workspace: Zed-tabbed Job Editor (Structured / Route Builder / Split Syntax Preview),
 //!   Colorized Output Log, 3D Results Visualizer, Convergence Plot, Exports & Cubes, Hardware & GPU
-//! - Right Dock (`Ctrl+\`): Live Properties & GPU Telemetry Inspector + Inline Tutorial/Help Inspector
+//! - Right Dock (`Ctrl+\`): Live Properties & GPU Telemetry Inspector + Contextual Help
 //! - Bottom Dock (`Ctrl+J`): Live Route Diagnostics & Job Progress/Link Telemetry
 //! - Zed Status Bar + Fuzzy Command Palette (`Ctrl+Shift+P`)
 
@@ -14,12 +15,14 @@ use eframe::egui::{self, RichText};
 use egui_plot::{Line, Plot, PlotPoints};
 
 use crate::help_catalog::HelpTopic;
+use crate::icons::{Icon, paint_icon, zed_icon_pill};
 use crate::presets::{JobStepForm, SAMPLE_DECKS};
 use crate::utilities::{UtilityAction, UtilityTab};
 use crate::viz_3d::VizMode;
 use crate::zed_theme::{
-    ZedPalette, ZedThemeMode, apply_zed_visuals, card_frame, dock_frame, editor_frame,
-    gjf_line_color, log_line_color, titlebar_frame, zed_badge, zed_dock_header, zed_tab_button,
+    UiDensity, ZedThemeMode, ZedTokens, apply_zed_visuals, card_frame, dock_frame, editor_frame,
+    gjf_line_color, log_line_color, titlebar_frame, zed_badge, zed_dock_header, zed_status_dot,
+    zed_tab_button_icon,
 };
 use crate::{
     BatchStatus, BottomDockTab, CenterTab, EditorViewMode, LeftDockTab, OpenQcGuiApp,
@@ -29,8 +32,8 @@ use output_writer::{CubeGridQuality, CubeKind, NativeCheckpoint, evaluate_cube_d
 impl OpenQcGuiApp {
     pub(crate) fn render_zed_app(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        let palette = ZedPalette::from_mode(self.theme_mode);
-        apply_zed_visuals(&ctx, &palette);
+        let tokens = ZedTokens::from_mode(self.theme_mode);
+        apply_zed_visuals(&ctx, &tokens, self.ui_density);
 
         self.help.begin_frame();
         self.handle_shortcuts(&ctx);
@@ -40,33 +43,33 @@ impl OpenQcGuiApp {
         }
 
         // 1. Unified Zed Titlebar
-        self.render_zed_titlebar(ui, &ctx, &palette);
+        self.render_zed_titlebar(ui, &ctx, &tokens);
 
         // 2. Zed Status Bar (bottom-most)
         if self.preferences.show_status_bar {
-            self.render_zed_status_bar(ui, &palette);
+            self.render_zed_status_bar(ui, &tokens);
         }
 
         // 3. Left Dock (Explorer & Batch, Outline, Presets)
         if self.left_dock_open {
-            self.render_zed_left_dock(ui, &palette);
+            self.render_zed_left_dock(ui, &tokens);
         }
 
         // 4. Right Dock (Inspector & Inline Contextual Help)
         if self.right_dock_open {
-            self.render_zed_right_dock(ui, &palette);
+            self.render_zed_right_dock(ui, &tokens);
         }
 
         // 5. Bottom Dock (Diagnostics & Job Progress)
         if self.bottom_dock_open {
-            self.render_zed_bottom_dock(ui, &palette);
+            self.render_zed_bottom_dock(ui, &tokens);
         }
 
         // 6. Central Tabbed Workspace
-        self.render_zed_center_workspace(ui, &palette);
+        self.render_zed_center_workspace(ui, &tokens);
 
         // 7. Command Palette & Floating Modals
-        if let Some(cmd) = self.cmd_palette.show(&ctx, &palette) {
+        if let Some(cmd) = self.cmd_palette.show(&ctx, &tokens) {
             self.execute_palette_command(cmd);
         }
         if let Some(new_out) = self.preferences.show_window(&ctx, &mut self.help) {
@@ -125,23 +128,17 @@ impl OpenQcGuiApp {
         self.help.show_interactive_tooltip(&ctx);
     }
 
-    fn render_zed_titlebar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, p: &ZedPalette) {
+    fn render_zed_titlebar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, t: &ZedTokens) {
         egui::Panel::top("zed_titlebar")
-            .frame(titlebar_frame(p))
+            .frame(titlebar_frame(t))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    // Brand + Workspace Pill
-                    zed_badge(
-                        ui,
-                        "⚡ OpenQC",
-                        p.bg_app,
-                        p.accent_indigo,
-                    );
+                    zed_badge(ui, "OpenQC", t.background, t.text_accent);
                     ui.label(
                         RichText::new(format!("{}.gjf", self.job_stem))
                             .monospace()
                             .small()
-                            .color(p.text_muted),
+                            .color(t.text_muted),
                     );
                     ui.separator();
 
@@ -292,6 +289,21 @@ impl OpenQcGuiApp {
                             ui.checkbox(&mut self.bottom_dock_open, "Bottom Dock (Diagnostics & Progress)   Ctrl+J");
                             ui.checkbox(&mut self.right_dock_open, "Right Dock (Inspector & Help)   Ctrl+\\");
                             ui.separator();
+                            ui.menu_button("Theme", |ui| {
+                                for m in ZedThemeMode::ALL {
+                                    if ui.selectable_value(&mut self.theme_mode, m, m.label()).clicked() {
+                                        ui.close();
+                                    }
+                                }
+                            });
+                            ui.menu_button("UI Density", |ui| {
+                                for d in UiDensity::ALL {
+                                    if ui.selectable_value(&mut self.ui_density, d, d.label()).clicked() {
+                                        ui.close();
+                                    }
+                                }
+                            });
+                            ui.separator();
                             ui.checkbox(&mut self.preferences.show_toolbar, "Execution Toolbar");
                             ui.checkbox(&mut self.preferences.show_output_pane, "Processing Output");
                             ui.checkbox(&mut self.preferences.show_status_bar, "Status Bar");
@@ -332,33 +344,32 @@ impl OpenQcGuiApp {
 
                     ui.separator();
 
-                    // Zed Command Palette Trigger Pill
-                    let cmd_btn = ui.add(
-                        egui::Button::new(
-                            RichText::new("🔍 Search commands, routes, utilities...   Ctrl+Shift+P")
-                                .small()
-                                .color(p.text_muted),
-                        )
-                        .fill(p.bg_editor),
-                    );
-                    if cmd_btn.clicked() {
+                    // OpenMV-style Command Palette Trigger Pill with QuickGo vector icon
+                    if zed_icon_pill(
+                        ui,
+                        t,
+                        false,
+                        Icon::QuickGo,
+                        "Search commands, routes, utilities...   Ctrl+Shift+P",
+                    )
+                    .clicked()
+                    {
                         self.cmd_palette.open_palette();
                     }
 
                     // Right-aligned Execution Pill Cluster + GPU + Theme + Dock Toggles
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Dock Toggles
-                        let r_rd = ui.selectable_label(self.right_dock_open, "◨");
+                        let r_rd = zed_icon_pill(ui, t, self.right_dock_open, Icon::DockRight, "");
                         r_rd.clone().on_hover_text("Toggle Right Dock (Ctrl+\\)");
                         if r_rd.clicked() {
                             self.right_dock_open = !self.right_dock_open;
                         }
-                        let r_bd = ui.selectable_label(self.bottom_dock_open, "⬓");
+                        let r_bd = zed_icon_pill(ui, t, self.bottom_dock_open, Icon::DockBottom, "");
                         r_bd.clone().on_hover_text("Toggle Bottom Dock (Ctrl+J)");
                         if r_bd.clicked() {
                             self.bottom_dock_open = !self.bottom_dock_open;
                         }
-                        let r_ld = ui.selectable_label(self.left_dock_open, "◧");
+                        let r_ld = zed_icon_pill(ui, t, self.left_dock_open, Icon::DockLeft, "");
                         r_ld.clone().on_hover_text("Toggle Left Dock (Ctrl+B)");
                         if r_ld.clicked() {
                             self.left_dock_open = !self.left_dock_open;
@@ -366,17 +377,18 @@ impl OpenQcGuiApp {
 
                         ui.separator();
 
-                        // Theme Toggle
-                        let theme_lbl = match self.theme_mode {
-                            ZedThemeMode::OneDark => "🌙 One Dark",
-                            ZedThemeMode::OneLight => "☀ One Light",
-                        };
-                        if ui.button(RichText::new(theme_lbl).small()).clicked() {
-                            self.theme_mode = self.theme_mode.toggle();
+                        if zed_icon_pill(ui, t, false, Icon::Preferences, "").on_hover_text("Preferences (Ctrl+P)").clicked() {
+                            self.preferences.open = true;
+                        }
+                        if zed_icon_pill(ui, t, false, Icon::ThemeToggle, self.theme_mode.label()).clicked() {
+                            self.theme_mode = self.theme_mode.cycle();
                         }
 
-                        // GPU Mandatory Pill
-                        let gpu_col = if self.preferences.gpu_mandatory { p.green } else { p.accent_blue };
+                        let gpu_col = if self.preferences.gpu_mandatory {
+                            t.status_success
+                        } else {
+                            t.text_accent
+                        };
                         let r_gpu = ui.checkbox(
                             &mut self.preferences.gpu_mandatory,
                             RichText::new("GPU Mandatory").small().strong().color(gpu_col),
@@ -388,43 +400,47 @@ impl OpenQcGuiApp {
                             let valid = self.validate_current_deck().is_ok();
                             let is_active = self.active_job_id.is_some();
 
-                            let b_batch = ui.button(RichText::new("+ Batch").small());
+                            let b_batch = zed_icon_pill(ui, t, false, Icon::BatchQueue, "+ Batch");
                             self.help.bind(ui, &b_batch, HelpTopic::EditBatchList);
                             if b_batch.clicked() {
                                 self.enqueue_current_job(false);
                             }
 
-                            let b_kill = ui.add_enabled(
-                                is_active,
-                                egui::Button::new(RichText::new("■ Kill").small().color(p.red)),
-                            );
+                            let b_kill = ui.add_enabled_ui(is_active, |ui| {
+                                zed_icon_pill(ui, t, false, Icon::Kill, "Kill")
+                            }).inner;
                             self.help.bind(ui, &b_kill, HelpTopic::KillJob);
                             if b_kill.clicked() {
                                 self.kill_active_job();
                             }
 
-                            let b_res = ui.add_enabled(self.is_paused_ui, egui::Button::new(RichText::new("▶ Resume").small()));
+                            let b_res = ui.add_enabled_ui(self.is_paused_ui, |ui| {
+                                zed_icon_pill(ui, t, false, Icon::RunCalc, "Resume")
+                            }).inner;
                             self.help.bind(ui, &b_res, HelpTopic::ResumeJob);
                             if b_res.clicked() {
                                 self.resume_active_job();
                             }
 
-                            let b_pnext = ui.add_enabled(is_active, egui::Button::new(RichText::new("⏸→").small()));
+                            let b_pnext = ui.add_enabled_ui(is_active, |ui| {
+                                zed_icon_pill(ui, t, false, Icon::PauseNext, "")
+                            }).inner;
                             self.help.bind(ui, &b_pnext, HelpTopic::PauseNextLink);
                             if b_pnext.clicked() {
                                 self.pause_next_link();
                             }
 
-                            let b_pause = ui.add_enabled(is_active && !self.is_paused_ui, egui::Button::new(RichText::new("⏸").small()));
+                            let b_pause = ui.add_enabled_ui(is_active && !self.is_paused_ui, |ui| {
+                                zed_icon_pill(ui, t, false, Icon::Pause, "")
+                            }).inner;
                             self.help.bind(ui, &b_pause, HelpTopic::PauseJob);
                             if b_pause.clicked() {
                                 self.pause_active_job();
                             }
 
-                            let b_run = ui.add_enabled(
-                                valid,
-                                egui::Button::new(RichText::new("▶ Run").small().strong().color(p.green)),
-                            );
+                            let b_run = ui.add_enabled_ui(valid, |ui| {
+                                zed_icon_pill(ui, t, valid, Icon::RunCalc, "Run")
+                            }).inner;
                             self.help.bind(ui, &b_run, HelpTopic::BeginProcessing);
                             if b_run.clicked() {
                                 self.enqueue_current_job(true);
@@ -435,45 +451,60 @@ impl OpenQcGuiApp {
             });
     }
 
-    fn render_zed_status_bar(&mut self, ui: &mut egui::Ui, p: &ZedPalette) {
+    fn render_zed_status_bar(&mut self, ui: &mut egui::Ui, t: &ZedTokens) {
         egui::Panel::bottom("zed_status_bar")
-            .frame(titlebar_frame(p))
+            .frame(titlebar_frame(t))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    zed_badge(ui, "⑂ main", p.accent_blue, p.bg_elevated);
+                    zed_badge(ui, "main", t.text_accent, t.elevated_surface_bg);
                     match self.validate_current_deck() {
                         Ok(_) => {
-                            ui.label(RichText::new("✓ 0 errors").small().color(p.green));
+                            zed_status_dot(ui, t, t.status_success, "0 route errors");
                         }
                         Err(_) => {
-                            ui.label(RichText::new("✕ 1 route error").small().color(p.red));
+                            zed_status_dot(ui, t, t.status_error, "1 route error");
                         }
                     }
                     ui.separator();
                     if let Some(t0) = self.active_started_at {
-                        ui.label(RichText::new(format!("⏱ {:.1}s", t0.elapsed().as_secs_f64())).small().monospace().color(p.amber));
+                        ui.label(
+                            RichText::new(format!("{:.1}s", t0.elapsed().as_secs_f64()))
+                                .small()
+                                .monospace()
+                                .color(t.status_warning),
+                        );
                         ui.separator();
                     }
-                    ui.label(RichText::new(&self.help.status_bar_hint).small().color(p.accent_blue));
+                    ui.label(RichText::new(&self.help.status_bar_hint).small().color(t.text_accent));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(self.theme_mode.label()).small().color(p.text_dim));
+                        ui.label(RichText::new(self.theme_mode.label()).small().color(t.text_placeholder));
                         ui.separator();
-                        ui.label(RichText::new(format!("Steps: {}", self.step_forms.len())).small().monospace().color(p.text_muted));
+                        ui.label(
+                            RichText::new(format!("Steps: {}", self.step_forms.len()))
+                                .small()
+                                .monospace()
+                                .color(t.text_muted),
+                        );
                         ui.separator();
-                        ui.label(RichText::new(self.effective_backend_name()).small().monospace().color(p.cyan));
+                        ui.label(
+                            RichText::new(self.effective_backend_name())
+                                .small()
+                                .monospace()
+                                .color(t.cyan),
+                        );
                         ui.separator();
-                        ui.label(RichText::new(&self.status_banner).small().color(p.text_muted));
+                        ui.label(RichText::new(&self.status_banner).small().color(t.text_muted));
                     });
                 });
             });
     }
 
-    fn render_zed_left_dock(&mut self, ui: &mut egui::Ui, p: &ZedPalette) {
+    fn render_zed_left_dock(&mut self, ui: &mut egui::Ui, t: &ZedTokens) {
         egui::Panel::left("zed_left_dock")
             .resizable(true)
             .default_size(270.0)
             .min_size(210.0)
-            .frame(dock_frame(p))
+            .frame(dock_frame(t))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.left_dock_tab, LeftDockTab::ExplorerAndBatch, "Batch & Files");
@@ -484,20 +515,20 @@ impl OpenQcGuiApp {
 
                 match self.left_dock_tab {
                     LeftDockTab::ExplorerAndBatch => {
-                        zed_dock_header(ui, p, "Workspace File");
+                        zed_dock_header(ui, t, "Workspace File");
                         ui.horizontal_wrapped(|ui| {
-                            let b_new = ui.small_button("+ New");
+                            let b_new = zed_icon_pill(ui, t, false, Icon::FileNew, "New");
                             self.help.bind(ui, &b_new, HelpTopic::NewJob);
                             if b_new.clicked() {
                                 self.new_blank_job();
                                 self.center_tab = CenterTab::JobEditor;
                             }
-                            let b_open = ui.small_button("Open...");
+                            let b_open = zed_icon_pill(ui, t, false, Icon::FileOpen, "Open");
                             self.help.bind(ui, &b_open, HelpTopic::OpenJob);
                             if b_open.clicked() {
                                 self.open_job_dialog();
                             }
-                            if ui.small_button("Save").clicked()
+                            if zed_icon_pill(ui, t, false, Icon::FileSave, "Save").clicked()
                                 && let Some(path) = rfd::FileDialog::new()
                                     .set_file_name(format!("{}.gjf", self.job_stem))
                                     .save_file()
@@ -507,12 +538,12 @@ impl OpenQcGuiApp {
                             }
                         });
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("Stem:").small().color(p.text_muted));
+                            ui.label(RichText::new("Stem:").small().color(t.text_muted));
                             ui.text_edit_singleline(&mut self.job_stem);
                         });
                         ui.separator();
 
-                        zed_dock_header(ui, p, &format!("Batch Queue ({})", self.batch_queue.len()));
+                        zed_dock_header(ui, t, &format!("Batch Queue ({})", self.batch_queue.len()));
                         ui.horizontal_wrapped(|ui| {
                             let has_pending = self.batch_queue.iter().any(|j| j.status == BatchStatus::Pending);
                             if ui
@@ -542,51 +573,52 @@ impl OpenQcGuiApp {
 
                         egui::ScrollArea::vertical().id_salt("zed_batch_scroll").show(ui, |ui| {
                             for (idx, entry) in self.batch_queue.iter().enumerate() {
-                                card_frame(p).show(ui, |ui| {
-                                    let (dot, col) = match entry.status {
-                                        BatchStatus::Pending => ("○", p.text_muted),
-                                        BatchStatus::Running => ("◉", p.accent_blue),
-                                        BatchStatus::Completed => ("●", p.green),
-                                        BatchStatus::Failed => ("●", p.red),
-                                        BatchStatus::Cancelled => ("●", p.amber),
+                                card_frame(t).show(ui, |ui| {
+                                    let col = match entry.status {
+                                        BatchStatus::Pending => t.text_muted,
+                                        BatchStatus::Running => t.text_accent,
+                                        BatchStatus::Completed => t.status_success,
+                                        BatchStatus::Failed => t.status_error,
+                                        BatchStatus::Cancelled => t.status_warning,
                                     };
                                     ui.horizontal(|ui| {
-                                        ui.label(RichText::new(dot).color(col).strong());
+                                        let (dr, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                                        ui.painter().circle_filled(dr.center(), 3.5, col);
                                         ui.strong(format!("#{} {}", entry.id, entry.stem));
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            ui.label(RichText::new(format!("{:.1}s", entry.elapsed_secs)).small().monospace().color(p.text_dim));
+                                            ui.label(RichText::new(format!("{:.1}s", entry.elapsed_secs)).small().monospace().color(t.text_placeholder));
                                         });
                                     });
                                     if let Some(e) = entry.energy_ha {
-                                        ui.label(RichText::new(format!("E = {e:.8} Eh")).small().monospace().color(p.cyan));
+                                        ui.label(RichText::new(format!("E = {e:.8} Eh")).small().monospace().color(t.cyan));
                                     } else {
-                                        ui.label(RichText::new(&entry.summary).small().color(p.text_muted));
+                                        ui.label(RichText::new(&entry.summary).small().color(t.text_muted));
                                     }
                                     ui.horizontal(|ui| {
                                         let is_start = idx == self.batch_start_index;
-                                        if ui.selectable_label(is_start, if is_start { "★ Start" } else { "Start@" }).clicked() {
+                                        if ui.selectable_label(is_start, if is_start { "* Start" } else { "Start@" }).clicked() {
                                             self.batch_start_index = idx;
                                         }
-                                        if entry.status == BatchStatus::Pending && self.active_job_id.is_none() && ui.small_button("▶").clicked() {
+                                        if entry.status == BatchStatus::Pending && self.active_job_id.is_none() && ui.small_button("Run").clicked() {
                                             run_id = Some(entry.id);
                                         }
                                         if !entry.log_text.is_empty() && ui.small_button("Log").clicked() {
                                             load_idx = Some(idx);
                                         }
-                                        if idx > 0 && entry.status != BatchStatus::Running && ui.small_button("↑").clicked() {
+                                        if idx > 0 && entry.status != BatchStatus::Running && ui.small_button("Up").clicked() {
                                             swap_pair = Some((idx, idx - 1));
                                         }
-                                        if idx + 1 < len && entry.status != BatchStatus::Running && ui.small_button("↓").clicked() {
+                                        if idx + 1 < len && entry.status != BatchStatus::Running && ui.small_button("Dn").clicked() {
                                             swap_pair = Some((idx, idx + 1));
                                         }
-                                        if entry.status != BatchStatus::Running && ui.small_button("✕").clicked() {
+                                        if entry.status != BatchStatus::Running && ui.small_button("Del").clicked() {
                                             remove_idx = Some(idx);
                                         }
                                     });
                                 });
                             }
                             if self.batch_queue.is_empty() {
-                                ui.label(RichText::new("No jobs in batch queue.\nClick '+ Batch' or '▶ Run'.").small().color(p.text_dim));
+                                ui.label(RichText::new("No jobs in batch queue.\nClick '+ Batch' or 'Run'.").small().color(t.text_placeholder));
                             }
                         });
 
@@ -609,28 +641,28 @@ impl OpenQcGuiApp {
                         }
                     }
                     LeftDockTab::Outline => {
-                        zed_dock_header(ui, p, "Deck Outline (--Link1--)");
+                        zed_dock_header(ui, t, "Deck Outline (--Link1--)");
                         egui::ScrollArea::vertical().id_salt("zed_outline_scroll").show(ui, |ui| {
                             for (idx, step) in self.step_forms.iter().enumerate() {
                                 let selected = idx == self.active_step_idx;
                                 let n_atoms = step.molecule_spec.lines().filter(|l| !l.trim().is_empty()).count();
-                                if ui.selectable_label(selected, format!("Step {}  ({} atoms)", idx + 1, n_atoms)).clicked() {
+                                if ui.selectable_label(selected, format!("Step {} ({} lines)", idx + 1, n_atoms)).clicked() {
                                     self.active_step_idx = idx;
                                     self.center_tab = CenterTab::JobEditor;
                                 }
                                 ui.indent(format!("outline_step_{idx}"), |ui| {
                                     if !step.link0_section.trim().is_empty() {
-                                        ui.label(RichText::new(step.link0_section.lines().next().unwrap_or("")).small().monospace().color(p.purple));
+                                        ui.label(RichText::new(step.link0_section.lines().next().unwrap_or("")).small().monospace().color(t.purple));
                                     }
-                                    ui.label(RichText::new(step.route_section.trim()).small().monospace().color(p.accent_blue));
-                                    ui.label(RichText::new(format!("q/m: {}", step.charge_mult.trim())).small().monospace().color(p.amber));
+                                    ui.label(RichText::new(step.route_section.trim()).small().monospace().color(t.text_accent));
+                                    ui.label(RichText::new(format!("q/m: {}", step.charge_mult.trim())).small().monospace().color(t.status_warning));
                                 });
                                 ui.add_space(4.0);
                             }
                         });
                     }
                     LeftDockTab::Presets => {
-                        zed_dock_header(ui, p, "Sample Chemistry Decks");
+                        zed_dock_header(ui, t, "Sample Chemistry Decks");
                         egui::ScrollArea::vertical().id_salt("zed_presets_scroll").show(ui, |ui| {
                             for sample in SAMPLE_DECKS {
                                 if ui.button(sample.label).clicked() {
@@ -644,49 +676,49 @@ impl OpenQcGuiApp {
             });
     }
 
-    fn render_zed_right_dock(&mut self, ui: &mut egui::Ui, p: &ZedPalette) {
+    fn render_zed_right_dock(&mut self, ui: &mut egui::Ui, t: &ZedTokens) {
         egui::Panel::right("zed_right_dock")
             .resizable(true)
             .default_size(290.0)
             .min_size(220.0)
-            .frame(dock_frame(p))
+            .frame(dock_frame(t))
             .show(ui, |ui| {
-                zed_dock_header(ui, p, "Properties & Telemetry");
-                card_frame(p).show(ui, |ui| {
+                zed_dock_header(ui, t, "Properties & Telemetry");
+                card_frame(t).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Backend:").small().color(p.text_muted));
-                        ui.label(RichText::new(self.effective_backend_name()).small().monospace().color(p.cyan));
+                        ui.label(RichText::new("Backend:").small().color(t.text_muted));
+                        ui.label(RichText::new(self.effective_backend_name()).small().monospace().color(t.cyan));
                     });
                     if let Some(e_tot) = self.results_snapshot.total_energy_ha {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("Total Energy:").small().color(p.text_muted));
-                            ui.label(RichText::new(format!("{e_tot:.8} Eh")).small().monospace().color(p.green));
+                            ui.label(RichText::new("Total Energy:").small().color(t.text_muted));
+                            ui.label(RichText::new(format!("{e_tot:.8} Eh")).small().monospace().color(t.status_success));
                         });
                         if let Some(dip) = self.results_snapshot.dipole_au {
                             let dip_d = (dip[0] * dip[0] + dip[1] * dip[1] + dip[2] * dip[2]).sqrt() * 2.541746;
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new("Dipole:").small().color(p.text_muted));
-                                ui.label(RichText::new(format!("{dip_d:.4} D")).small().monospace().color(p.text_primary));
+                                ui.label(RichText::new("Dipole:").small().color(t.text_muted));
+                                ui.label(RichText::new(format!("{dip_d:.4} D")).small().monospace().color(t.text));
                             });
                         }
                         if let Some(mol) = &self.results_snapshot.molecule {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new("Atoms / SCF Cycles:").small().color(p.text_muted));
+                                ui.label(RichText::new("Atoms / SCF Cycles:").small().color(t.text_muted));
                                 ui.label(RichText::new(format!("{} / {}", mol.atoms.len(), self.results_snapshot.scf_energies.len())).small().monospace());
                             });
                         }
                     } else {
-                        ui.label(RichText::new("Run a job to inspect SCF energy, dipole, and orbitals.").small().color(p.text_dim));
+                        ui.label(RichText::new("Run a job to inspect SCF energy, dipole, and orbitals.").small().color(t.text_placeholder));
                     }
                     if let Some(tel) = &self.last_gpu_telemetry {
                         ui.separator();
-                        ui.label(RichText::new(format!("⚡ {}", tel.device_name)).small().strong().color(p.green));
-                        ui.label(RichText::new(format!("{} kernels · {} DGEMM · {:.2} ms", tel.kernel_launches, tel.dgemm_calls, tel.gpu_compute_ms)).small().monospace().color(p.text_muted));
+                        ui.label(RichText::new(tel.device_name.as_str()).small().strong().color(t.status_success));
+                        ui.label(RichText::new(format!("{} kernels, {} DGEMM, {:.2} ms", tel.kernel_launches, tel.dgemm_calls, tel.gpu_compute_ms)).small().monospace().color(t.text_muted));
                     }
                 });
 
                 ui.add_space(6.0);
-                zed_dock_header(ui, p, "Quick Utilities");
+                zed_dock_header(ui, t, "Quick Utilities");
                 ui.horizontal_wrapped(|ui| {
                     for (lbl, tab) in [
                         ("NewZMat", UtilityTab::NewZMat),
@@ -707,25 +739,25 @@ impl OpenQcGuiApp {
 
                 ui.add_space(8.0);
                 ui.separator();
-                zed_dock_header(ui, p, "Contextual Help & Tutorials");
-                ui.label(RichText::new(&self.help.status_bar_hint).small().color(p.accent_blue));
+                zed_dock_header(ui, t, "Contextual Help & Tutorials");
+                ui.label(RichText::new(&self.help.status_bar_hint).small().color(t.text_accent));
                 ui.horizontal(|ui| {
-                    if ui.small_button("Open Tutorial Browser (F1)").clicked() {
+                    if zed_icon_pill(ui, t, false, Icon::Help, "Tutorials (F1)").clicked() {
                         self.help.drawer_open = true;
                     }
-                    if ui.small_button("Cmd Palette").clicked() {
+                    if zed_icon_pill(ui, t, false, Icon::QuickGo, "Cmd Palette").clicked() {
                         self.cmd_palette.open_palette();
                     }
                 });
             });
     }
 
-    fn render_zed_bottom_dock(&mut self, ui: &mut egui::Ui, p: &ZedPalette) {
+    fn render_zed_bottom_dock(&mut self, ui: &mut egui::Ui, t: &ZedTokens) {
         egui::Panel::bottom("zed_bottom_dock")
             .resizable(true)
             .default_size(110.0)
             .min_size(76.0)
-            .frame(dock_frame(p))
+            .frame(dock_frame(t))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.bottom_dock_tab, BottomDockTab::Diagnostics, "Diagnostics");
@@ -747,27 +779,27 @@ impl OpenQcGuiApp {
                     BottomDockTab::Diagnostics => match self.validate_current_deck() {
                         Ok((n_bas, summary)) => {
                             ui.horizontal(|ui| {
-                                zed_badge(ui, "✓ VALID", p.bg_app, p.green);
-                                ui.label(RichText::new(format!("{summary}  ({n_bas} basis functions)")).monospace().small().color(p.text_primary));
+                                zed_badge(ui, "VALID", t.background, t.status_success);
+                                ui.label(RichText::new(format!("{summary} ({n_bas} basis functions)")).monospace().small().color(t.text));
                             });
                         }
                         Err(e) => {
                             ui.horizontal(|ui| {
-                                zed_badge(ui, "✕ ERROR", p.bg_app, p.red);
-                                ui.label(RichText::new(e).monospace().small().color(p.red));
+                                zed_badge(ui, "ERROR", t.background, t.status_error);
+                                ui.label(RichText::new(e).monospace().small().color(t.status_error));
                             });
                         }
                     },
                     BottomDockTab::Progress => {
                         let pending = self.batch_queue.iter().filter(|j| j.status == BatchStatus::Pending).count();
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("Batch:").small().strong().color(p.text_muted));
+                            ui.label(RichText::new("Batch:").small().strong().color(t.text_muted));
                             ui.monospace(format!("{} ({pending} pending)", self.batch_queue.len()));
                             ui.separator();
-                            ui.label(RichText::new("Active:").small().strong().color(p.text_muted));
+                            ui.label(RichText::new("Active:").small().strong().color(t.text_muted));
                             ui.monospace(self.active_job_id.map_or_else(|| "None".into(), |id| format!("#{id} ({})", self.job_stem)));
                             ui.separator();
-                            ui.label(RichText::new("Output:").small().strong().color(p.text_muted));
+                            ui.label(RichText::new("Output:").small().strong().color(t.text_muted));
                             ui.monospace(
                                 self.selected_log_path
                                     .as_ref()
@@ -776,29 +808,29 @@ impl OpenQcGuiApp {
                                     .unwrap_or("None"),
                             );
                             ui.separator();
-                            ui.label(RichText::new(&self.prewarm_status).small().color(p.text_dim));
+                            ui.label(RichText::new(&self.prewarm_status).small().color(t.text_placeholder));
                         });
                     }
                 }
             });
     }
 
-    fn render_zed_center_workspace(&mut self, ui: &mut egui::Ui, p: &ZedPalette) {
+    fn render_zed_center_workspace(&mut self, ui: &mut egui::Ui, t: &ZedTokens) {
         egui::CentralPanel::default()
-            .frame(editor_frame(p))
+            .frame(editor_frame(t))
             .show(ui, |ui| {
-                // Zed Editor Tab Bar
+                // Zed Editor Tab Bar with OpenMV vector icons
                 ui.horizontal_wrapped(|ui| {
-                    for (tab, label, topic) in [
-                        (CenterTab::JobEditor, format!("📝 {}.gjf", self.job_stem), HelpTopic::RouteSection),
-                        (CenterTab::OutputLog, "📺 Output (.log)".into(), HelpTopic::OutputLog),
-                        (CenterTab::Results3D, "🧊 3D Results".into(), HelpTopic::Viz3DMolecule),
-                        (CenterTab::ConvergencePlot, "📈 Convergence".into(), HelpTopic::ConvergencePlot),
-                        (CenterTab::ExportsAndCubes, "📦 Exports & Cubes".into(), HelpTopic::CubeGen),
-                        (CenterTab::HardwareBackends, "⚡ Hardware & GPU".into(), HelpTopic::CudaBackend),
+                    for (tab, icon, label, topic) in [
+                        (CenterTab::JobEditor, Icon::RouteEditor, format!("{}.gjf", self.job_stem), HelpTopic::RouteSection),
+                        (CenterTab::OutputLog, Icon::LogFile, "Output (.log)".into(), HelpTopic::OutputLog),
+                        (CenterTab::Results3D, Icon::Graph3D, "3D Results".into(), HelpTopic::Viz3DMolecule),
+                        (CenterTab::ConvergencePlot, Icon::Convergence, "Convergence".into(), HelpTopic::ConvergencePlot),
+                        (CenterTab::ExportsAndCubes, Icon::Cubes, "Exports & Cubes".into(), HelpTopic::CubeGen),
+                        (CenterTab::HardwareBackends, Icon::HardwareGpu, "Hardware & GPU".into(), HelpTopic::CudaBackend),
                     ] {
                         let active = self.center_tab == tab;
-                        let resp = zed_tab_button(ui, p, active, &label);
+                        let resp = zed_tab_button_icon(ui, t, active, icon, &label);
                         self.help.bind(ui, &resp, topic);
                         if resp.clicked() {
                             self.center_tab = tab;
@@ -808,12 +840,12 @@ impl OpenQcGuiApp {
                 ui.separator();
 
                 match self.center_tab {
-                    CenterTab::JobEditor => self.render_job_editor_tab(ui, p),
-                    CenterTab::OutputLog => self.render_output_log_tab(ui, p),
+                    CenterTab::JobEditor => self.render_job_editor_tab(ui, t),
+                    CenterTab::OutputLog => self.render_output_log_tab(ui, t),
                     CenterTab::Results3D => self.viz_3d.ui(ui, &self.results_snapshot, &mut self.help),
                     CenterTab::ConvergencePlot => {
                         if self.scf_trace.is_empty() {
-                            ui.label(RichText::new("Run a calculation to observe live SCF total energy convergence (Eh).").color(p.text_muted));
+                            ui.label(RichText::new("Run a calculation to observe live SCF total energy convergence (Eh).").color(t.text_muted));
                         } else {
                             let pts: PlotPoints = self
                                 .scf_trace
@@ -829,13 +861,13 @@ impl OpenQcGuiApp {
                                 });
                         }
                     }
-                    CenterTab::ExportsAndCubes => self.render_exports_tab(ui, p),
-                    CenterTab::HardwareBackends => self.render_hardware_tab(ui, p),
+                    CenterTab::ExportsAndCubes => self.render_exports_tab(ui, t),
+                    CenterTab::HardwareBackends => self.render_hardware_tab(ui, t),
                 }
             });
     }
 
-    fn render_job_editor_tab(&mut self, ui: &mut egui::Ui, p: &ZedPalette) {
+    fn render_job_editor_tab(&mut self, ui: &mut egui::Ui, t: &ZedTokens) {
         ui.horizontal_wrapped(|ui| {
             let r_s = ui.selectable_value(&mut self.editor_mode, EditorViewMode::StructuredG09W, "Structured (G09W)");
             self.help.bind(ui, &r_s, HelpTopic::NewJob);
@@ -844,7 +876,7 @@ impl OpenQcGuiApp {
             ui.separator();
             ui.checkbox(&mut self.split_raw_preview, "Split Syntax Preview");
             ui.separator();
-            let r_cr = ui.button("✓ Check-Route");
+            let r_cr = ui.button("Check-Route");
             self.help.bind(ui, &r_cr, HelpTopic::CheckRoute);
             if r_cr.clicked() {
                 match self.validate_current_deck() {
@@ -899,28 +931,28 @@ impl OpenQcGuiApp {
                             egui::ScrollArea::vertical().id_salt("zed_struct_scroll").show(ui, |ui| {
                                 let mut edited = false;
                                 if let Some(step) = self.step_forms.get_mut(self.active_step_idx) {
-                                    ui.label(RichText::new("% Section (Link 0):").small().color(p.purple));
+                                    ui.label(RichText::new("% Section (Link 0):").small().color(t.purple));
                                     let r0 = ui.add(egui::TextEdit::multiline(&mut step.link0_section).code_editor().desired_rows(2).desired_width(f32::INFINITY));
                                     self.help.bind(ui, &r0, HelpTopic::Link0Section);
                                     edited |= r0.changed();
 
-                                    ui.label(RichText::new("Route Section (#):").small().color(p.accent_blue));
+                                    ui.label(RichText::new("Route Section (#):").small().color(t.text_accent));
                                     let r1 = ui.add(egui::TextEdit::multiline(&mut step.route_section).code_editor().desired_rows(2).desired_width(f32::INFINITY));
                                     self.help.bind(ui, &r1, HelpTopic::RouteSection);
                                     edited |= r1.changed();
 
-                                    ui.label(RichText::new("Title Section:").small().color(p.green));
+                                    ui.label(RichText::new("Title Section:").small().color(t.status_success));
                                     let r2 = ui.add(egui::TextEdit::singleline(&mut step.title_section).desired_width(f32::INFINITY));
                                     self.help.bind(ui, &r2, HelpTopic::TitleSection);
                                     edited |= r2.changed();
 
-                                    ui.label(RichText::new("Charge & Multiplicity:").small().color(p.amber));
+                                    ui.label(RichText::new("Charge & Multiplicity:").small().color(t.status_warning));
                                     let r3 = ui.add(egui::TextEdit::singleline(&mut step.charge_mult).desired_width(140.0));
                                     self.help.bind(ui, &r3, HelpTopic::ChargeMultiplicity);
                                     edited |= r3.changed();
 
                                     ui.horizontal(|ui| {
-                                        ui.label(RichText::new("Molecule Specification (Angstroms):").small().color(p.cyan));
+                                        ui.label(RichText::new("Molecule Specification (Angstroms or Z-Matrix):").small().color(t.cyan));
                                         if ui.small_button("NewZMat...").clicked() {
                                             self.utilities.tab = UtilityTab::NewZMat;
                                             self.utilities.open = true;
@@ -975,7 +1007,12 @@ impl OpenQcGuiApp {
                                         let rb_b = egui::ComboBox::from_id_salt("rb_basis")
                                             .selected_text(self.route_builder.basis)
                                             .show_ui(ui, |ui| {
-                                                for b in ["STO-3G", "3-21G", "6-31G", "6-31G(d)", "def2-SVP", "LANL2DZ", "Gen", "GenECP"] {
+                                                for b in [
+                                                    "STO-3G", "3-21G", "4-31G", "6-31G", "6-31G(d)",
+                                                    "6-31G(d,p)", "6-31+G(d)", "6-311G", "6-311G(d)",
+                                                    "6-311G(d,p)", "cc-pVDZ", "aug-cc-pVDZ",
+                                                    "def2-SVP", "LANL2DZ", "Gen", "GenECP",
+                                                ] {
                                                     ui.selectable_value(&mut self.route_builder.basis, b, b);
                                                 }
                                             });
@@ -1007,7 +1044,7 @@ impl OpenQcGuiApp {
                                                 egui::ComboBox::from_id_salt("rb_solvent")
                                                     .selected_text(self.route_builder.solvent)
                                                     .show_ui(ui, |ui| {
-                                                        for sv in ["Water", "DMSO", "Methanol", "Ethanol", "Acetonitrile", "Chloroform", "Toluene"] {
+                                                        for sv in ["Water", "DMSO", "Methanol", "Ethanol", "Acetonitrile", "Chloroform", "Toluene", "CCl4", "Fluorobenzene"] {
                                                             ui.selectable_value(&mut self.route_builder.solvent, sv, sv);
                                                         }
                                                     });
@@ -1072,12 +1109,12 @@ impl OpenQcGuiApp {
             if self.split_raw_preview && total_w > 640.0 {
                 ui.separator();
                 ui.vertical(|ui| {
-                    zed_dock_header(ui, p, "Live .gjf Syntax Preview");
+                    zed_dock_header(ui, t, "Live .gjf Syntax Preview");
                     egui::ScrollArea::vertical().id_salt("zed_gjf_preview_scroll").show(ui, |ui| {
                         for (idx, line) in self.gjf_text.lines().enumerate() {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(format!("{:>3}", idx + 1)).monospace().small().color(p.text_dim));
-                                ui.label(RichText::new(line).monospace().color(gjf_line_color(line, p)));
+                                ui.label(RichText::new(format!("{:>3}", idx + 1)).monospace().small().color(t.text_placeholder));
+                                ui.label(RichText::new(line).monospace().color(gjf_line_color(line, t)));
                             });
                         }
                     });
@@ -1086,12 +1123,14 @@ impl OpenQcGuiApp {
         });
     }
 
-    fn render_output_log_tab(&mut self, ui: &mut egui::Ui, p: &ZedPalette) {
+    fn render_output_log_tab(&mut self, ui: &mut egui::Ui, t: &ZedTokens) {
         if !self.preferences.show_output_pane {
             ui.label("Processing Output panel hidden in View menu.");
             return;
         }
         ui.horizontal(|ui| {
+            let (ir, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+            paint_icon(ui.painter(), ir, Icon::QuickGo, t.text_muted);
             ui.label("Find:");
             let r_find = ui.text_edit_singleline(&mut self.search_query);
             self.help.bind(ui, &r_find, HelpTopic::FindOutput);
@@ -1111,7 +1150,7 @@ impl OpenQcGuiApp {
                                 RichText::new(line)
                                     .monospace()
                                     .size(self.preferences.log_font_size)
-                                    .color(log_line_color(line, p)),
+                                    .color(log_line_color(line, t)),
                             );
                         }
                     } else {
@@ -1121,7 +1160,7 @@ impl OpenQcGuiApp {
                                     RichText::new(line)
                                         .monospace()
                                         .size(self.preferences.log_font_size)
-                                        .color(p.accent_blue),
+                                        .color(t.text_accent),
                                 );
                             }
                         }
@@ -1133,7 +1172,7 @@ impl OpenQcGuiApp {
                                 RichText::new(line)
                                     .monospace()
                                     .size(self.preferences.log_font_size)
-                                    .color(log_line_color(line, p)),
+                                    .color(log_line_color(line, t)),
                             );
                         }
                     }
@@ -1141,27 +1180,27 @@ impl OpenQcGuiApp {
             });
     }
 
-    fn render_exports_tab(&mut self, ui: &mut egui::Ui, p: &ZedPalette) {
+    fn render_exports_tab(&mut self, ui: &mut egui::Ui, t: &ZedTokens) {
         ui.heading("Checkpoint, Formatted Checkpoint & Volumetric Cube Utility");
         ui.label(RichText::new(format!(
             "Active .log:  {}",
             self.selected_log_path.as_ref().map_or_else(|| "None".into(), |pt| pt.display().to_string())
-        )).monospace().small().color(p.text_muted));
+        )).monospace().small().color(t.text_muted));
         ui.label(RichText::new(format!(
             "Active .fchk: {}",
             self.selected_fchk_path.as_ref().map_or_else(|| "None".into(), |pt| pt.display().to_string())
-        )).monospace().small().color(p.text_muted));
+        )).monospace().small().color(t.text_muted));
         ui.label(RichText::new(format!(
             "Active .ochk: {}",
             self.selected_checkpoint_path.as_ref().map_or_else(|| "None".into(), |pt| pt.display().to_string())
-        )).monospace().small().color(p.text_muted));
+        )).monospace().small().color(t.text_muted));
         ui.horizontal(|ui| {
             if ui.button("Browse Existing .ochk...").clicked()
                 && let Some(pt) = rfd::FileDialog::new().add_filter("OpenQC Checkpoint", &["ochk"]).pick_file()
             {
                 self.selected_checkpoint_path = Some(pt);
             }
-            if ui.button("Open Utilities Workbench...").clicked() {
+            if zed_icon_pill(ui, t, false, Icon::Utilities, "Open Utilities Workbench...").clicked() {
                 self.utilities.tab = UtilityTab::CubeGen;
                 self.utilities.open = true;
             }
@@ -1256,16 +1295,16 @@ impl OpenQcGuiApp {
             }
         });
         if !self.cube_status.is_empty() {
-            ui.label(RichText::new(&self.cube_status).color(p.cyan));
+            ui.label(RichText::new(&self.cube_status).color(t.cyan));
         }
     }
 
-    fn render_hardware_tab(&mut self, ui: &mut egui::Ui, p: &ZedPalette) {
+    fn render_hardware_tab(&mut self, ui: &mut egui::Ui, t: &ZedTokens) {
         ui.heading("Detected Compute Hardware & GPU Telemetry");
         for cap in &self.capabilities {
-            card_frame(p).show(ui, |ui| {
+            card_frame(t).show(ui, |ui| {
                 ui.monospace(format!(
-                    "• {:?}: {} | Threads: {} | FP64: {} | VRAM(MiB): {}",
+                    "{:?}: {} | Threads: {} | FP64: {} | VRAM(MiB): {}",
                     cap.backend,
                     cap.device_name,
                     cap.logical_threads,
