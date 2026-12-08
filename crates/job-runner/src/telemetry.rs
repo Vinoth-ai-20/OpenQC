@@ -21,6 +21,8 @@ pub struct HardwareSnapshot {
     pub gpu_vram_total_mb: Option<f64>,
     pub gpu_power_limit_w: Option<f64>,
     pub system_ram_total_mb: Option<f64>,
+    pub cpu_tdp_watts: Option<f64>,
+    pub has_windows_hwmon_power: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +45,7 @@ pub struct JobTelemetryReport {
     pub cpu_peak_watts: Option<f64>,
     pub cpu_avg_watts: Option<f64>,
     pub cpu_energy_joules: Option<f64>,
+    pub cpu_power_is_estimated: bool,
     pub peak_gpu_mhz: Option<f64>,
     pub peak_gpu_vram_mb: Option<f64>,
     pub gpu_peak_watts: Option<f64>,
@@ -116,6 +119,7 @@ pub fn spawn_job_telemetry_sampler(
         let mut cpu_watts_sum = 0.0_f64;
         let mut cpu_watts_cnt = 0_usize;
         let mut cpu_energy_joules = 0.0_f64;
+        let mut cpu_power_is_estimated = false;
 
         let current_pid = pid;
         let mut last_sample_time = Instant::now();
@@ -127,10 +131,41 @@ pub fn spawn_job_telemetry_sampler(
             last_sample_time = now;
             sample_count += 1;
 
-            if let Some(mhz) = sample_cpu_current_mhz(hardware.cpu_max_mhz) {
-                cpu_mhz_sum += mhz;
-                cpu_mhz_cnt += 1;
-                peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
+            #[cfg(target_os = "windows")]
+            let pdh = sample_windows_pdh_counters();
+            #[cfg(not(target_os = "windows"))]
+            let pdh: Option<(Option<f64>, Option<f64>, Option<f64>)> = None;
+
+            if let Some((perf_pct, _util_pct, avail_mb)) = pdh {
+                if let (Some(base_mhz), Some(perf)) = (hardware.cpu_max_mhz, perf_pct) {
+                    let mhz = base_mhz * (perf / 100.0);
+                    cpu_mhz_sum += mhz;
+                    cpu_mhz_cnt += 1;
+                    peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
+                } else if let Some(mhz) = sample_cpu_current_mhz(hardware.cpu_max_mhz) {
+                    cpu_mhz_sum += mhz;
+                    cpu_mhz_cnt += 1;
+                    peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
+                }
+                if let (Some(total), Some(avail)) = (hardware.system_ram_total_mb, avail_mb) {
+                    let used = (total - avail).max(0.0);
+                    peak_system_ram_used_mb = Some(peak_system_ram_used_mb.map_or(used, |v| v.max(used)));
+                } else if let Some(sys_used_mb) = sample_system_ram_used_mb(hardware.system_ram_total_mb) {
+                    peak_system_ram_used_mb = Some(
+                        peak_system_ram_used_mb.map_or(sys_used_mb, |v| v.max(sys_used_mb)),
+                    );
+                }
+            } else {
+                if let Some(mhz) = sample_cpu_current_mhz(hardware.cpu_max_mhz) {
+                    cpu_mhz_sum += mhz;
+                    cpu_mhz_cnt += 1;
+                    peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
+                }
+                if let Some(sys_used_mb) = sample_system_ram_used_mb(hardware.system_ram_total_mb) {
+                    peak_system_ram_used_mb = Some(
+                        peak_system_ram_used_mb.map_or(sys_used_mb, |v| v.max(sys_used_mb)),
+                    );
+                }
             }
 
             if let Some(p) = current_pid
@@ -139,12 +174,7 @@ pub fn spawn_job_telemetry_sampler(
                 peak_process_ram_mb = Some(peak_process_ram_mb.map_or(proc_mb, |v| v.max(proc_mb)));
             }
 
-            if let Some(sys_used_mb) = sample_system_ram_used_mb(hardware.system_ram_total_mb) {
-                peak_system_ram_used_mb = Some(
-                    peak_system_ram_used_mb.map_or(sys_used_mb, |v| v.max(sys_used_mb)),
-                );
-            }
-
+            let mut recorded_hw_cpu_power = false;
             if let Some(cur_uj) = read_linux_rapl_energy_uj() {
                 if let Some(prev_uj) = prev_rapl_uj
                     && cur_uj >= prev_uj
@@ -155,8 +185,39 @@ pub fn spawn_job_telemetry_sampler(
                     cpu_watts_sum += w;
                     cpu_watts_cnt += 1;
                     cpu_peak_watts = Some(cpu_peak_watts.map_or(w, |p| p.max(w)));
+                    cpu_power_is_estimated = false;
+                    recorded_hw_cpu_power = true;
                 }
                 prev_rapl_uj = Some(cur_uj);
+            }
+
+            if !recorded_hw_cpu_power
+                && hardware.has_windows_hwmon_power
+                && let Some(w) = sample_windows_hwmon_cpu_watts()
+            {
+                cpu_energy_joules += w * dt_secs;
+                cpu_watts_sum += w;
+                cpu_watts_cnt += 1;
+                cpu_peak_watts = Some(cpu_peak_watts.map_or(w, |p| p.max(w)));
+                cpu_power_is_estimated = false;
+                recorded_hw_cpu_power = true;
+            }
+
+            if !recorded_hw_cpu_power
+                && let Some((perf_pct, Some(util_pct), _)) = pdh
+            {
+                let tdp = hardware.cpu_tdp_watts.unwrap_or_else(|| {
+                    estimate_cpu_tdp_watts(
+                        hardware.cpu_model.as_deref(),
+                        hardware.cpu_physical_cores,
+                    )
+                });
+                let w = estimate_cpu_power_watts(tdp, util_pct, perf_pct.unwrap_or(100.0));
+                cpu_energy_joules += w * dt_secs;
+                cpu_watts_sum += w;
+                cpu_watts_cnt += 1;
+                cpu_peak_watts = Some(cpu_peak_watts.map_or(w, |p| p.max(w)));
+                cpu_power_is_estimated = true;
             }
 
             if has_nvidia
@@ -222,6 +283,7 @@ pub fn spawn_job_telemetry_sampler(
                     cpu_watts_sum,
                     cpu_watts_cnt,
                     cpu_energy_joules,
+                    cpu_power_is_estimated,
                     gpu_mhz_peak,
                     gpu_vram_peak,
                     gpu_peak_watts,
@@ -271,6 +333,7 @@ fn build_final_report(
     cpu_watts_sum: f64,
     cpu_watts_cnt: usize,
     cpu_energy_joules: f64,
+    cpu_power_is_estimated: bool,
     gpu_mhz_peak: Option<f64>,
     gpu_vram_peak: Option<f64>,
     gpu_peak_watts: Option<f64>,
@@ -310,6 +373,7 @@ fn build_final_report(
         } else {
             None
         },
+        cpu_power_is_estimated: cpu_power_is_estimated && cpu_watts_cnt > 0,
         peak_gpu_mhz: gpu_mhz_peak.or(hardware.gpu_max_mhz),
         peak_gpu_vram_mb: gpu_vram_peak,
         gpu_peak_watts,
@@ -382,13 +446,43 @@ pub fn format_report_lines(report: &JobTelemetryReport) -> Vec<String> {
             },
         )
     };
-    let opt_cpu_w = |v: Option<f64>| {
-        v.map_or_else(|| "N/A (OS sensor unexposed)".to_string(), |w| format!("{w:.2} W"))
+    let tdp_label = hw
+        .cpu_tdp_watts
+        .map_or_else(|| "est.".to_string(), |t| format!("est. {t:.0}W TDP"));
+    let opt_cpu_peak_w = |v: Option<f64>| {
+        v.map_or_else(
+            || "N/A (OS sensor unexposed)".to_string(),
+            |w| {
+                if report.cpu_power_is_estimated {
+                    format!("{w:.2} W ({tdp_label})")
+                } else {
+                    format!("{w:.2} W")
+                }
+            },
+        )
+    };
+    let opt_cpu_avg_w = |v: Option<f64>| {
+        v.map_or_else(
+            || "N/A (OS sensor unexposed)".to_string(),
+            |w| {
+                if report.cpu_power_is_estimated {
+                    format!("{w:.2} W (est.)")
+                } else {
+                    format!("{w:.2} W")
+                }
+            },
+        )
     };
     let opt_cpu_j = |v: Option<f64>| {
         v.map_or_else(
             || "N/A (OS sensor unexposed)".to_string(),
-            |j| format!("{j:.2} J ({:.5} Wh)", j / 3600.0),
+            |j| {
+                if report.cpu_power_is_estimated {
+                    format!("{j:.2} J ({:.5} Wh, est.)", j / 3600.0)
+                } else {
+                    format!("{j:.2} J ({:.5} Wh)", j / 3600.0)
+                }
+            },
         )
     };
     let no_gpu_str = if report.has_nvidia_telemetry {
@@ -443,8 +537,8 @@ pub fn format_report_lines(report: &JobTelemetryReport) -> Vec<String> {
         ),
         format!(
             " CPU Power & Energy  : Peak {} | Avg {} | Energy {}",
-            opt_cpu_w(report.cpu_peak_watts),
-            opt_cpu_w(report.cpu_avg_watts),
+            opt_cpu_peak_w(report.cpu_peak_watts),
+            opt_cpu_avg_w(report.cpu_avg_watts),
             opt_cpu_j(report.cpu_energy_joules),
         ),
         "------------------------------------------------------------------------------".to_string(),
@@ -477,9 +571,18 @@ pub fn format_report_lines(report: &JobTelemetryReport) -> Vec<String> {
         ),
         "------------------------------------------------------------------------------".to_string(),
         format!(
-            " Measured Energy Sum : {} (sampled {} intervals @ 400 ms)",
+            " Measured Energy Sum : {} (sampled {} intervals @ 400 ms{})",
             opt_gpu_j(combined_energy_j),
             report.sample_count,
+            if report.cpu_power_is_estimated {
+                if report.gpu_energy_joules.is_some() {
+                    ", GPU measured + CPU est."
+                } else {
+                    ", CPU est. TDP model"
+                }
+            } else {
+                ""
+            },
         ),
         "==============================================================================".to_string(),
     ]
@@ -551,7 +654,10 @@ fn probe_windows_topology(snap: &mut HardwareSnapshot) {
         "Write-Output ('CPU_MAX_MHZ=' + $c.MaxClockSpeed);",
         "Write-Output ('RAM_KB=' + $o.TotalVisibleMemorySize);",
         "Write-Output ('GPU_NAME=' + $g.Name);",
-        "Write-Output ('GPU_RAM=' + $g.AdapterRAM);"
+        "Write-Output ('GPU_RAM=' + $g.AdapterRAM);",
+        "$hw = Get-CimInstance -Namespace root\\LibreHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object {$_.SensorType -eq 'Power' -and $_.Name -match 'Package|CPU'} | Select-Object -First 1;",
+        "if (-not $hw) { $hw = Get-CimInstance -Namespace root\\OpenHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object {$_.SensorType -eq 'Power' -and $_.Name -match 'Package|CPU'} | Select-Object -First 1; }",
+        "if ($hw) { Write-Output 'HWMON_POWER=1'; }; exit 0"
     );
     if let Ok(out) = hidden_command("powershell")
         .args(["-NoProfile", "-Command", script])
@@ -584,11 +690,16 @@ fn probe_windows_topology(snap: &mut HardwareSnapshot) {
                             snap.gpu_vram_total_mb = Some(bytes / (1024.0 * 1024.0));
                         }
                     }
+                    "HWMON_POWER" if val == "1" => snap.has_windows_hwmon_power = true,
                     _ => {}
                 }
             }
         }
     }
+    snap.cpu_tdp_watts = Some(estimate_cpu_tdp_watts(
+        snap.cpu_model.as_deref(),
+        snap.cpu_physical_cores,
+    ));
 }
 
 #[cfg(target_os = "linux")]
@@ -834,6 +945,94 @@ fn read_linux_rapl_energy_uj() -> Option<u64> {
     }
 }
 
+fn estimate_cpu_tdp_watts(cpu_model: Option<&str>, physical_cores: Option<u32>) -> f64 {
+    if let Some(model) = cpu_model {
+        let up = model.to_ascii_uppercase();
+        if up.contains("HX") {
+            return 55.0;
+        }
+        if up.contains("HS") || up.contains("5600H") || up.contains("5800H") || up.contains("6800H")
+            || up.contains("12500H") || up.contains("12700H") || up.contains("13700H")
+            || up.contains("14700H") || up.contains("H ") || up.ends_with('H')
+        {
+            return 45.0;
+        }
+        if up.contains('U') && (up.contains("RYZEN") || up.contains("CORE")) {
+            return 15.0;
+        }
+        if up.contains('P') && up.contains("CORE") {
+            return 28.0;
+        }
+        if up.contains("X3D") || up.contains('K') || up.contains("KF") {
+            return 125.0;
+        }
+    }
+    physical_cores
+        .map(|c| (c as f64 * 7.5).clamp(15.0, 170.0))
+        .unwrap_or(45.0)
+}
+
+fn estimate_cpu_power_watts(tdp_watts: f64, util_pct: f64, perf_pct: f64) -> f64 {
+    let idle = tdp_watts * 0.12;
+    let u = (util_pct / 100.0).clamp(0.0, 1.0);
+    let f_ratio = (perf_pct / 100.0).clamp(0.3, 1.6);
+    (idle + (tdp_watts - idle) * u.powf(0.85) * f_ratio.powf(1.1)).clamp(idle, tdp_watts * 1.35)
+}
+
+#[cfg(target_os = "windows")]
+fn sample_windows_pdh_counters() -> Option<(Option<f64>, Option<f64>, Option<f64>)> {
+    let out = hidden_command("typeperf")
+        .args([
+            r"\Processor Information(_Total)\% Processor Performance",
+            r"\Processor Information(_Total)\% Processor Time",
+            r"\Memory\Available MBytes",
+            "-sc",
+            "1",
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let data_line = text
+        .lines()
+        .map(str::trim)
+        .rfind(|l| l.starts_with('"') && !l.starts_with("\"(PDH-CSV"))?;
+    let cols: Vec<f64> = data_line
+        .split("\",\"")
+        .skip(1)
+        .filter_map(|s| s.trim_matches('"').parse::<f64>().ok())
+        .collect();
+    Some((
+        cols.first().copied(),
+        cols.get(1).copied(),
+        cols.get(2).copied(),
+    ))
+}
+
+#[cfg(target_os = "windows")]
+fn sample_windows_hwmon_cpu_watts() -> Option<f64> {
+    let script = concat!(
+        "$s = Get-CimInstance -Namespace root\\LibreHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object {$_.SensorType -eq 'Power' -and $_.Name -match 'Package|CPU'} | Select-Object -First 1;",
+        "if (-not $s) { $s = Get-CimInstance -Namespace root\\OpenHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object {$_.SensorType -eq 'Power' -and $_.Name -match 'Package|CPU'} | Select-Object -First 1; }",
+        "if ($s) { Write-Output $s.Value }"
+    );
+    let out = hidden_command("powershell")
+        .args(["-NoProfile", "-Command", script])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&out.stdout).trim().parse::<f64>().ok()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn sample_windows_hwmon_cpu_watts() -> Option<f64> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -866,6 +1065,8 @@ mod tests {
                 gpu_vram_total_mb: Some(8192.0),
                 gpu_power_limit_w: Some(200.0),
                 system_ram_total_mb: Some(32768.0),
+                cpu_tdp_watts: None,
+                has_windows_hwmon_power: false,
             },
             has_nvidia_telemetry: true,
             peak_cpu_mhz: Some(4180.0),
@@ -875,6 +1076,7 @@ mod tests {
             cpu_peak_watts: None,
             cpu_avg_watts: None,
             cpu_energy_joules: None,
+            cpu_power_is_estimated: false,
             peak_gpu_mhz: Some(1980.0),
             peak_gpu_vram_mb: Some(512.0),
             gpu_peak_watts: Some(140.0),
