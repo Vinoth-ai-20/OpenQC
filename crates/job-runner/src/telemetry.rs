@@ -665,7 +665,7 @@ fn has_nvidia_smi() -> bool {
 fn probe_nvidia_static(snap: &mut HardwareSnapshot) {
     if let Ok(out) = hidden_command("nvidia-smi")
         .args([
-            "--query-gpu=name,clocks.max.graphics,memory.total,power.limit",
+            "--query-gpu=name,clocks.max.graphics,memory.total,power.limit,enforced.power.limit,power.default_limit,power.max_limit",
             "--format=csv,noheader,nounits",
         ])
         .output()
@@ -683,8 +683,21 @@ fn probe_nvidia_static(snap: &mut HardwareSnapshot) {
             if let Some(vram) = cols.get(2).and_then(|s| s.parse::<f64>().ok()) {
                 snap.gpu_vram_total_mb = Some(vram);
             }
-            if let Some(lim) = cols.get(3).and_then(|s| s.parse::<f64>().ok()) {
-                snap.gpu_power_limit_w = Some(lim);
+            snap.gpu_power_limit_w = [3, 4, 5, 6]
+                .into_iter()
+                .find_map(|idx| cols.get(idx).and_then(|s| s.parse::<f64>().ok()));
+        }
+    }
+
+    if snap.gpu_cores_or_sms.is_none() {
+        for cap in compute_backend::discover_all_capabilities() {
+            if cap.backend == compute_backend::BackendKind::Cuda
+                && let Some(sms_part) = cap.device_name.split(" SMs)").next()
+                && let Some(num_str) = sms_part.rsplit(' ').next()
+                && let Ok(sms) = num_str.parse::<u32>()
+            {
+                snap.gpu_cores_or_sms = Some(sms);
+                break;
             }
         }
     }
@@ -723,7 +736,7 @@ fn sample_process_ram_mb(pid: u32) -> Option<f64> {
         }
         let text = String::from_utf8_lossy(&out.stdout);
         let line = text.lines().next()?;
-        let last = line.rsplit(',').next()?.trim().trim_matches('"');
+        let last = line.rsplit("\",\"").next()?.trim().trim_matches('"');
         let digits: String = last.chars().filter(|c| c.is_ascii_digit()).collect();
         let kb: f64 = digits.parse().ok()?;
         Some(kb / 1024.0)
@@ -756,6 +769,23 @@ fn sample_process_ram_mb(pid: u32) -> Option<f64> {
 }
 
 fn sample_system_ram_used_mb(total_mb: Option<f64>) -> Option<f64> {
+    #[cfg(target_os = "windows")]
+    {
+        let total = total_mb?;
+        let out = hidden_command("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory",
+            ])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let free_kb: f64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
+        Some((total - free_kb / 1024.0).max(0.0))
+    }
     #[cfg(target_os = "linux")]
     {
         let total = total_mb?;
@@ -768,7 +798,7 @@ fn sample_system_ram_used_mb(total_mb: Option<f64>) -> Option<f64> {
         }
         None
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = total_mb;
         None
