@@ -1105,7 +1105,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                         },
                         !unres,
                     ));
-                } else if m_kw == "cis" || m_kw == "rcis" {
+                } else if m_kw == "cis" || m_kw == "rcis" || m_kw == "ucis" {
                     method = Some((parse_cis_method(m_opt.as_deref())?, true));
                 } else if m_kw == "casscf" || m_kw == "cas" {
                     method = Some((parse_casscf_method(m_opt.as_deref())?, true));
@@ -1158,7 +1158,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                 method = Some((parsed_m, expl_r));
                 empirical_dispersion_d3bj |= has_d3;
             }
-            "cis" | "rcis" => method = Some((parse_cis_method(opt.as_deref())?, true)),
+            "cis" | "rcis" | "ucis" => method = Some((parse_cis_method(opt.as_deref())?, true)),
             "casscf" | "cas" => method = Some((parse_casscf_method(opt.as_deref())?, true)),
             "td" | "tddft" => td_request = Some(parse_td_options(opt.as_deref(), false)?),
             "tda" => td_request = Some(parse_td_options(opt.as_deref(), true)?),
@@ -1487,7 +1487,7 @@ fn parse_method_token(m: &str) -> Result<(CalculationMethod, bool)> {
             },
             false,
         )),
-        "cis" => Ok((CalculationMethod::Cis { n_states: 3 }, true)),
+        "cis" | "rcis" | "ucis" => Ok((CalculationMethod::Cis { n_states: 3 }, true)),
         _ => {
             let (restricted_flag, base) = if let Some(rest) = low.strip_prefix('r') {
                 (Some(true), rest)
@@ -1646,7 +1646,8 @@ fn parse_cis_method(opt: Option<&str>) -> Result<CalculationMethod> {
             } else if part.starts_with("root=")
                 || matches!(
                     part,
-                    "singlets" | "singlet" | "triplets" | "triplet" | "50-50" | "all" | "direct" | "mo" | "d"
+                    "singlets" | "singlet" | "triplets" | "triplet" | "50-50" | "all"
+                        | "direct" | "mo" | "d" | "icdiag" | "alltrans" | "read"
                 )
             {
                 // accepted cleanly
@@ -1971,6 +1972,10 @@ H  0.0000 -0.7572 -0.4692
         let cis_gjf = "# CIS(NStates=5)/STO-3G\n\ncis\n\n0 1\nH 0 0 0\nH 0 0 0.74\n";
         let p_cis = parse_gjf(cis_gjf).unwrap();
         assert_eq!(p_cis.method, CalculationMethod::Cis { n_states: 5 });
+
+        let ucis_gjf = "# ucis=(icdiag,alltrans)/STO-3G\n\nucis\n\n0 1\nH 0 0 0\nH 0 0 0.74\n";
+        let p_ucis = parse_gjf(ucis_gjf).unwrap();
+        assert_eq!(p_ucis.method, CalculationMethod::Cis { n_states: 3 });
 
         let multi = "\
 %chk=step.chk
