@@ -6,6 +6,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+pub mod telemetry;
+
 use basis_sets::{BasisSet, load_builtin_basis, parse_gen_basis_and_ecp};
 use compute_backend::{BackendRequest, ComputeBackend, GpuTelemetry};
 use correlation_methods::{
@@ -86,6 +88,7 @@ pub struct ExecutedJob {
     pub gpu_telemetry: Option<GpuTelemetry>,
     pub final_molecule: Molecule,
     pub gradient_au: Option<Vec<[f64; 3]>>,
+    pub telemetry_lines: Vec<String>,
 }
 
 /// Parse backend name (`auto`, `cpu`, `cuda`, `cuda-required`) cleanly.
@@ -115,39 +118,84 @@ pub fn execute_multi_step_deck(
         ));
     }
     let cancel_flag = ctrl.map(|c| &c.cancel);
+    let exec_t0 = std::time::Instant::now();
+    let (tel_tx, tel_rx) = std::sync::mpsc::channel();
+    let backend_label = format!("{:?}", backend.capabilities().backend);
+    let requested_nproc = steps[start_step]
+        .link0
+        .nproc_shared
+        .and_then(|n| u32::try_from(n).ok());
+    let tel_handle = telemetry::spawn_job_telemetry_sampler(
+        1,
+        steps[start_step].title.clone(),
+        "OpenQC".to_string(),
+        backend_label,
+        Some(std::process::id()),
+        requested_nproc,
+        tel_tx,
+    );
+
     let mut combined_log = String::new();
     let mut last_job: Option<ExecutedJob> = None;
 
-    for (rel_idx, raw_step) in steps.iter().enumerate().skip(start_step) {
-        if let Some(c) = ctrl {
-            c.wait_if_paused(true)?;
-        }
-        let stage_msg = format!(
-            "Executing --Link1-- Step {}/{} ({})",
-            rel_idx + 1,
-            steps.len(),
-            raw_step.title
-        );
-        on_progress(ProgressEvent::Stage(&stage_msg));
+    let step_result: Result<()> = (|| {
+        for (rel_idx, raw_step) in steps.iter().enumerate().skip(start_step) {
+            if let Some(c) = ctrl {
+                c.wait_if_paused(true)?;
+            }
+            let stage_msg = format!(
+                "Executing --Link1-- Step {}/{} ({})",
+                rel_idx + 1,
+                steps.len(),
+                raw_step.title
+            );
+            on_progress(ProgressEvent::Stage(&stage_msg));
 
-        let mut step_deck = raw_step.clone();
-        if rel_idx > start_step
-            && step_deck.geom_from_checkpoint
-            && let Some(prev) = &last_job
-        {
-            step_deck.molecule = prev.final_molecule.clone();
-        }
+            let mut step_deck = raw_step.clone();
+            if rel_idx > start_step
+                && step_deck.geom_from_checkpoint
+                && let Some(prev) = &last_job
+            {
+                step_deck.molecule = prev.final_molecule.clone();
+            }
 
-        let job = execute_deck_with_control(&step_deck, backend, ctrl, cancel_flag, on_progress)?;
-        if !combined_log.is_empty() {
-            combined_log.push_str("\n------------------------------------------------------------\n");
-            combined_log.push_str(&format!("--Link1-- Step {}/{}\n", rel_idx + 1, steps.len()));
+            let job = execute_deck_with_control(&step_deck, backend, ctrl, cancel_flag, on_progress)?;
+            if !combined_log.is_empty() {
+                combined_log.push_str("\n------------------------------------------------------------\n");
+                combined_log.push_str(&format!("--Link1-- Step {}/{}\n", rel_idx + 1, steps.len()));
+            }
+            combined_log.push_str(&job.log_text);
+            last_job = Some(job);
         }
-        combined_log.push_str(&job.log_text);
-        last_job = Some(job);
-    }
+        Ok(())
+    })();
+
+    let status_label = match &step_result {
+        Ok(()) => "Completed".to_string(),
+        Err(_) if cancel_flag.is_some_and(|f| f.load(Ordering::Relaxed)) => "Cancelled".to_string(),
+        Err(_) => "Failed".to_string(),
+    };
+    tel_handle.stop_flag.store(true, Ordering::Relaxed);
+    let _ = tel_handle.finish_tx.send(telemetry::TelemetryFinalize {
+        status_label,
+        wall_secs: exec_t0.elapsed().as_secs_f64(),
+        pid: Some(std::process::id()),
+    });
+    let completed_telemetry = tel_rx.recv_timeout(Duration::from_secs(5)).ok();
+
+    step_result?;
 
     let mut final_job = last_job.ok_or_else(|| EngineError::Numerical("no steps executed".into()))?;
+    if let Some(tel) = completed_telemetry {
+        if !combined_log.ends_with('\n') {
+            combined_log.push('\n');
+        }
+        for line in &tel.lines {
+            combined_log.push_str(line);
+            combined_log.push('\n');
+        }
+        final_job.telemetry_lines = tel.lines;
+    }
     final_job.log_text = combined_log;
     Ok(final_job)
 }
@@ -207,6 +255,7 @@ fn execute_deck_with_control(
                 gpu_telemetry: backend.gpu_telemetry(),
                 final_molecule: deck.molecule.clone(),
                 gradient_au: grad_vecs,
+                telemetry_lines: Vec::new(),
             })
         }
         JobKind::Opt { tight } => {
@@ -284,6 +333,7 @@ fn execute_deck_with_control(
                 gpu_telemetry: backend.gpu_telemetry(),
                 final_molecule: opt.final_molecule,
                 gradient_au: grad_vecs,
+                telemetry_lines: Vec::new(),
             })
         }
         JobKind::Freq { symmetry_number } => {
@@ -352,6 +402,7 @@ fn execute_deck_with_control(
                 gpu_telemetry: backend.gpu_telemetry(),
                 final_molecule: deck.molecule.clone(),
                 gradient_au: grad_vecs,
+                telemetry_lines: Vec::new(),
             })
         }
         JobKind::OptFreq {
@@ -443,6 +494,7 @@ fn execute_deck_with_control(
                 gpu_telemetry: backend.gpu_telemetry(),
                 final_molecule: opt.final_molecule,
                 gradient_au: grad_vecs,
+                telemetry_lines: Vec::new(),
             })
         }
         JobKind::TsOpt { tight, qst2, qst3 } => {
@@ -517,6 +569,7 @@ fn execute_deck_with_control(
                 gpu_telemetry: backend.gpu_telemetry(),
                 final_molecule: ts.final_molecule,
                 gradient_au: grad_vecs,
+                telemetry_lines: Vec::new(),
             })
         }
         JobKind::Scan { mode } => {
@@ -563,6 +616,7 @@ fn execute_deck_with_control(
                 gpu_telemetry: backend.gpu_telemetry(),
                 final_molecule: last_mol,
                 gradient_au: None,
+                telemetry_lines: Vec::new(),
             })
         }
         JobKind::Irc {
@@ -614,6 +668,7 @@ fn execute_deck_with_control(
                 gpu_telemetry: backend.gpu_telemetry(),
                 final_molecule: last_mol,
                 gradient_au: None,
+                telemetry_lines: Vec::new(),
             })
         }
     }

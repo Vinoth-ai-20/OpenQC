@@ -654,6 +654,11 @@ impl OpenQcGuiApp {
 
             match result {
                 Ok((executed, log_path, fchk_path, ochk_path)) => {
+                    self.live_output_lines
+                        .extend(executed.telemetry_lines.iter().cloned());
+                    while self.live_output_lines.len() > 500 {
+                        self.live_output_lines.remove(0);
+                    }
                     self.full_log_text = executed.log_text.clone();
                     self.selected_log_path = Some(log_path.clone());
                     self.selected_fchk_path = fchk_path.clone();
