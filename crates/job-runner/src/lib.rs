@@ -42,12 +42,13 @@ pub fn export_dft_xc_grid_json(
             ));
         }
     };
-    let (mol_eff, basis, _basis_name) = prepare_basis_and_molecule(deck)?;
+    let basis = load_deck_basis(deck, &deck.molecule)?;
+    let mol_eff = molecule_with_ecps(&basis, &deck.molecule)?;
     let dft_cfg = DftConfig {
         functional,
         grid: deck.dft_grid,
         energy_tol: deck.scf_config.energy_tol,
-        density_tol: deck.scf_config.density_tol,
+        density_rms_tol: deck.scf_config.density_rms_tol,
         max_cycles: deck.scf_config.max_cycles,
         eri_threshold: deck.scf_config.eri_threshold,
         overlap_threshold: deck.scf_config.overlap_threshold,
@@ -56,17 +57,28 @@ pub fn export_dft_xc_grid_json(
     };
     let cancel = AtomicBool::new(false);
     let dft = if unrestricted {
-        run_uks_with_ext(&mol_eff, &basis, backend, &dft_cfg, None, &cancel, |_| {})?
+        run_uks_with_ext(
+            &mol_eff,
+            &basis,
+            backend,
+            &dft_cfg,
+            None,
+            Some(&cancel),
+            |_| {},
+        )?
     } else {
-        run_rks_with_ext(&mol_eff, &basis, backend, &dft_cfg, None, &cancel, |_| {})?
+        run_rks_with_ext(
+            &mol_eff,
+            &basis,
+            backend,
+            &dft_cfg,
+            None,
+            Some(&cancel),
+            |_| {},
+        )?
     };
-    let export = dft_core::export_dft_xc_grid_samples(
-        &mol_eff,
-        &basis,
-        &dft,
-        dft_cfg.grid,
-        backend,
-    )?;
+    let export =
+        dft_core::export_dft_xc_grid_samples(&mol_eff, &basis, &dft, dft_cfg.grid, backend)?;
     serde_json::to_string(&export).map_err(|e| EngineError::Io(e.to_string()))
 }
 

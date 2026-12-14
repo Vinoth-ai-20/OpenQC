@@ -864,7 +864,10 @@ mod tests {
             }
 
             assert!(
-                max_e_diff < 1.0e-8 && max_vr_diff < 1.0e-7 && max_vg_diff < 1.0e-7 && max_vt_diff < 1.0e-7,
+                max_e_diff < 1.0e-8
+                    && max_vr_diff < 1.0e-7
+                    && max_vg_diff < 1.0e-7
+                    && max_vt_diff < 1.0e-7,
                 "{fname} XC point mismatch: max_e={max_e_diff:.3e}, max_vr={max_vr_diff:.3e}, max_vg={max_vg_diff:.3e}, max_vt={max_vt_diff:.3e}"
             );
         }

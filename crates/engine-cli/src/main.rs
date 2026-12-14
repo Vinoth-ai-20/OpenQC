@@ -241,7 +241,8 @@ fn cmd_run(args: &[String]) -> Result<()> {
             }
             "--export-xc-grid" => {
                 i += 1;
-                export_xc_grid_path = Some(PathBuf::from(require_arg(args, i, "--export-xc-grid")?));
+                export_xc_grid_path =
+                    Some(PathBuf::from(require_arg(args, i, "--export-xc-grid")?));
             }
             "--json" => json_out = true,
             flag if flag.starts_with('-') => {
