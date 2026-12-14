@@ -394,6 +394,62 @@ pub fn compare_property(
                 .fold(0.0_f64, f64::max);
             Ok((max_d, format!("{r_vec:.2?}"), format!("{a_vec:.2?}")))
         }
+        "ecp_diag" => {
+            let r_nelec = ref_val
+                .get("n_electrons")
+                .and_then(serde_json::Value::as_i64)
+                .ok_or_else(|| "missing reference ecp_diag.n_electrons".to_string())?;
+            let a_nelec = json_payload
+                .get("n_electrons")
+                .and_then(serde_json::Value::as_i64)
+                .ok_or_else(|| "missing OpenQC ecp_diag.n_electrons".to_string())?;
+            if r_nelec != a_nelec {
+                return Err(format!(
+                    "n_electrons mismatch: OpenQC {a_nelec} vs reference {r_nelec}"
+                ));
+            }
+            let cmp_vec = |key: &str| -> Result<f64, String> {
+                let r_arr = ref_val
+                    .get(key)
+                    .and_then(serde_json::Value::as_array)
+                    .ok_or_else(|| format!("missing reference ecp_diag.{key}"))?;
+                let a_arr = json_payload
+                    .get(key)
+                    .and_then(serde_json::Value::as_array)
+                    .ok_or_else(|| format!("missing OpenQC ecp_diag.{key}"))?;
+                if r_arr.is_empty() || a_arr.len() != r_arr.len() {
+                    return Err(format!(
+                        "{key} length mismatch: OpenQC {} vs reference {}",
+                        a_arr.len(),
+                        r_arr.len()
+                    ));
+                }
+                let mut md = 0.0_f64;
+                for (i, (rv, av)) in r_arr.iter().zip(a_arr.iter()).enumerate() {
+                    let rf = rv
+                        .as_f64()
+                        .ok_or_else(|| format!("non-numeric reference {key}[{i}]"))?;
+                    let af = av
+                        .as_f64()
+                        .ok_or_else(|| format!("non-numeric OpenQC {key}[{i}]"))?;
+                    if !rf.is_finite() || !af.is_finite() {
+                        return Err(format!("non-finite {key}[{i}]"));
+                    }
+                    md = md.max((af - rf).abs());
+                }
+                Ok(md)
+            };
+            let d_core = cmp_vec("core_charge_removed_per_atom")?;
+            let d_s = cmp_vec("s_eigenvalues")?;
+            let d_h0 = cmp_vec("h_no_ecp_eigenvalues")?;
+            let d_h1 = cmp_vec("h_with_ecp_eigenvalues")?;
+            let max_d = d_core.max(d_s).max(d_h0).max(d_h1);
+            Ok((
+                max_d,
+                format!("nelec={r_nelec}"),
+                format!("nelec={a_nelec}, dS={d_s:.2e}, dH0={d_h0:.2e}, dH1={d_h1:.2e}"),
+            ))
+        }
         other => Err(format!("unsupported matrix property: {other}")),
     }
 }
@@ -447,26 +503,44 @@ pub fn evaluate_row(
     let mut deck = parse_gjf(&gjf).expect("matrix row GJF must parse");
     deck.scf_config.energy_tol = row.scf_tol;
     deck.scf_config.eri_threshold = row.eri_tol;
-    let backend = CpuReferenceBackend::detect();
-    let res = match execute_deck(&deck, &backend, None, &mut |_| {}) {
-        Ok(r) => r,
-        Err(e) => {
-            return RowResult {
-                row: row.clone(),
-                outcome: RowOutcome::Error,
-                reference_summary: "-".into(),
-                actual_summary: format!("ERROR: {e}"),
-                abs_diff: None,
-                ref_version: ref_data.pyscf_version,
-            };
+    let (total_energy_ha, json_payload) = if row.property == "ecp_diag" {
+        match job_runner::export_ecp_diag_json(&deck).and_then(|s| {
+            serde_json::from_str(&s).map_err(|e| quantum_types::EngineError::Io(e.to_string()))
+        }) {
+            Ok(v) => (0.0, v),
+            Err(e) => {
+                return RowResult {
+                    row: row.clone(),
+                    outcome: RowOutcome::Error,
+                    reference_summary: "-".into(),
+                    actual_summary: format!("ERROR: {e}"),
+                    abs_diff: None,
+                    ref_version: ref_data.pyscf_version,
+                };
+            }
+        }
+    } else {
+        let backend = CpuReferenceBackend::detect();
+        match execute_deck(&deck, &backend, None, &mut |_| {}) {
+            Ok(r) => (r.total_energy_ha, r.json_payload),
+            Err(e) => {
+                return RowResult {
+                    row: row.clone(),
+                    outcome: RowOutcome::Error,
+                    reference_summary: "-".into(),
+                    actual_summary: format!("ERROR: {e}"),
+                    abs_diff: None,
+                    ref_version: ref_data.pyscf_version,
+                };
+            }
         }
     };
 
     match compare_property(
         &row.property,
         &ref_data.reference_value,
-        res.total_energy_ha,
-        &res.json_payload,
+        total_energy_ha,
+        &json_payload,
     ) {
         Ok((abs_diff, ref_sum, act_sum)) => {
             let within = abs_diff <= row.tolerance;

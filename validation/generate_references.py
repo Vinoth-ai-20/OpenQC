@@ -527,6 +527,51 @@ def main(argv: list[str] | None = None) -> int:
                 mf.grids.atom_grid = (99, 590)
                 mf.grids.prune = None
 
+        if prop == "ecp_diag":
+            s_mat = pmol.intor("int1e_ovlp")
+            t_mat = pmol.intor("int1e_kin")
+            v_ne_mat = pmol.intor("int1e_nuc")
+            v_ecp_mat = pmol.intor("ECPscalar") if pmol.has_ecp() else np.zeros_like(s_mat)
+            evals_s, evecs_s = np.linalg.eigh(s_mat)
+            x_orth = evecs_s / np.sqrt(evals_s)
+            h_no_ecp = t_mat + v_ne_mat
+            h_with_ecp = h_no_ecp + v_ecp_mat
+            eig_h0 = np.linalg.eigvalsh(x_orth.T @ h_no_ecp @ x_orth)
+            eig_h1 = np.linalg.eigvalsh(x_orth.T @ h_with_ecp @ x_orth)
+            am_labels = ["S", "P", "D", "F", "G"]
+            basis_counts: dict[str, int] = {}
+            for sh in range(pmol.nbas):
+                l_val = int(pmol.bas_angular(sh))
+                lbl = am_labels[l_val] if l_val < len(am_labels) else f"L{l_val}"
+                n_fn = (2 * l_val + 1) if not pmol.cart else (l_val + 1) * (l_val + 2) // 2
+                basis_counts[lbl] = basis_counts.get(lbl, 0) + n_fn * int(pmol.bas_nctr(sh))
+            core_removed = [float(pmol.atom_nelec_core(ia)) for ia in range(pmol.natm)]
+            ref_val = {
+                "n_electrons": int(pmol.nelectron),
+                "core_charge_removed_per_atom": core_removed,
+                "basis_counts_per_am": basis_counts,
+                "s_eigenvalues": [float(v) for v in evals_s],
+                "h_no_ecp_eigenvalues": [float(v) for v in eig_h0],
+                "h_with_ecp_eigenvalues": [float(v) for v in eig_h1],
+            }
+            extra["overlap_s"] = s_mat.tolist()
+            extra["kinetic_t"] = t_mat.tolist()
+            extra["nuclear_v_ne"] = v_ne_mat.tolist()
+            extra["ecp_v_ecp"] = v_ecp_mat.tolist()
+            payload = {
+                "id": rid,
+                "property": prop,
+                "reference_value": ref_val,
+                "pyscf_version": pyscf.__version__,
+                "psi4_version": psi4_ver,
+                "host_os": platform.platform(),
+                "script_sha256": script_sha256,
+                **extra,
+            }
+            (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            print(f"Generated ECP diag reference: {rid} (nelec={pmol.nelectron}, nbas={pmol.nao_nr()})")
+            continue
+
         mf.chkfile = None
         mf.conv_tol = float(row["scf_tol"])
         mf.conv_tol_grad = 1e-9

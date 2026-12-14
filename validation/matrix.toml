@@ -344,7 +344,7 @@ reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-7
 status = "known_mismatch"
-notes = "Same-grid wB97X-D; |diff|=6.545e-5 Eh > tol=1.0e-7 Eh"
+notes = "Same-grid wB97X-D; |diff|=3.719e-6 Eh > tol=1.0e-7 Eh"
 
 # --- DFT Converged-Grid Energies (tolerance 1e-5 Eh) ---
 
@@ -506,7 +506,7 @@ reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-5
 status = "known_mismatch"
-notes = "Converged-grid wB97X-D; |diff|=6.545e-5 Eh > tol=1.0e-5 Eh"
+notes = "Converged-grid wB97X-D; |diff|=3.719e-6 Eh <= tol=1.0e-5 Eh (awaiting same_grid)"
 
 [[row]]
 id = "ch3_ub3lyp_631gd_conv_grid"
@@ -713,3 +713,43 @@ reference_version = "pending"
 tolerance = 1e-5
 status = "known_mismatch"
 notes = "Heavy-element ECP benchmark (HI/LANL2DZ); |diff|=1.977e-1 Eh > tol=1.0e-5 Eh; remains experimental"
+
+[[row]]
+id = "ecp_diag_hi_lanl2dz"
+feature = "ECP/GenECP (HI 1e/ECP diag)"
+method = "RHF"
+basis = "LANL2DZ"
+convention = "cartesian"
+molecule = "hi"
+property = "ecp_diag"
+speed = "fast"
+registry_key = "ECP/GenECP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-8
+status = "experimental"
+notes = "1e/ECP diagnostic eigenvalues, electron count, and core charge for HI/LANL2DZ"
+
+[[row]]
+id = "ecp_diag_i_lanl2dz"
+feature = "ECP/GenECP (I atom 1e/ECP diag)"
+method = "ROHF"
+basis = "LANL2DZ"
+convention = "cartesian"
+molecule = "i_atom"
+property = "ecp_diag"
+speed = "fast"
+registry_key = "ECP/GenECP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-8
+status = "experimental"
+notes = "1e/ECP diagnostic eigenvalues, electron count, and core charge for I/LANL2DZ"

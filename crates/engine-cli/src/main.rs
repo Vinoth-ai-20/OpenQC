@@ -213,6 +213,7 @@ fn cmd_run(args: &[String]) -> Result<()> {
     let mut ochk_path: Option<PathBuf> = None;
     let mut export_grid_path: Option<PathBuf> = None;
     let mut export_xc_grid_path: Option<PathBuf> = None;
+    let mut export_ecp_diag_path: Option<PathBuf> = None;
     let mut json_out = false;
     let mut backend_req = BackendRequest::Auto;
 
@@ -244,6 +245,11 @@ fn cmd_run(args: &[String]) -> Result<()> {
                 export_xc_grid_path =
                     Some(PathBuf::from(require_arg(args, i, "--export-xc-grid")?));
             }
+            "--export-ecp-diag" => {
+                i += 1;
+                export_ecp_diag_path =
+                    Some(PathBuf::from(require_arg(args, i, "--export-ecp-diag")?));
+            }
             "--json" => json_out = true,
             flag if flag.starts_with('-') => {
                 return Err(EngineError::UnsupportedFeature(format!(
@@ -272,6 +278,16 @@ fn cmd_run(args: &[String]) -> Result<()> {
         let json = job_runner::export_dft_grid_json(&steps[0]);
         fs::write(&grid_path, json).map_err(|e| {
             EngineError::Io(format!("failed to write grid {}: {e}", grid_path.display()))
+        })?;
+        return Ok(());
+    }
+    if let Some(ecp_diag_path) = export_ecp_diag_path {
+        let json = job_runner::export_ecp_diag_json(&steps[0])?;
+        fs::write(&ecp_diag_path, json).map_err(|e| {
+            EngineError::Io(format!(
+                "failed to write ECP diag {}: {e}",
+                ecp_diag_path.display()
+            ))
         })?;
         return Ok(());
     }

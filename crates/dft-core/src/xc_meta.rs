@@ -332,16 +332,43 @@ fn pbe_c_eps_dual(ra: Dual7, rb: Dual7, gaa: Dual7, gab: Dual7, gbb: Dual7) -> D
     ec_u + h
 }
 
-fn tpss_exchange_dual(
+struct DualPoint {
     rho_a: f64,
     rho_b: f64,
     ra: Dual7,
     rb: Dual7,
     gaa: Dual7,
+    gab: Dual7,
     gbb: Dual7,
     ta: Dual7,
     tb: Dual7,
-) -> Dual7 {
+}
+
+impl DualPoint {
+    fn new(
+        rho_a: f64,
+        rho_b: f64,
+        gamma_aa: f64,
+        gamma_ab: f64,
+        gamma_bb: f64,
+        tau_a: f64,
+        tau_b: f64,
+    ) -> Self {
+        Self {
+            rho_a,
+            rho_b,
+            ra: Dual7::var(rho_a.max(1.0e-18), 0),
+            rb: Dual7::var(rho_b.max(1.0e-18), 1),
+            gaa: Dual7::var(gamma_aa.max(0.0), 2),
+            gab: Dual7::var(gamma_ab, 3),
+            gbb: Dual7::var(gamma_bb.max(0.0), 4),
+            ta: Dual7::var(tau_a.max(1.0e-18), 5),
+            tb: Dual7::var(tau_b.max(1.0e-18), 6),
+        }
+    }
+}
+
+fn tpss_exchange_dual(pt: &DualPoint) -> Dual7 {
     let tpss_x_spin = |r: Dual7, g: Dual7, t: Dual7| -> Dual7 {
         if r.v <= 1.0e-16 {
             return Dual7::c(0.0);
@@ -382,42 +409,33 @@ fn tpss_exchange_dual(
         (ex_lda * fx).scale(0.5)
     };
 
-    (if rho_a > 1.0e-16 {
-        tpss_x_spin(ra, gaa, ta)
+    (if pt.rho_a > 1.0e-16 {
+        tpss_x_spin(pt.ra, pt.gaa, pt.ta)
     } else {
         Dual7::c(0.0)
-    }) + (if rho_b > 1.0e-16 {
-        tpss_x_spin(rb, gbb, tb)
+    }) + (if pt.rho_b > 1.0e-16 {
+        tpss_x_spin(pt.rb, pt.gbb, pt.tb)
     } else {
         Dual7::c(0.0)
     })
 }
 
-fn tpss_correlation_dual(
-    rho_a: f64,
-    rho_b: f64,
-    ra: Dual7,
-    rb: Dual7,
-    gaa: Dual7,
-    gab: Dual7,
-    gbb: Dual7,
-    ta: Dual7,
-    tb: Dual7,
-) -> Dual7 {
-    let rho = ra + rb;
-    let gtot = (gaa + gab.scale(2.0) + gbb).max_smooth(Dual7::c(0.0));
-    let tau = ta + tb;
+fn tpss_correlation_dual(pt: &DualPoint) -> Dual7 {
+    let rho = pt.ra + pt.rb;
+    let gtot = (pt.gaa + pt.gab.scale(2.0) + pt.gbb).max_smooth(Dual7::c(0.0));
+    let tau = pt.ta + pt.tb;
     let tw = gtot / rho.scale(8.0);
     let z_raw = tw / tau.max_smooth(Dual7::c(1.0e-18));
     let z = if z_raw.v > 1.0 { Dual7::c(1.0) } else { z_raw };
-    let zeta = ((ra - rb) / rho).max_smooth(Dual7::c(-1.0 + 1.0e-14));
+    let zeta = ((pt.ra - pt.rb) / rho).max_smooth(Dual7::c(-1.0 + 1.0e-14));
     let zeta = if zeta.v > 1.0 - 1.0e-14 {
         Dual7::c(1.0 - 1.0e-14)
     } else {
         zeta
     };
 
-    let grad_z_x = rb * rb * gaa + ra * ra * gbb - (ra * rb * gab).scale(2.0);
+    let grad_z_x =
+        pt.rb * pt.rb * pt.gaa + pt.ra * pt.ra * pt.gbb - (pt.ra * pt.rb * pt.gab).scale(2.0);
     let grad_zeta_sq = (grad_z_x.scale(4.0) / (rho * rho * rho * rho)).max_smooth(Dual7::c(0.0));
     let xi2 = grad_zeta_sq / ((rho.scale(3.0 * PI * PI)).powf(2.0 / 3.0)).scale(4.0);
     let z2 = zeta * zeta;
@@ -429,14 +447,14 @@ fn tpss_correlation_dual(
     let c_den = (xi2 * z_m43).add_c(1.0);
     let c_zx = cz0 / (c_den * c_den * c_den * c_den);
 
-    let ep_tot = pbe_c_eps_dual(ra, rb, gaa, gab, gbb);
-    let ep_a = if rho_a > 1.0e-16 {
-        pbe_c_eps_dual(ra, Dual7::c(0.0), gaa, Dual7::c(0.0), Dual7::c(0.0))
+    let ep_tot = pbe_c_eps_dual(pt.ra, pt.rb, pt.gaa, pt.gab, pt.gbb);
+    let ep_a = if pt.rho_a > 1.0e-16 {
+        pbe_c_eps_dual(pt.ra, Dual7::c(0.0), pt.gaa, Dual7::c(0.0), Dual7::c(0.0))
     } else {
         ep_tot
     };
-    let ep_b = if rho_b > 1.0e-16 {
-        pbe_c_eps_dual(Dual7::c(0.0), rb, Dual7::c(0.0), Dual7::c(0.0), gbb)
+    let ep_b = if pt.rho_b > 1.0e-16 {
+        pbe_c_eps_dual(Dual7::c(0.0), pt.rb, Dual7::c(0.0), Dual7::c(0.0), pt.gbb)
     } else {
         ep_tot
     };
@@ -444,7 +462,7 @@ fn tpss_correlation_dual(
     let max_b = ep_b.max_smooth(ep_tot);
     let zc2 = z * z;
     let ec_pkzb = ep_tot * (c_zx * zc2).add_c(1.0)
-        - (c_zx.add_c(1.0)) * zc2 * ((ra / rho) * max_a + (rb / rho) * max_b);
+        - (c_zx.add_c(1.0)) * zc2 * ((pt.ra / rho) * max_a + (pt.rb / rho) * max_b);
     rho * ec_pkzb * (ec_pkzb * zc2 * z).scale(2.8).add_c(1.0)
 }
 
@@ -472,18 +490,8 @@ pub fn evaluate_tpss_exchange_point(
     tau_a: f64,
     tau_b: f64,
 ) -> XcPointOutput {
-    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
-    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
-    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
-    let _ = gamma_ab;
-    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
-    let ta = Dual7::var(tau_a.max(1.0e-18), 5);
-    let tb = Dual7::var(tau_b.max(1.0e-18), 6);
-    mask_tpss_output(
-        tpss_exchange_dual(rho_a, rho_b, ra, rb, gaa, gbb, ta, tb).to_output(),
-        rho_a,
-        rho_b,
-    )
+    let pt = DualPoint::new(rho_a, rho_b, gamma_aa, gamma_ab, gamma_bb, tau_a, tau_b);
+    mask_tpss_output(tpss_exchange_dual(&pt).to_output(), rho_a, rho_b)
 }
 
 /// Evaluate **TPSS** correlation-only (`MGGA_C_TPSS`) at one quadrature point.
@@ -496,18 +504,8 @@ pub fn evaluate_tpss_correlation_point(
     tau_a: f64,
     tau_b: f64,
 ) -> XcPointOutput {
-    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
-    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
-    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
-    let gab = Dual7::var(gamma_ab, 3);
-    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
-    let ta = Dual7::var(tau_a.max(1.0e-18), 5);
-    let tb = Dual7::var(tau_b.max(1.0e-18), 6);
-    mask_tpss_output(
-        tpss_correlation_dual(rho_a, rho_b, ra, rb, gaa, gab, gbb, ta, tb).to_output(),
-        rho_a,
-        rho_b,
-    )
+    let pt = DualPoint::new(rho_a, rho_b, gamma_aa, gamma_ab, gamma_bb, tau_a, tau_b);
+    mask_tpss_output(tpss_correlation_dual(&pt).to_output(), rho_a, rho_b)
 }
 
 /// Evaluate **TPSS** (Tao, Perdew, Staroverov, Scuseria, PRL 91, 146401, 2003) Meta-GGA XC.
@@ -520,16 +518,9 @@ pub fn evaluate_tpss_point(
     tau_a: f64,
     tau_b: f64,
 ) -> XcPointOutput {
-    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
-    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
-    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
-    let gab = Dual7::var(gamma_ab, 3);
-    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
-    let ta = Dual7::var(tau_a.max(1.0e-18), 5);
-    let tb = Dual7::var(tau_b.max(1.0e-18), 6);
-
-    let ex = tpss_exchange_dual(rho_a, rho_b, ra, rb, gaa, gbb, ta, tb);
-    let ec = tpss_correlation_dual(rho_a, rho_b, ra, rb, gaa, gab, gbb, ta, tb);
+    let pt = DualPoint::new(rho_a, rho_b, gamma_aa, gamma_ab, gamma_bb, tau_a, tau_b);
+    let ex = tpss_exchange_dual(&pt);
+    let ec = tpss_correlation_dual(&pt);
     mask_tpss_output((ex + ec).to_output(), rho_a, rho_b)
 }
 
@@ -1021,7 +1012,8 @@ mod tests {
                     std::collections::BTreeMap::new();
                 let mut by_a: std::collections::BTreeMap<i32, (usize, f64, f64, f64, f64)> =
                     std::collections::BTreeMap::new();
-                let mut worst: Vec<(f64, f64, f64, f64, f64, f64, f64, f64, f64)> = Vec::new();
+                type WorstRow = (f64, f64, f64, f64, f64, f64, f64, f64, f64);
+                let mut worst: Vec<WorstRow> = Vec::new();
                 for pt in pts {
                     let ra = pt["ra"].as_f64().expect("ra");
                     let rb = pt["rb"].as_f64().expect("rb");

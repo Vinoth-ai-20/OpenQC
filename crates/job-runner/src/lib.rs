@@ -82,6 +82,72 @@ pub fn export_dft_xc_grid_json(
     serde_json::to_string(&export).map_err(|e| EngineError::Io(e.to_string()))
 }
 
+/// Export 1-electron/ECP diagnostic data (electrons, core charges removed, basis counts,
+/// `S`, `T`, `V_ne`, `V_ecp` matrices, and eigenvalues) for `deck` as JSON (read-only).
+pub fn export_ecp_diag_json(deck: &ParsedJobDeck) -> Result<String> {
+    let basis = load_deck_basis(deck, &deck.molecule)?;
+    let mol_eff = molecule_with_ecps(&basis, &deck.molecule)?;
+    let ints = compute_one_electron_integrals(&mol_eff, &basis)?;
+    let n_electrons = mol_eff.total_electrons()?;
+    let core_charge_removed_per_atom: Vec<f64> = mol_eff
+        .atoms
+        .iter()
+        .map(|a| f64::from(a.element.atomic_number) - a.nuclear_charge)
+        .collect();
+
+    let mut basis_counts_per_am: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    for sh in &basis.shells {
+        let label = match sh.angular_momentum.0 {
+            0 => "S".to_string(),
+            1 => "P".to_string(),
+            2 => "D".to_string(),
+            3 => "F".to_string(),
+            4 => "G".to_string(),
+            l => format!("L{l}"),
+        };
+        *basis_counts_per_am.entry(label).or_insert(0) += sh.n_functions();
+    }
+
+    let mat_to_rows = |m: &Matrix64| -> Vec<Vec<f64>> {
+        (0..m.nrows())
+            .map(|r| (0..m.ncols()).map(|c| m.get(r, c)).collect())
+            .collect()
+    };
+
+    let s_eigenvalues = ints.overlap.symmetric_eigh()?.eigenvalues;
+    let orth = ints.overlap.build_orthogonalizer(1.0e-10)?;
+    let xt = orth.x.transpose();
+
+    let mut h_no_ecp = Matrix64::zeros(ints.kinetic.nrows(), ints.kinetic.ncols());
+    let mut h_with_ecp = Matrix64::zeros(ints.kinetic.nrows(), ints.kinetic.ncols());
+    for r in 0..ints.kinetic.nrows() {
+        for c in 0..ints.kinetic.ncols() {
+            let tv = ints.kinetic.get(r, c) + ints.nuclear.get(r, c);
+            h_no_ecp.set(r, c, tv);
+            h_with_ecp.set(r, c, tv + ints.ecp.get(r, c));
+        }
+    }
+    let h_no_ecp_orth = xt.matmul(&h_no_ecp)?.matmul(&orth.x)?;
+    let h_with_ecp_orth = xt.matmul(&h_with_ecp)?.matmul(&orth.x)?;
+    let h_no_ecp_eigenvalues = h_no_ecp_orth.symmetric_eigh()?.eigenvalues;
+    let h_with_ecp_eigenvalues = h_with_ecp_orth.symmetric_eigh()?.eigenvalues;
+
+    serde_json::to_string(&serde_json::json!({
+        "n_electrons": n_electrons,
+        "core_charge_removed_per_atom": core_charge_removed_per_atom,
+        "basis_counts_per_am": basis_counts_per_am,
+        "overlap_s": mat_to_rows(&ints.overlap),
+        "kinetic_t": mat_to_rows(&ints.kinetic),
+        "nuclear_v_ne": mat_to_rows(&ints.nuclear),
+        "ecp_v_ecp": mat_to_rows(&ints.ecp),
+        "s_eigenvalues": s_eigenvalues,
+        "h_no_ecp_eigenvalues": h_no_ecp_eigenvalues,
+        "h_with_ecp_eigenvalues": h_with_ecp_eigenvalues,
+    }))
+    .map_err(|e| EngineError::Io(e.to_string()))
+}
+
 use basis_sets::{BasisSet, load_builtin_basis, parse_gen_basis_and_ecp};
 use compute_backend::{BackendRequest, ComputeBackend, GpuTelemetry};
 use correlation_methods::{
