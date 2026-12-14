@@ -13,3 +13,8 @@ job-runner.workspace = true
 quantum-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+basis-sets.workspace = true
+linear-algebra.workspace = true
+molecule-model.workspace = true

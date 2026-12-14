@@ -27,45 +27,46 @@ struct EcpQuadTables {
     rad_w: Vec<f64>,
 }
 
+fn build_tables(n_theta: usize, n_phi: usize, n_rad: usize) -> EcpQuadTables {
+    let (gt, gw) = gauss_legendre(n_theta);
+    let dphi = 2.0 * PI / (n_phi as f64);
+    let mut pts_u = Vec::with_capacity(n_theta * n_phi);
+    let mut pts_w = Vec::with_capacity(n_theta * n_phi);
+    for (&t, &wt) in gt.iter().zip(gw.iter()) {
+        let st = (1.0 - t * t).max(0.0).sqrt();
+        for j in 0..n_phi {
+            let ph = (j as f64) * dphi;
+            pts_u.push([st * ph.cos(), st * ph.sin(), t]);
+            pts_w.push(wt * dphi);
+        }
+    }
+
+    let n_pts = pts_u.len();
+    let mut sph_grid: Vec<Vec<Vec<f64>>> = (0..=MAX_ANG_L)
+        .map(|l| vec![vec![0.0; n_pts]; 2 * l + 1])
+        .collect();
+    for (g, &u) in pts_u.iter().enumerate() {
+        let vals = real_sph_values(MAX_ANG_L, u);
+        for l in 0..=MAX_ANG_L {
+            for m_idx in 0..(2 * l + 1) {
+                sph_grid[l][m_idx][g] = vals[l][m_idx];
+            }
+        }
+    }
+
+    let (rad_x, rad_w) = gauss_legendre(n_rad);
+    EcpQuadTables {
+        pts_u,
+        pts_w,
+        sph_grid,
+        rad_x,
+        rad_w,
+    }
+}
+
 fn tables() -> &'static EcpQuadTables {
     static TABLES: OnceLock<EcpQuadTables> = OnceLock::new();
-    TABLES.get_or_init(|| {
-        let (gt, gw) = gauss_legendre(16);
-        let n_phi = 36usize;
-        let dphi = 2.0 * PI / (n_phi as f64);
-        let mut pts_u = Vec::with_capacity(16 * n_phi);
-        let mut pts_w = Vec::with_capacity(16 * n_phi);
-        for (&t, &wt) in gt.iter().zip(gw.iter()) {
-            let st = (1.0 - t * t).max(0.0).sqrt();
-            for j in 0..n_phi {
-                let ph = (j as f64) * dphi;
-                pts_u.push([st * ph.cos(), st * ph.sin(), t]);
-                pts_w.push(wt * dphi);
-            }
-        }
-
-        let n_pts = pts_u.len();
-        let mut sph_grid: Vec<Vec<Vec<f64>>> = (0..=MAX_ANG_L)
-            .map(|l| vec![vec![0.0; n_pts]; 2 * l + 1])
-            .collect();
-        for (g, &u) in pts_u.iter().enumerate() {
-            let vals = real_sph_values(MAX_ANG_L, u);
-            for l in 0..=MAX_ANG_L {
-                for m_idx in 0..(2 * l + 1) {
-                    sph_grid[l][m_idx][g] = vals[l][m_idx];
-                }
-            }
-        }
-
-        let (rad_x, rad_w) = gauss_legendre(48);
-        EcpQuadTables {
-            pts_u,
-            pts_w,
-            sph_grid,
-            rad_x,
-            rad_w,
-        }
-    })
+    TABLES.get_or_init(|| build_tables(16, 36, 48))
 }
 
 /// $n$-point Gauss-Legendre nodes and weights on $[-1, 1]$.
@@ -232,7 +233,20 @@ fn eval_ecp_unnorm_cart(
     tuple_b: [u8; 3],
     ecp: &AtomicEcp,
 ) -> f64 {
-    let tbl = tables();
+    eval_ecp_unnorm_cart_with_tables(alpha_a, ra, tuple_a, alpha_b, rb, tuple_b, ecp, tables())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_ecp_unnorm_cart_with_tables(
+    alpha_a: f64,
+    ra: [f64; 3],
+    tuple_a: [u8; 3],
+    alpha_b: f64,
+    rb: [f64; 3],
+    tuple_b: [u8; 3],
+    ecp: &AtomicEcp,
+    tbl: &EcpQuadTables,
+) -> f64 {
     let n_pts = tbl.pts_u.len();
     let c = ecp.center_bohr.0;
     let ca = [ra[0] - c[0], ra[1] - c[1], ra[2] - c[2]];
@@ -1126,6 +1140,207 @@ mod tests {
         let v_sp = shell_pair_ecp(&[ecp], &shell_s, &shell_p).unwrap();
         for (idx, &val) in v_sp.iter().enumerate() {
             assert!(val.abs() < 1.0e-13, "combo <s|V|p_{idx}> = {val:.3e}");
+        }
+    }
+
+    fn build_iodine_lanl2dz_basis() -> BasisSet {
+        use basis_sets::{BasisConvention, load_builtin_basis};
+        use molecule_model::{Atom, Molecule};
+        use quantum_types::{Charge, Element, SpinMultiplicity};
+        let i_el = Element::from_symbol("I").unwrap();
+        let mol = Molecule::new(
+            "I",
+            vec![Atom::from_bohr(i_el, Bohr3::new(0.0, 0.0, 0.0))],
+            Charge(0),
+            SpinMultiplicity(2),
+        )
+        .unwrap();
+        load_builtin_basis("LANL2DZ", &mol, Some(BasisConvention::Cartesian)).unwrap()
+    }
+
+    /// Independent analytic one-center V_ecp matrix for a single-atom s/p basis:
+    /// uses Gamma((k+1)/2) / (2 p^((k+1)/2)) without touching production quadrature.
+    fn analytic_one_center_sp_ecp(basis: &BasisSet, allowed_channels: Option<&[i32]>) -> Matrix64 {
+        let n = basis.n_basis();
+        let mut mat = Matrix64::zeros(n, n);
+        let ecp = &basis.ecps[0];
+        for (ia, sa) in basis.shells.iter().enumerate() {
+            let la = sa.angular_momentum.0;
+            let off_a = basis.shell_ao_offsets[ia];
+            let nfa = sa.n_functions();
+            for (ib, sb) in basis.shells.iter().enumerate() {
+                let lb = sb.angular_momentum.0;
+                let off_b = basis.shell_ao_offsets[ib];
+                if la != lb {
+                    continue;
+                }
+                assert!(la <= 1, "analytic helper supports s and p shells only");
+                let mut val = 0.0;
+                for chan in &ecp.channels {
+                    let am = i32::from(chan.angular_momentum);
+                    if let Some(allowed) = allowed_channels
+                        && !allowed.contains(&am)
+                    {
+                        continue;
+                    }
+                    // At one center, only local (am < 0) and am == la contribute.
+                    if am >= 0 && am != i32::from(la) {
+                        continue;
+                    }
+                    let ang_pref = if la == 0 { 4.0 * PI } else { 4.0 * PI / 3.0 };
+                    let k_shift = if la == 0 { 2 } else { 4 };
+                    for pa in &sa.primitives {
+                        let na = if la == 0 {
+                            cartesian_normalization(pa.exponent, 0, 0, 0)
+                        } else {
+                            cartesian_normalization(pa.exponent, 1, 0, 0)
+                        };
+                        for pb in &sb.primitives {
+                            let nb = if lb == 0 {
+                                cartesian_normalization(pb.exponent, 0, 0, 0)
+                            } else {
+                                cartesian_normalization(pb.exponent, 1, 0, 0)
+                            };
+                            for term in &chan.terms {
+                                val += pa.coefficient
+                                    * pb.coefficient
+                                    * na
+                                    * nb
+                                    * ang_pref
+                                    * term.coefficient
+                                    * radial_gaussian_integral(
+                                        term.r_power + k_shift,
+                                        pa.exponent + pb.exponent + term.exponent,
+                                    );
+                            }
+                        }
+                    }
+                }
+                for m in 0..nfa {
+                    mat.set(off_a + m, off_b + m, val);
+                }
+            }
+        }
+        mat
+    }
+
+    #[test]
+    fn iodine_lanl2dz_analytic_vs_openqc_and_per_part() {
+        let mut basis = build_iodine_lanl2dz_basis();
+        let cases: &[(&str, Option<&[i32]>)] = &[
+            ("all", None),
+            ("local", Some(&[-1])),
+            ("local+s", Some(&[-1, 0])),
+            ("local+s+p", Some(&[-1, 0, 1])),
+        ];
+        let orig_channels = basis.ecps[0].channels.clone();
+        for &(label, filter) in cases {
+            basis.ecps[0].channels = match filter {
+                None => orig_channels.clone(),
+                Some(allowed) => orig_channels
+                    .iter()
+                    .filter(|c| allowed.contains(&i32::from(c.angular_momentum)))
+                    .cloned()
+                    .collect(),
+            };
+            let v_openqc = compute_ecp_integrals(&basis).unwrap();
+            let v_analytic = analytic_one_center_sp_ecp(&basis, filter);
+            let n = basis.n_basis();
+            let mut max_abs_diff = 0.0_f64;
+            let mut max_rel_diff = 0.0_f64;
+            for r in 0..n {
+                for c in 0..n {
+                    let a = v_openqc.get(r, c);
+                    let b = v_analytic.get(r, c);
+                    let diff = (a - b).abs();
+                    max_abs_diff = max_abs_diff.max(diff);
+                    if b.abs() > 1.0e-8 {
+                        max_rel_diff = max_rel_diff.max(diff / b.abs());
+                    } else {
+                        assert!(
+                            diff <= 1.0e-12,
+                            "I/LANL2DZ [{label}] zero element ({r},{c}) diff={diff:.3e}"
+                        );
+                    }
+                }
+            }
+            println!(
+                "I/LANL2DZ [{label}]: max_abs_diff={max_abs_diff:.3e} Eh, max_rel_diff={max_rel_diff:.3e}"
+            );
+            assert!(
+                max_rel_diff <= 1.0e-10,
+                "I/LANL2DZ [{label}] analytic vs OpenQC mismatch: max_rel_diff={max_rel_diff:.3e}"
+            );
+        }
+    }
+
+    #[test]
+    fn iodine_lanl2dz_quadrature_convergence() {
+        let basis = build_iodine_lanl2dz_basis();
+        let ecp = &basis.ecps[0];
+        let compute_with_tbl = |tbl: &EcpQuadTables| -> Matrix64 {
+            let n = basis.n_basis();
+            let mut mat = Matrix64::zeros(n, n);
+            for (ia, sa) in basis.shells.iter().enumerate() {
+                let ta = cartesian_tuples(sa.angular_momentum.0);
+                let off_a = basis.shell_ao_offsets[ia];
+                for (ib, sb) in basis.shells.iter().enumerate() {
+                    let tb = cartesian_tuples(sb.angular_momentum.0);
+                    let off_b = basis.shell_ao_offsets[ib];
+                    for pa in &sa.primitives {
+                        for pb in &sb.primitives {
+                            for (a_idx, &[ax, ay, az]) in ta.iter().enumerate() {
+                                let na = cartesian_normalization(pa.exponent, ax, ay, az);
+                                for (b_idx, &[bx, by, bz]) in tb.iter().enumerate() {
+                                    let nb = cartesian_normalization(pb.exponent, bx, by, bz);
+                                    let val = pa.coefficient
+                                        * pb.coefficient
+                                        * na
+                                        * nb
+                                        * eval_ecp_unnorm_cart_with_tables(
+                                            pa.exponent,
+                                            sa.center_bohr.0,
+                                            [ax, ay, az],
+                                            pb.exponent,
+                                            sb.center_bohr.0,
+                                            [bx, by, bz],
+                                            ecp,
+                                            tbl,
+                                        );
+                                    mat.set(
+                                        off_a + a_idx,
+                                        off_b + b_idx,
+                                        mat.get(off_a + a_idx, off_b + b_idx) + val,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            mat
+        };
+
+        let m_base = compute_with_tbl(&build_tables(16, 36, 48));
+        let grids = [
+            ("2x_radial (16x36, 96r)", build_tables(16, 36, 96)),
+            ("4x_radial (16x36, 192r)", build_tables(16, 36, 192)),
+            ("2x_angular (32x72, 48r)", build_tables(32, 72, 48)),
+        ];
+        let n = basis.n_basis();
+        for (label, tbl) in &grids {
+            let m = compute_with_tbl(tbl);
+            let mut max_diff = 0.0_f64;
+            for r in 0..n {
+                for c in 0..n {
+                    max_diff = max_diff.max((m.get(r, c) - m_base.get(r, c)).abs());
+                }
+            }
+            println!("I/LANL2DZ quadrature convergence [{label}]: max_change={max_diff:.3e} Eh");
+            assert!(
+                max_diff < 1.0e-8,
+                "Quadrature under-resolved for [{label}]: max_change={max_diff:.3e}"
+            );
         }
     }
 }

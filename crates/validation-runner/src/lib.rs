@@ -962,4 +962,199 @@ mod tests {
         .expect("valid modes");
         assert!((ok.0 - 0.5).abs() < 1e-12);
     }
+
+    #[test]
+    fn iodine_lanl2dz_analytic_eigenvalues_vs_openqc_and_pyscf() {
+        use basis_sets::{BasisConvention, cartesian_normalization, load_builtin_basis};
+        use linear_algebra::Matrix64;
+        use molecule_model::{Atom, Molecule};
+        use quantum_types::{Bohr3, Charge, Element, SpinMultiplicity};
+        use std::f64::consts::PI;
+
+        let radial_int = |k: i32, p: f64| -> f64 {
+            match k {
+                0 => PI.sqrt() / (2.0 * p.sqrt()),
+                1 => 1.0 / (2.0 * p),
+                2 => PI.sqrt() / (4.0 * p.powf(1.5)),
+                3 => 1.0 / (2.0 * p * p),
+                4 => 3.0 * PI.sqrt() / (8.0 * p.powf(2.5)),
+                _ => panic!("unsupported k = {k}"),
+            }
+        };
+
+        let root = workspace_root();
+        let molecules = load_molecules(&root.join("validation/molecules.toml")).unwrap();
+        let rows = load_matrix(&root.join("validation/matrix.toml")).unwrap();
+        let row = rows
+            .iter()
+            .find(|r| r.id == "ecp_diag_i_lanl2dz")
+            .expect("ecp_diag_i_lanl2dz row");
+        let mol_def = &molecules[&row.molecule];
+        let gjf = build_gjf(row, mol_def);
+        let deck = parse_gjf(&gjf).expect("GJF");
+
+        let i_el = Element::from_symbol("I").unwrap();
+        let mol = Molecule::new(
+            "I",
+            vec![Atom::from_bohr(i_el, Bohr3::new(0.0, 0.0, 0.0))],
+            Charge(0),
+            SpinMultiplicity(2),
+        )
+        .unwrap();
+        let basis = load_builtin_basis("LANL2DZ", &mol, Some(BasisConvention::Cartesian)).unwrap();
+        let n = basis.n_basis();
+
+        let analytic_v = |allowed: Option<&[i32]>| -> Matrix64 {
+            let mut mat = Matrix64::zeros(n, n);
+            let ecp = &basis.ecps[0];
+            for (ia, sa) in basis.shells.iter().enumerate() {
+                let la = sa.angular_momentum.0;
+                let off_a = basis.shell_ao_offsets[ia];
+                let nfa = sa.n_functions();
+                for (ib, sb) in basis.shells.iter().enumerate() {
+                    let lb = sb.angular_momentum.0;
+                    let off_b = basis.shell_ao_offsets[ib];
+                    if la != lb {
+                        continue;
+                    }
+                    let mut val = 0.0;
+                    for chan in &ecp.channels {
+                        let am = i32::from(chan.angular_momentum);
+                        if let Some(a_list) = allowed
+                            && !a_list.contains(&am)
+                        {
+                            continue;
+                        }
+                        if am >= 0 && am != i32::from(la) {
+                            continue;
+                        }
+                        let ang_pref = if la == 0 { 4.0 * PI } else { 4.0 * PI / 3.0 };
+                        let k_shift = if la == 0 { 2 } else { 4 };
+                        for pa in &sa.primitives {
+                            let na = if la == 0 {
+                                cartesian_normalization(pa.exponent, 0, 0, 0)
+                            } else {
+                                cartesian_normalization(pa.exponent, 1, 0, 0)
+                            };
+                            for pb in &sb.primitives {
+                                let nb = if lb == 0 {
+                                    cartesian_normalization(pb.exponent, 0, 0, 0)
+                                } else {
+                                    cartesian_normalization(pb.exponent, 1, 0, 0)
+                                };
+                                for term in &chan.terms {
+                                    val += pa.coefficient
+                                        * pb.coefficient
+                                        * na
+                                        * nb
+                                        * ang_pref
+                                        * term.coefficient
+                                        * radial_int(
+                                            term.r_power + k_shift,
+                                            pa.exponent + pb.exponent + term.exponent,
+                                        );
+                                }
+                            }
+                        }
+                    }
+                    for m in 0..nfa {
+                        mat.set(off_a + m, off_b + m, val);
+                    }
+                }
+            }
+            mat
+        };
+
+        let parse_mat = |val: &serde_json::Value, key: &str| -> Matrix64 {
+            let rows_v = val[key].as_array().expect(key);
+            let mut m = Matrix64::zeros(n, n);
+            for (r, rv) in rows_v.iter().enumerate() {
+                for (c, cv) in rv.as_array().unwrap().iter().enumerate() {
+                    m.set(r, c, cv.as_f64().unwrap());
+                }
+            }
+            m
+        };
+
+        for &(label, filter) in &[
+            ("all", None),
+            ("local", Some(&[-1_i32][..])),
+            ("local+s", Some(&[-1, 0][..])),
+            ("local+s+p", Some(&[-1, 0, 1][..])),
+        ] {
+            let diag_str = job_runner::export_ecp_diag_json_with_channels(&deck, filter).unwrap();
+            let diag: serde_json::Value = serde_json::from_str(&diag_str).unwrap();
+            let v_openqc = parse_mat(&diag, "ecp_v_ecp");
+            let v_ana = analytic_v(filter);
+            let mut max_abs = 0.0_f64;
+            for r in 0..n {
+                for c in 0..n {
+                    max_abs = max_abs.max((v_openqc.get(r, c) - v_ana.get(r, c)).abs());
+                }
+            }
+            println!("CLI export [{label}] vs analytic V_ecp max_abs_diff = {max_abs:.3e} Eh");
+            assert!(max_abs < 1.0e-12);
+        }
+
+        let diag_all: serde_json::Value =
+            serde_json::from_str(&job_runner::export_ecp_diag_json(&deck).unwrap()).unwrap();
+        let s_mat = parse_mat(&diag_all, "overlap_s");
+        let t_mat = parse_mat(&diag_all, "kinetic_t");
+        let vne_mat = parse_mat(&diag_all, "nuclear_v_ne");
+        let v_ana = analytic_v(None);
+        let mut h_ana = Matrix64::zeros(n, n);
+        for r in 0..n {
+            for c in 0..n {
+                h_ana.set(r, c, t_mat.get(r, c) + vne_mat.get(r, c) + v_ana.get(r, c));
+            }
+        }
+        let orth = s_mat.build_orthogonalizer(1.0e-10).unwrap();
+        let h_ana_orth = orth
+            .x
+            .transpose()
+            .matmul(&h_ana)
+            .unwrap()
+            .matmul(&orth.x)
+            .unwrap();
+        let eig_analytic = h_ana_orth.symmetric_eigh().unwrap().eigenvalues;
+
+        let eig_openqc: Vec<f64> = diag_all["h_with_ecp_eigenvalues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
+
+        let ref_path = root.join("validation/reference/ecp_diag_i_lanl2dz.json");
+        let ref_json: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(ref_path).unwrap()).unwrap();
+        let eig_pyscf: Vec<f64> = ref_json["reference_value"]["h_with_ecp_eigenvalues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
+
+        let diff_openqc_ana: f64 = eig_openqc
+            .iter()
+            .zip(eig_analytic.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        let diff_pyscf_ana: f64 = eig_pyscf
+            .iter()
+            .zip(eig_analytic.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+
+        println!("I/LANL2DZ eig_analytic: {eig_analytic:.6?}");
+        println!("I/LANL2DZ eig_openqc:   {eig_openqc:.6?}");
+        println!("I/LANL2DZ eig_pyscf:    {eig_pyscf:.6?}");
+        println!(
+            "max|OpenQC - analytic| = {diff_openqc_ana:.3e} Eh; max|PySCF - analytic| = {diff_pyscf_ana:.3e} Eh"
+        );
+        assert!(
+            diff_openqc_ana < 1.0e-10,
+            "OpenQC eigenvalues disagree with analytic: {diff_openqc_ana:.3e}"
+        );
+    }
 }

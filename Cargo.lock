@@ -4189,9 +4189,12 @@ dependencies = [
 name = "validation-runner"
 version = "0.1.0"
 dependencies = [
+ "basis-sets",
  "compute-backend",
  "input-parser",
  "job-runner",
+ "linear-algebra",
+ "molecule-model",
  "quantum-types",
  "serde",
  "serde_json",
