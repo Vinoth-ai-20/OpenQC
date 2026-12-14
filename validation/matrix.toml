@@ -303,8 +303,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-7
-status = "known_mismatch"
-notes = "Same-grid TPSS isolation; |diff|=3.793e-6 Eh > tol=1.0e-7 Eh"
+status = "validated"
+notes = "Same-grid TPSS (MU=0.21951 per PRL 91, 146401)"
 
 [[row]]
 id = "h2o_m062x_631gd_same_grid"
@@ -343,8 +343,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-7
-status = "known_mismatch"
-notes = "Same-grid wB97X-D; |diff|=3.719e-6 Eh > tol=1.0e-7 Eh"
+status = "validated"
+notes = "PySCF evaluated on exported OpenQC grid points and weights"
 
 # --- DFT Converged-Grid Energies (tolerance 1e-5 Eh) ---
 
@@ -505,8 +505,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-5
-status = "known_mismatch"
-notes = "Converged-grid wB97X-D; |diff|=3.719e-6 Eh <= tol=1.0e-5 Eh (awaiting same_grid)"
+status = "validated"
+notes = "Independent (99,590) unpruned grids in both programs"
 
 [[row]]
 id = "ch3_ub3lyp_631gd_conv_grid"

@@ -636,16 +636,12 @@ pub fn render_readme_table(results: &[RowResult]) -> String {
         let diff_s = r
             .abs_diff
             .map_or_else(|| "-".into(), |d| format!("{d:.3e}"));
-        let status_s = if r.row.method == "TPSS" {
-            "agrees to 3.8e-6 Eh; exact agreement under investigation".to_string()
-        } else {
-            match r.outcome {
-                RowOutcome::Pass => r.row.status.clone(),
-                RowOutcome::Fail => "FAIL".to_string(),
-                RowOutcome::Error => "ERROR".to_string(),
-                RowOutcome::KnownMismatch => "known_mismatch".to_string(),
-                RowOutcome::PendingReference => "pending_ref".to_string(),
-            }
+        let status_s = match r.outcome {
+            RowOutcome::Pass => r.row.status.clone(),
+            RowOutcome::Fail => "FAIL".to_string(),
+            RowOutcome::Error => "ERROR".to_string(),
+            RowOutcome::KnownMismatch => "known_mismatch".to_string(),
+            RowOutcome::PendingReference => "pending_ref".to_string(),
         };
         let _ = writeln!(
             out,

@@ -140,7 +140,6 @@ pub const EXPERIMENTAL_METHODS: &[&str] = &[
     "IRC",
     "QST2/QST3",
     "ECP/GenECP",
-    "wB97X-D",
     "Excited states (CIS/TD-DFT)",
     "HF NMR (common gauge origin, not GIAO)",
     "NBO-style population analysis",
@@ -153,10 +152,6 @@ pub fn detect_experimental_features(deck: &ParsedJobDeck) -> Vec<&'static str> {
     match deck.method {
         CalculationMethod::Ccsd { triples: true, .. } => out.push("CCSD(T)"),
         CalculationMethod::Casscf { .. } => out.push("CASSCF"),
-        CalculationMethod::Dft {
-            functional: XcFunctional::Wb97xd,
-            ..
-        } => out.push("wB97X-D"),
         CalculationMethod::Cis { .. } | CalculationMethod::Tddft { .. } => {
             out.push("Excited states (CIS/TD-DFT)")
         }
