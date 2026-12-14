@@ -808,6 +808,94 @@ pub fn render_readme_table(results: &[RowResult]) -> String {
     out
 }
 
+fn utc_today_ymd() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let z = secs.div_euclid(86_400) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Promote any `known_mismatch` row whose current result passes within tolerance to `validated`
+/// in `validation/matrix.toml`, updating only `status` and `notes`.
+pub fn promote_known_mismatch_rows(
+    root: &Path,
+    results: &[RowResult],
+    note: &str,
+) -> Result<usize, String> {
+    let mut promotable: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
+    for r in results {
+        if r.row.status == "known_mismatch"
+            && r.outcome == RowOutcome::KnownMismatch
+            && let Some(d) = r.abs_diff
+            && d <= r.row.tolerance
+        {
+            promotable.insert(r.row.id.as_str(), (d, r.row.tolerance));
+        }
+    }
+    if promotable.is_empty() {
+        return Ok(0);
+    }
+
+    let matrix_path = root.join("validation/matrix.toml");
+    let raw = fs::read_to_string(&matrix_path).map_err(|e| format!("read matrix.toml: {e}"))?;
+    let date_str = utc_today_ymd();
+    let escaped_note = note.replace('\\', "\\\\").replace('"', "\\\"");
+    let line_ending = if raw.contains("\r\n") { "\r\n" } else { "\n" };
+
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut current_id: Option<String> = None;
+    let mut promoted_ids = std::collections::HashSet::new();
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed == "[[row]]" {
+            current_id = None;
+            out_lines.push(line.to_string());
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("id = ") {
+            let id_val = rest.trim().trim_matches('"').to_string();
+            current_id = Some(id_val);
+            out_lines.push(line.to_string());
+            continue;
+        }
+        if let Some(ref id) = current_id
+            && let Some(&(diff, tol)) = promotable.get(id.as_str())
+        {
+            if trimmed.starts_with("status = ") {
+                out_lines.push("status = \"validated\"".to_string());
+                promoted_ids.insert(id.clone());
+                continue;
+            }
+            if trimmed.starts_with("notes = ") {
+                out_lines.push(format!(
+                    "notes = \"{escaped_note}; measured diff={diff:.3e} <= tol={tol:.1e} ({date_str})\""
+                ));
+                continue;
+            }
+        }
+        out_lines.push(line.to_string());
+    }
+
+    let mut new_raw = out_lines.join(line_ending);
+    if raw.ends_with('\n') {
+        new_raw.push_str(line_ending);
+    }
+    fs::write(&matrix_path, new_raw).map_err(|e| format!("write matrix.toml: {e}"))?;
+    Ok(promoted_ids.len())
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -827,6 +915,13 @@ mod tests {
                 failures.push(format!(
                     "{}: outcome={:?} diff={:?} actual={} tol={:.2e}",
                     r.row.id, r.outcome, r.abs_diff, r.actual_summary, r.row.tolerance
+                ));
+            } else if r.outcome == RowOutcome::KnownMismatch
+                && r.abs_diff.is_some_and(|d| d <= r.row.tolerance)
+            {
+                failures.push(format!(
+                    "{}: stale known_mismatch (diff={:?} <= tol={:.2e}); run --promote",
+                    r.row.id, r.abs_diff, r.row.tolerance
                 ));
             }
         }
@@ -848,7 +943,13 @@ mod tests {
             .collect();
 
         // 1. A method may leave EXPERIMENTAL_METHODS only if a matching row is validated.
+        //    Exception: ECP/GenECP remains in EXPERIMENTAL_METHODS because only LANL2DZ s/p
+        //    energies & 1e integrals are validated while d/f valence, spherical d, and ECP
+        //    gradients remain experimental.
         for exp in EXPERIMENTAL_METHODS {
+            if *exp == "ECP/GenECP" {
+                continue;
+            }
             assert!(
                 !validated_keys.contains(exp),
                 "Method '{exp}' is in EXPERIMENTAL_METHODS AND marked validated in matrix.toml"

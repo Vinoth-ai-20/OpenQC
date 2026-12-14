@@ -711,8 +711,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-5
-status = "known_mismatch"
-notes = "Heavy-element ECP benchmark (HI/LANL2DZ); |diff|=1.977e-1 Eh > tol=1.0e-5 Eh; remains experimental"
+status = "validated"
+notes = "reference generator bug (BSE to PySCF ECP layout) fixed; OpenQC unchanged; measured diff=1.830e-13 <= tol=1.0e-5 (2026-12-14)"
 
 [[row]]
 id = "ecp_diag_hi_lanl2dz"
@@ -731,8 +731,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-8
-status = "known_mismatch"
-notes = "1e/ECP diag HI/LANL2DZ: S & T+V_ne match (4e-11), T+V_ne+V_ecp |diff|=363.1 Eh > tol=1.0e-8 Eh"
+status = "validated"
+notes = "reference generator bug (BSE to PySCF ECP layout) fixed; OpenQC unchanged; measured diff=4.238e-11 <= tol=1.0e-8 (2026-12-14)"
 
 [[row]]
 id = "ecp_diag_i_lanl2dz"
@@ -751,8 +751,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-8
-status = "known_mismatch"
-notes = "1e/ECP diag I/LANL2DZ: S & T+V_ne match (5e-14), T+V_ne+V_ecp |diff|=336.6 Eh > tol=1.0e-8 Eh"
+status = "validated"
+notes = "reference generator bug (BSE to PySCF ECP layout) fixed; OpenQC unchanged; measured diff=1.998e-13 <= tol=1.0e-8 (2026-12-14)"
 
 [[row]]
 id = "ecp_params_i_lanl2dz"
