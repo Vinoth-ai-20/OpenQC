@@ -1,15 +1,15 @@
 {
   "id": "h2o_tpss_631gd_conv_grid",
   "property": "energy_ha",
-  "reference_value": -76.41024004418546,
+  "reference_value": -76.41024004418551,
   "pyscf_version": "2.15.1",
   "psi4_version": "1.11",
-  "host_os": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.43",
-  "script_sha256": "aee9d2debc244efe17dec4680fea9db1bd1076cfc4766769a1934793f3ed237c",
+  "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "script_sha256": "83abc37d408bd67a804b1e960128b9372967ef6ac3f02e3cbea6fc0a4412e54b",
   "scf_summary": {
-    "e1": -123.09347201335859,
-    "coul": 46.84887814652318,
-    "exc": -9.355375027873114,
+    "e1": -123.09347201335746,
+    "coul": 46.84887814652183,
+    "exc": -9.355375027872954,
     "nuc": 9.18972885052306,
     "e_disp": 0.0
   }

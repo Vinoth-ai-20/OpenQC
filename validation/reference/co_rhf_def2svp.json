@@ -1,11 +1,11 @@
 {
   "id": "co_rhf_def2svp",
   "property": "energy_ha",
-  "reference_value": -112.64571247540817,
+  "reference_value": -112.6457124754082,
   "pyscf_version": "2.15.1",
   "psi4_version": "1.11",
-  "host_os": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.43",
-  "script_sha256": "aee9d2debc244efe17dec4680fea9db1bd1076cfc4766769a1934793f3ed237c",
-  "psi4_energy_ha": -112.64571247534337,
-  "pyscf_psi4_diff_ha": 6.480149750132114e-11
+  "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "script_sha256": "83abc37d408bd67a804b1e960128b9372967ef6ac3f02e3cbea6fc0a4412e54b",
+  "psi4_energy_ha": -112.64571247534357,
+  "pyscf_psi4_diff_ha": 6.463096724473871e-11
 }

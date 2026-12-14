@@ -1,11 +1,11 @@
 {
   "id": "h2o_rhf_631plusgd",
   "property": "energy_ha",
-  "reference_value": -76.0174425007362,
+  "reference_value": -76.01744250073625,
   "pyscf_version": "2.15.1",
   "psi4_version": "1.11",
-  "host_os": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.43",
-  "script_sha256": "aee9d2debc244efe17dec4680fea9db1bd1076cfc4766769a1934793f3ed237c",
-  "psi4_energy_ha": -76.01744250071846,
-  "pyscf_psi4_diff_ha": 1.77351466845721e-11
+  "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "script_sha256": "83abc37d408bd67a804b1e960128b9372967ef6ac3f02e3cbea6fc0a4412e54b",
+  "psi4_energy_ha": -76.0174425007186,
+  "pyscf_psi4_diff_ha": 1.764988155628089e-11
 }
