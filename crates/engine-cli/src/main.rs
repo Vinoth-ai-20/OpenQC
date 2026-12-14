@@ -211,6 +211,7 @@ fn cmd_run(args: &[String]) -> Result<()> {
     let mut log_path: Option<PathBuf> = None;
     let mut fchk_path: Option<PathBuf> = None;
     let mut ochk_path: Option<PathBuf> = None;
+    let mut export_grid_path: Option<PathBuf> = None;
     let mut json_out = false;
     let mut backend_req = BackendRequest::Auto;
 
@@ -232,6 +233,10 @@ fn cmd_run(args: &[String]) -> Result<()> {
             "--ochk" => {
                 i += 1;
                 ochk_path = Some(PathBuf::from(require_arg(args, i, "--ochk")?));
+            }
+            "--export-grid" => {
+                i += 1;
+                export_grid_path = Some(PathBuf::from(require_arg(args, i, "--export-grid")?));
             }
             "--json" => json_out = true,
             flag if flag.starts_with('-') => {
@@ -257,6 +262,13 @@ fn cmd_run(args: &[String]) -> Result<()> {
         .map_err(|e| EngineError::Io(format!("failed to read {}: {e}", in_path.display())))?;
 
     let steps = parse_multi_step_gjf(&raw)?;
+    if let Some(grid_path) = export_grid_path {
+        let json = job_runner::export_dft_grid_json(&steps[0]);
+        fs::write(&grid_path, json).map_err(|e| {
+            EngineError::Io(format!("failed to write grid {}: {e}", grid_path.display()))
+        })?;
+        return Ok(());
+    }
     let backend = create_compute_backend(backend_req)?;
 
     let stem = in_path

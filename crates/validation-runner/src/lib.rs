@@ -1,0 +1,525 @@
+//! OpenQC Validation Matrix runner, report writer, and sync-gate tests.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use compute_backend::CpuReferenceBackend;
+use input_parser::parse_gjf;
+use job_runner::execute_deck;
+use serde::Deserialize;
+
+const BOHR_TO_ANGSTROM: f64 = 0.529_177_210_903;
+const DEBYE_TO_AU: f64 = 1.0 / 2.541_746_473;
+
+/// Supported electronic structure methods advertised by `engine-cli` / `input-parser`.
+pub const SUPPORTED_METHODS: &[&str] = &[
+    "RHF", "UHF", "ROHF", "SVWN5", "PBE", "BLYP", "B3LYP", "PBE0", "TPSS", "M06-2X", "wB97X-D",
+    "MP2", "UMP2", "CCSD", "CCSD(T)", "CASSCF", "CIS", "TD-DFT",
+];
+
+#[derive(Debug, Clone)]
+pub struct MatrixRow {
+    pub id: String,
+    pub feature: String,
+    pub method: String,
+    pub basis: String,
+    pub convention: String,
+    pub molecule: String,
+    pub property: String,
+    pub speed: String,
+    pub registry_key: String,
+    pub scf_tol: f64,
+    pub eri_tol: f64,
+    pub grid_kind: String,
+    pub grid_response: String,
+    pub reference_program: String,
+    pub reference_version: String,
+    pub reference_value: Option<f64>,
+    pub tolerance: f64,
+    pub status: String,
+    pub notes: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct MoleculeDef {
+    pub charge: i32,
+    pub multiplicity: u32,
+    pub atoms: Vec<(String, f64, f64, f64)>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReferenceJson {
+    #[serde(default)]
+    pub reference_value: serde_json::Value,
+    #[serde(default)]
+    pub pyscf_version: String,
+    #[serde(default)]
+    pub optimized_molecule: Option<OptimizedMolJson>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OptimizedMolJson {
+    pub charge: i32,
+    pub multiplicity: u32,
+    pub atoms: Vec<(String, f64, f64, f64)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RowOutcome {
+    Pass,
+    Fail,
+    KnownMismatch,
+    PendingReference,
+}
+
+#[derive(Debug, Clone)]
+pub struct RowResult {
+    pub row: MatrixRow,
+    pub outcome: RowOutcome,
+    pub reference_summary: String,
+    pub actual_summary: String,
+    pub abs_diff: Option<f64>,
+    pub ref_version: String,
+}
+
+#[must_use]
+pub fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("workspace root")
+        .to_path_buf()
+}
+
+pub fn load_matrix(path: &Path) -> Result<Vec<MatrixRow>, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let mut rows = Vec::new();
+    let mut cur: BTreeMap<String, String> = BTreeMap::new();
+
+    let flush =
+        |map: &mut BTreeMap<String, String>, out: &mut Vec<MatrixRow>| -> Result<(), String> {
+            if map.is_empty() {
+                return Ok(());
+            }
+            let get = |k: &str| -> Result<String, String> {
+                map.get(k)
+                    .cloned()
+                    .ok_or_else(|| format!("missing field '{k}' in matrix.toml"))
+            };
+            let row = MatrixRow {
+                id: get("id")?,
+                feature: get("feature")?,
+                method: get("method")?,
+                basis: get("basis")?,
+                convention: get("convention")?,
+                molecule: get("molecule")?,
+                property: get("property")?,
+                speed: get("speed")?,
+                registry_key: get("registry_key")?,
+                scf_tol: get("scf_tol")?.parse::<f64>().map_err(|e| e.to_string())?,
+                eri_tol: get("eri_tol")?.parse::<f64>().map_err(|e| e.to_string())?,
+                grid_kind: get("grid_kind")?,
+                grid_response: get("grid_response")?,
+                reference_program: get("reference_program")?,
+                reference_version: get("reference_version")?,
+                reference_value: map
+                    .get("reference_value")
+                    .and_then(|v| v.parse::<f64>().ok()),
+                tolerance: get("tolerance")?
+                    .parse::<f64>()
+                    .map_err(|e| e.to_string())?,
+                status: get("status")?,
+                notes: get("notes")?,
+            };
+            out.push(row);
+            map.clear();
+            Ok(())
+        };
+
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line == "[[row]]" {
+            flush(&mut cur, &mut rows)?;
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            let key = k.trim().to_string();
+            let val = v.trim().trim_matches('"').to_string();
+            cur.insert(key, val);
+        }
+    }
+    flush(&mut cur, &mut rows)?;
+    Ok(rows)
+}
+
+pub fn load_molecules(path: &Path) -> Result<BTreeMap<String, MoleculeDef>, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let mut out = BTreeMap::new();
+    let mut cur_name: Option<String> = None;
+    let mut charge = 0i32;
+    let mut mult = 1u32;
+    let mut atoms: Vec<(String, f64, f64, f64)> = Vec::new();
+    let mut in_atoms = false;
+
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(name) = line
+            .strip_prefix("[molecules.")
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            if let Some(prev) = cur_name.take() {
+                out.insert(
+                    prev,
+                    MoleculeDef {
+                        charge,
+                        multiplicity: mult,
+                        atoms: std::mem::take(&mut atoms),
+                    },
+                );
+            }
+            cur_name = Some(name.to_string());
+            charge = 0;
+            mult = 1;
+            in_atoms = false;
+            continue;
+        }
+        if line.starts_with("atoms") {
+            in_atoms = true;
+            continue;
+        }
+        if in_atoms {
+            if line == "]" {
+                in_atoms = false;
+                continue;
+            }
+            let cleaned = line.trim_matches(|c| c == '[' || c == ']' || c == ',');
+            let parts: Vec<&str> = cleaned
+                .split(',')
+                .map(|s| s.trim().trim_matches('"'))
+                .collect();
+            if parts.len() == 4 {
+                let sym = parts[0].to_string();
+                let x = parts[1].parse::<f64>().map_err(|e| e.to_string())?;
+                let y = parts[2].parse::<f64>().map_err(|e| e.to_string())?;
+                let z = parts[3].parse::<f64>().map_err(|e| e.to_string())?;
+                atoms.push((sym, x, y, z));
+            }
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            match k.trim() {
+                "charge" => charge = v.trim().parse::<i32>().map_err(|e| e.to_string())?,
+                "multiplicity" => mult = v.trim().parse::<u32>().map_err(|e| e.to_string())?,
+                _ => {}
+            }
+        }
+    }
+    if let Some(prev) = cur_name.take() {
+        out.insert(
+            prev,
+            MoleculeDef {
+                charge,
+                multiplicity: mult,
+                atoms,
+            },
+        );
+    }
+    Ok(out)
+}
+
+fn build_gjf(row: &MatrixRow, mol: &MoleculeDef) -> String {
+    let conv = if row.convention == "spherical" {
+        "5D 7F"
+    } else {
+        "6D 10F"
+    };
+    let job_kw = match row.property.as_str() {
+        "gradient_max_ha_bohr" => " Force",
+        "freq_cm1" => " Freq",
+        _ => "",
+    };
+    let grid_kw = if row.grid_kind == "none" {
+        ""
+    } else {
+        " Int=Grid=UltraFine"
+    };
+    let mut gjf = format!(
+        "#P {}/{}{job_kw}{grid_kw} {conv}\n\n{}\n\n{} {}\n",
+        row.method, row.basis, row.id, mol.charge, mol.multiplicity
+    );
+    for (sym, x, y, z) in &mol.atoms {
+        let _ = writeln!(gjf, "{sym} {x:.12} {y:.12} {z:.12}");
+    }
+    gjf.push('\n');
+    gjf
+}
+
+pub fn evaluate_row(
+    root: &Path,
+    row: &MatrixRow,
+    molecules: &BTreeMap<String, MoleculeDef>,
+) -> RowResult {
+    let ref_path = root
+        .join("validation/reference")
+        .join(format!("{}.json", row.id));
+    let ref_json: Option<ReferenceJson> = fs::read_to_string(&ref_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok());
+
+    let Some(ref_data) = ref_json else {
+        return RowResult {
+            row: row.clone(),
+            outcome: RowOutcome::PendingReference,
+            reference_summary: "pending".into(),
+            actual_summary: "not run".into(),
+            abs_diff: None,
+            ref_version: row.reference_version.clone(),
+        };
+    };
+
+    let mol_def = if row.molecule == "h2o_opt_pyscf" {
+        match &ref_data.optimized_molecule {
+            Some(opt) => MoleculeDef {
+                charge: opt.charge,
+                multiplicity: opt.multiplicity,
+                atoms: opt.atoms.clone(),
+            },
+            None => {
+                return RowResult {
+                    row: row.clone(),
+                    outcome: RowOutcome::PendingReference,
+                    reference_summary: "missing optimized_molecule".into(),
+                    actual_summary: "not run".into(),
+                    abs_diff: None,
+                    ref_version: ref_data.pyscf_version,
+                };
+            }
+        }
+    } else {
+        molecules[&row.molecule].clone()
+    };
+
+    let gjf = build_gjf(row, &mol_def);
+    let mut deck = parse_gjf(&gjf).expect("matrix row GJF must parse");
+    deck.scf_config.energy_tol = row.scf_tol;
+    deck.scf_config.eri_threshold = row.eri_tol;
+    let backend = CpuReferenceBackend::detect();
+    let res = execute_deck(&deck, &backend, None, &mut |_| {}).expect("OpenQC execution");
+
+    let (abs_diff, ref_sum, act_sum) = match row.property.as_str() {
+        "energy_ha" => {
+            let r = ref_data.reference_value.as_f64().expect("f64 reference");
+            let a = res.total_energy_ha;
+            ((a - r).abs(), format!("{r:.10}"), format!("{a:.10}"))
+        }
+        "dipole_au" => {
+            let r = ref_data.reference_value.as_f64().expect("f64 dipole");
+            let dip_debye = res.json_payload["dipole_debye"].as_f64().unwrap_or(0.0);
+            let a = dip_debye * DEBYE_TO_AU;
+            ((a - r).abs(), format!("{r:.6}"), format!("{a:.6}"))
+        }
+        "gradient_max_ha_bohr" => {
+            let r = ref_data.reference_value.as_f64().expect("f64 grad");
+            let mut max_g = 0.0_f64;
+            if let Some(arr) = res.json_payload["gradient"]["gradient_ha_per_bohr"].as_array() {
+                for row_v in arr {
+                    if let Some(xyz) = row_v.as_array() {
+                        for c in xyz {
+                            max_g = max_g.max(c.as_f64().unwrap_or(0.0).abs());
+                        }
+                    }
+                }
+            }
+            ((max_g - r).abs(), format!("{r:.7}"), format!("{max_g:.7}"))
+        }
+        "freq_cm1" => {
+            let r_vec: Vec<f64> = ref_data
+                .reference_value
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_f64()).collect())
+                .unwrap_or_default();
+            let a_vec: Vec<f64> = res.json_payload["frequencies"]["modes"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|m| m["frequency_cm1"].as_f64())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let max_d = r_vec
+                .iter()
+                .zip(a_vec.iter())
+                .map(|(r, a)| (r - a).abs())
+                .fold(0.0_f64, f64::max);
+            (max_d, format!("{r_vec:.2?}"), format!("{a_vec:.2?}"))
+        }
+        other => panic!("unsupported matrix property: {other}"),
+    };
+
+    let within = abs_diff <= row.tolerance;
+    let outcome = if row.status == "known_mismatch" {
+        RowOutcome::KnownMismatch
+    } else if within {
+        RowOutcome::Pass
+    } else {
+        RowOutcome::Fail
+    };
+
+    let _ = BOHR_TO_ANGSTROM;
+    RowResult {
+        row: row.clone(),
+        outcome,
+        reference_summary: ref_sum,
+        actual_summary: act_sum,
+        abs_diff: Some(abs_diff),
+        ref_version: ref_data.pyscf_version,
+    }
+}
+
+pub fn run_matrix(include_slow: bool) -> Result<Vec<RowResult>, String> {
+    let root = workspace_root();
+    let rows = load_matrix(&root.join("validation/matrix.toml"))?;
+    let molecules = load_molecules(&root.join("validation/molecules.toml"))?;
+    let mut results = Vec::new();
+    for row in rows {
+        if !include_slow && row.speed == "slow" {
+            continue;
+        }
+        results.push(evaluate_row(&root, &row, &molecules));
+    }
+    Ok(results)
+}
+
+pub fn write_report_md(root: &Path, results: &[RowResult]) -> Result<(), String> {
+    let mut out = String::new();
+    let _ = writeln!(out, "# OpenQC Validation Report\n");
+    let _ = writeln!(
+        out,
+        "| ID | Feature | Molecule | Basis (`conv`) | Property | Reference | OpenQC | `|diff|` | Tol | Status |"
+    );
+    let _ = writeln!(out, "|---|---|---|---|---|---|---|---|---|---|");
+    for r in results {
+        let status = match r.outcome {
+            RowOutcome::Pass => "PASS",
+            RowOutcome::Fail => "FAIL",
+            RowOutcome::KnownMismatch => "KNOWN_MISMATCH",
+            RowOutcome::PendingReference => "PENDING_REF",
+        };
+        let diff_s = r
+            .abs_diff
+            .map_or_else(|| "-".into(), |d| format!("{d:.3e}"));
+        let _ = writeln!(
+            out,
+            "| `{}` | {} | {} | {} (`{}`) | `{}` | `{}` | `{}` | `{}` | `{:.1e}` | **{}** |",
+            r.row.id,
+            r.row.feature,
+            r.row.molecule,
+            r.row.basis,
+            r.row.convention,
+            r.row.property,
+            r.reference_summary,
+            r.actual_summary,
+            diff_s,
+            r.row.tolerance,
+            status
+        );
+    }
+    fs::write(root.join("validation/report.md"), out)
+        .map_err(|e| format!("write validation/report.md: {e}"))
+}
+
+pub fn render_readme_table(rows: &[MatrixRow]) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "| Feature / Method | Tested Molecule, Basis & Quantity | Status | Test / Source |"
+    );
+    let _ = writeln!(out, "|---|---|---|---|");
+    for r in rows {
+        let _ = writeln!(
+            out,
+            "| `{}` | `{}` / `{}` (`{}`) `{}` | `{}` | `validation/matrix.toml` (`{}`) |",
+            r.feature, r.molecule, r.basis, r.convention, r.property, r.status, r.id
+        );
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use input_parser::EXPERIMENTAL_METHODS;
+
+    use super::*;
+
+    #[test]
+    #[ignore = "needs validation/reference; remove once references are committed"]
+    fn fast_validation_matrix_rows_match_committed_references() {
+        let results = run_matrix(false).expect("run fast matrix");
+        assert!(!results.is_empty());
+        let mut failures = Vec::new();
+        for r in &results {
+            if r.outcome == RowOutcome::Fail {
+                failures.push(format!(
+                    "{}: diff={:?} > tol={:.2e}",
+                    r.row.id, r.abs_diff, r.row.tolerance
+                ));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Validation matrix failures:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    #[test]
+    fn experimental_registry_in_sync_with_validation_matrix() {
+        let root = workspace_root();
+        let rows = load_matrix(&root.join("validation/matrix.toml")).expect("matrix");
+        let validated_keys: HashSet<&str> = rows
+            .iter()
+            .filter(|r| r.status == "validated")
+            .map(|r| r.registry_key.as_str())
+            .collect();
+
+        // 1. A method may leave EXPERIMENTAL_METHODS only if a matching row is validated.
+        for exp in EXPERIMENTAL_METHODS {
+            assert!(
+                !validated_keys.contains(exp),
+                "Method '{exp}' is in EXPERIMENTAL_METHODS AND marked validated in matrix.toml"
+            );
+        }
+
+        // 2. Every supported method is either in EXPERIMENTAL_METHODS or covered in matrix.toml.
+        let all_keys: HashSet<&str> = rows.iter().map(|r| r.registry_key.as_str()).collect();
+        let exp_set: HashSet<&str> = EXPERIMENTAL_METHODS.iter().copied().collect();
+        for method in SUPPORTED_METHODS {
+            let in_exp = exp_set.contains(method)
+                || ((*method == "CIS" || *method == "TD-DFT")
+                    && exp_set.contains("Excited states (CIS/TD-DFT)"));
+            let in_matrix = all_keys.contains(method);
+            assert!(
+                in_exp || in_matrix,
+                "Supported method '{method}' is neither in EXPERIMENTAL_METHODS nor in validation/matrix.toml"
+            );
+        }
+    }
+
+    #[test]
+    fn readme_contains_validation_table_markers() {
+        let root = workspace_root();
+        let readme = fs::read_to_string(root.join("README.md")).expect("README.md");
+        assert!(readme.contains("<!-- VALIDATION_TABLE_START -->"));
+        assert!(readme.contains("<!-- VALIDATION_TABLE_END -->"));
+    }
+}

@@ -12,6 +12,20 @@ pub mod telemetry;
 pub use log_stream::{StreamingLogWriter, write_file_atomic};
 pub use resources::RuntimeResourceBudget;
 
+/// Export the molecular DFT quadrature grid points (`coords_bohr`) and `weights` as JSON.
+#[must_use]
+pub fn export_dft_grid_json(deck: &ParsedJobDeck) -> String {
+    let grid = dft_core::MolecularGrid::build(&deck.molecule, deck.dft_grid);
+    let coords_bohr: Vec<[f64; 3]> = grid.points.iter().map(|p| p.coords_bohr).collect();
+    let weights: Vec<f64> = grid.points.iter().map(|p| p.weight).collect();
+    serde_json::json!({
+        "n_points": grid.points.len(),
+        "coords_bohr": coords_bohr,
+        "weights": weights,
+    })
+    .to_string()
+}
+
 use basis_sets::{BasisSet, load_builtin_basis, parse_gen_basis_and_ecp};
 use compute_backend::{BackendRequest, ComputeBackend, GpuTelemetry};
 use correlation_methods::{

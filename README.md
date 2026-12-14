@@ -61,16 +61,18 @@ cargo test --workspace --locked
 
 ## Method Validation Status
 
+<!-- VALIDATION_TABLE_START -->
 | Feature / Method | Tested Molecule, Basis & Quantity | Status | Test / Source |
 |---|---|---|---|
 | `RHF` | `H2O` / `STO-3G` total energy (`-74.963019153450 Eh`) | Validated vs PySCF | `correlation-methods/tests/corr_tests.rs::h2o_ccsd_ccsdt_and_casscf_match_pyscf_references` |
 | `CCSD`, `CCSD(T)` | `H2O` / `STO-3G` total energy (`-75.012454516025 Eh`, `-75.012521926932 Eh`) | Validated on `H2O/STO-3G` only; `CCSD(T)` marked `EXPERIMENTAL` generally | `correlation-methods/tests/corr_tests.rs::h2o_ccsd_ccsdt_and_casscf_match_pyscf_references` |
 | `CASSCF(4,4)` | `H2O` / `STO-3G` (`-75.008561745937 Eh`) & `6-31G(d)` (`-76.062261230808 Eh`) total energy | Validated on `H2O` only; marked `EXPERIMENTAL` generally | `correlation-methods/tests/corr_tests.rs::h2o_ccsd_ccsdt_and_casscf_match_pyscf_references` |
-| `UHF`, `UMP2`, `UCCSD` | `CH3` doublet (`r = 2.039 Bohr`) / `STO-3G` total energy | Validated vs PySCF on `CH3/STO-3G` | `correlation-methods/tests/corr_tests.rs::ch3_ump2_and_uccsd_converge_to_pyscf_reference` |
 | `TPSS`, `M06-2X`, `wB97X-D` | Sample `(rho, gamma, tau)` grid points: XC energy density & potential derivatives (not total SCF energies) | Validated vs LibXC at sample points | `dft-core/src/xc_meta.rs::meta_gga_and_wb97xd_match_libxc_and_finite_differences` |
-| 1e / 2e STO-1G integrals | `H` 1s primitive overlap, kinetic, nuclear attraction, and `(ss|ss)` ERI | Validated vs closed-form analytical values | `validation-fixtures/src/lib.rs::single_primitive_1s_matches_closed_form_integrals` |
+| 1e / 2e STO-1G integrals | `H` 1s primitive overlap, kinetic, nuclear attraction, and `(ss\|ss)` ERI | Validated vs closed-form analytical values | `validation-fixtures/src/lib.rs::single_primitive_1s_matches_closed_form_integrals` |
+| `UHF`, `ROHF`, `MP2`, `UMP2`, `DFT` SCF (`SVWN5`, `PBE`, `BLYP`, `B3LYP`, `B3LYP5`, `PBE0`, `TPSS`, `M06-2X`, `wB97X-D`), gradients, `Freq` | Pending `validation/generate_references.py` run in Linux/WSL/Actions | Pending matrix reference generation | `validation/matrix.toml` |
 | `CCSD(T)`, `CASSCF`, `SMD`, `Anharmonic`, `Raman`, `IRC`, `QST2/QST3`, `ECP/GenECP`, `CIS`/`TD-DFT`, HF `NMR` (common gauge origin), `NBO`-style | Internal consistency / finite-difference tests only | `EXPERIMENTAL` (header banner + GUI badge) | Not yet validated against external references |
 | `DFT NMR`, `D3(BJ)` (`EmpiricalDispersion=GD3BJ`, `-D3`, `-D3BJ`) | All inputs | Disabled (`UnsupportedFeature`) | Blocked in parser, engine, and GUI in this release |
+<!-- VALIDATION_TABLE_END -->
 
 ---
 

@@ -39,5 +39,5 @@ Measured end-to-end CLI execution including `.gjf` parsing, Schwarz-screened dir
 .\target\release\openqc.exe benchmark --size 128
 .\target\release\openqc.exe benchmark --size 256
 .\target\release\openqc.exe benchmark --size 512
-python scripts\validate_against_pyscf.py
+cargo run -p validation-runner
 ```

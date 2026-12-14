@@ -4186,6 +4186,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "validation-runner"
+version = "0.1.0"
+dependencies = [
+ "compute-backend",
+ "input-parser",
+ "job-runner",
+ "quantum-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

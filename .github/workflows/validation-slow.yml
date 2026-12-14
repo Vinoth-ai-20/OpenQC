@@ -1,0 +1,21 @@
+name: Validation Matrix (Slow Rows)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 0"
+
+jobs:
+  slow-matrix:
+    name: Slow Validation Matrix (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run full validation matrix (fast + slow)
+        run: cargo run --release --locked -p validation-runner -- --slow
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-report
+          path: validation/report.md

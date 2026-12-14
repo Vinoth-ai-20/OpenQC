@@ -20,6 +20,7 @@ members = [
     "crates/engine-cli",
     "crates/openqc-gui",
     "crates/validation-fixtures",
+    "crates/validation-runner",
 ]
 
 [workspace.package]
