@@ -27,8 +27,11 @@ jobs:
             ${{ runner.os }}-cargo-
       - uses: conda-incubator/setup-miniconda@v3
         with:
+          miniforge-version: latest
           auto-update-conda: true
           use-mamba: true
+          mamba-version: "*"
+          activate-environment: qc-refs
           python-version: "3.11"
           channels: conda-forge
           channel-priority: strict
