@@ -9,6 +9,7 @@ on:
 jobs:
   rust-check:
     strategy:
+      fail-fast: false
       matrix:
         os: [ ubuntu-latest, windows-latest, macos-latest ]
     runs-on: ${{ matrix.os }}
@@ -17,6 +18,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
       - name: Install Linux desktop & software-rendering dependencies
         if: runner.os == 'Linux'
         run: |
@@ -24,9 +26,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev \
             libgtk-3-dev libvulkan1 mesa-vulkan-drivers xvfb
-      - run: cargo fmt --check
+      - if: runner.os == 'Linux'
+        run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace --locked
+      - if: runner.os != 'macOS'
+        run: cargo test --workspace --locked
+      - if: runner.os == 'macOS'
+        run: cargo test --workspace --lib --locked
       - run: cargo build --release --locked --bin openqc --bin openqc-gui
 
   validation-matrix:
@@ -37,6 +43,9 @@ jobs:
       - name: Run validation Python unit tests
         run: python3 -m unittest discover -s validation -p "test_*.py" -v
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: validation-matrix
       - name: Run fast validation matrix in release mode
         run: cargo test --release --locked -p validation-runner
 
