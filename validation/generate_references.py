@@ -317,6 +317,9 @@ def generate_xc_point_tables(script_sha256: str, psi4_ver: str) -> None:
         ("tpss_x", "mgga_x_tpss", True),
         ("tpss_c", "mgga_c_tpss", True),
         ("wb97xd", "wb97xd", False),
+        ("lda_x", "lda_x", False),
+        ("lda_c_pw", "lda_c_pw", False),
+        ("lda_c_pw_mod", "lda_c_pw_mod", False),
     ]
     for fname, xc_code, is_meta in specs:
         exc_pp, vrho, vsigma, vtau = evaluate_libxc_on_points(
