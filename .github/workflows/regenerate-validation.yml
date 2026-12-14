@@ -2,9 +2,6 @@ name: Regenerate Validation References
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - validation-refs
 
 permissions:
   contents: read
