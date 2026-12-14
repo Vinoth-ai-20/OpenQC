@@ -806,4 +806,67 @@ mod tests {
             assert!((p.v_tau_alpha - dta).abs() < 1.0e-8, "{name} v_ta");
         }
     }
+
+    #[test]
+    fn xc_points_reference_tables_match_openqc() {
+        use std::path::Path;
+
+        use crate::xc::{XcFunctional, evaluate_xc_point_meta};
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("workspace root");
+        let ref_dir = root.join("validation/reference");
+
+        for (fname, func) in [
+            ("b3lyp", XcFunctional::B3lyp),
+            ("tpss", XcFunctional::Tpss),
+            ("wb97xd", XcFunctional::Wb97xd),
+        ] {
+            let path = ref_dir.join(format!("xc_points_{fname}.json"));
+            if !path.exists() {
+                continue;
+            }
+            let raw = std::fs::read_to_string(&path).expect("read xc_points json");
+            let doc: serde_json::Value = serde_json::from_str(&raw).expect("parse xc_points json");
+            let pts = doc["points"].as_array().expect("points array");
+            assert!(!pts.is_empty(), "{fname}: empty points array");
+
+            let mut max_e_diff = 0.0_f64;
+            let mut max_vr_diff = 0.0_f64;
+            let mut max_vg_diff = 0.0_f64;
+            let mut max_vt_diff = 0.0_f64;
+
+            for pt in pts {
+                let ra = pt["ra"].as_f64().expect("ra");
+                let rb = pt["rb"].as_f64().expect("rb");
+                let gaa = pt["gamma_aa"].as_f64().expect("gaa");
+                let gab = pt["gamma_ab"].as_f64().expect("gab");
+                let gbb = pt["gamma_bb"].as_f64().expect("gbb");
+                let ta = pt["tau_a"].as_f64().expect("ta");
+                let tb = pt["tau_b"].as_f64().expect("tb");
+
+                let out = evaluate_xc_point_meta(func, ra, rb, gaa, gab, gbb, ta, tb);
+                max_e_diff = max_e_diff.max((out.e_xc - pt["e_xc"].as_f64().expect("e_xc")).abs());
+                max_vr_diff = max_vr_diff
+                    .max((out.v_rho_alpha - pt["v_rho_alpha"].as_f64().expect("vra")).abs())
+                    .max((out.v_rho_beta - pt["v_rho_beta"].as_f64().expect("vrb")).abs());
+                max_vg_diff = max_vg_diff
+                    .max((out.v_gamma_aa - pt["v_gamma_aa"].as_f64().expect("vgaa")).abs())
+                    .max((out.v_gamma_ab - pt["v_gamma_ab"].as_f64().expect("vgab")).abs())
+                    .max((out.v_gamma_bb - pt["v_gamma_bb"].as_f64().expect("vgbb")).abs());
+                if func.is_meta_gga() {
+                    max_vt_diff = max_vt_diff
+                        .max((out.v_tau_alpha - pt["v_tau_alpha"].as_f64().expect("vta")).abs())
+                        .max((out.v_tau_beta - pt["v_tau_beta"].as_f64().expect("vtb")).abs());
+                }
+            }
+
+            assert!(
+                max_e_diff < 1.0e-8 && max_vr_diff < 1.0e-7 && max_vg_diff < 1.0e-7 && max_vt_diff < 1.0e-7,
+                "{fname} XC point mismatch: max_e={max_e_diff:.3e}, max_vr={max_vr_diff:.3e}, max_vg={max_vg_diff:.3e}, max_vt={max_vt_diff:.3e}"
+            );
+        }
+    }
 }

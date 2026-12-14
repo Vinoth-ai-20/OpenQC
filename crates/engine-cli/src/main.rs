@@ -212,6 +212,7 @@ fn cmd_run(args: &[String]) -> Result<()> {
     let mut fchk_path: Option<PathBuf> = None;
     let mut ochk_path: Option<PathBuf> = None;
     let mut export_grid_path: Option<PathBuf> = None;
+    let mut export_xc_grid_path: Option<PathBuf> = None;
     let mut json_out = false;
     let mut backend_req = BackendRequest::Auto;
 
@@ -237,6 +238,10 @@ fn cmd_run(args: &[String]) -> Result<()> {
             "--export-grid" => {
                 i += 1;
                 export_grid_path = Some(PathBuf::from(require_arg(args, i, "--export-grid")?));
+            }
+            "--export-xc-grid" => {
+                i += 1;
+                export_xc_grid_path = Some(PathBuf::from(require_arg(args, i, "--export-xc-grid")?));
             }
             "--json" => json_out = true,
             flag if flag.starts_with('-') => {
@@ -270,6 +275,16 @@ fn cmd_run(args: &[String]) -> Result<()> {
         return Ok(());
     }
     let backend = create_compute_backend(backend_req)?;
+    if let Some(xc_grid_path) = export_xc_grid_path {
+        let json = job_runner::export_dft_xc_grid_json(&steps[0], &*backend)?;
+        fs::write(&xc_grid_path, json).map_err(|e| {
+            EngineError::Io(format!(
+                "failed to write XC grid {}: {e}",
+                xc_grid_path.display()
+            ))
+        })?;
+        return Ok(());
+    }
 
     let stem = in_path
         .file_stem()

@@ -1171,6 +1171,180 @@ fn rms_diff(a: &Matrix64, b: &Matrix64) -> f64 {
     (acc / (a.nrows() * a.ncols()) as f64).sqrt()
 }
 
+/// Per-point XC grid quantities exported from a converged DFT calculation (read-only).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DftXcGridExport {
+    pub functional: String,
+    pub spin_kind: SpinKind,
+    pub n_points: usize,
+    pub xc_energy_ha: f64,
+    pub nuclear_repulsion_ha: f64,
+    pub total_energy_ha: f64,
+    pub weights: Vec<f64>,
+    pub rho_a: Vec<f64>,
+    pub rho_b: Vec<f64>,
+    pub gamma_aa: Vec<f64>,
+    pub gamma_ab: Vec<f64>,
+    pub gamma_bb: Vec<f64>,
+    pub tau_a: Vec<f64>,
+    pub tau_b: Vec<f64>,
+    pub e_xc: Vec<f64>,
+}
+
+/// Evaluate and return per-point `(rho, gamma, tau, weight, e_xc)` on the DFT grid from a converged `DftResult`.
+pub fn export_dft_xc_grid_samples(
+    molecule: &Molecule,
+    basis: &BasisSet,
+    dft: &DftResult,
+    grid_level: GridLevel,
+    backend: &dyn ComputeBackend,
+) -> Result<DftXcGridExport> {
+    let n = basis.n_basis();
+    let need_grad = dft.functional.is_gga();
+    let is_meta = dft.functional.is_meta_gga();
+    let grid = MolecularGrid::build(molecule, grid_level);
+    let sph_mats = precompute_sph_mats(basis);
+    let pre = PrecomputedGridAo::build(basis, &sph_mats, &grid.points, need_grad)?;
+
+    let polarized = dft.beta_density_matrix.is_some();
+    let (da, db) = if let Some(ref b_vec) = dft.beta_density_matrix {
+        (
+            Matrix64::from_row_major(n, n, &dft.alpha_density_matrix)?,
+            Matrix64::from_row_major(n, n, b_vec)?,
+        )
+    } else {
+        let p_tot = Matrix64::from_row_major(n, n, &dft.alpha_density_matrix)?;
+        let half = scale_mat(&p_tot, 0.5);
+        (half.clone(), half)
+    };
+
+    let mut weights = Vec::new();
+    let mut rho_a = Vec::new();
+    let mut rho_b = Vec::new();
+    let mut gamma_aa = Vec::new();
+    let mut gamma_ab = Vec::new();
+    let mut gamma_bb = Vec::new();
+    let mut tau_a = Vec::new();
+    let mut tau_b = Vec::new();
+    let mut e_xc = Vec::new();
+
+    for batch in &pre.batches {
+        let p = batch.weights.len();
+        let t_a = backend.matmul(&batch.phi, &da)?;
+        let ra_vec = backend.row_dot(&batch.phi, &t_a)?;
+        let (gax_vec, gay_vec, gaz_vec, tau_a_vec) = if need_grad {
+            if let (Some(gx), Some(gy), Some(gz)) = (&batch.gx, &batch.gy, &batch.gz) {
+                let rx = backend.row_dot(gx, &t_a)?;
+                let ry = backend.row_dot(gy, &t_a)?;
+                let rz = backend.row_dot(gz, &t_a)?;
+                let ta_vec = if is_meta {
+                    let uax = backend.matmul(gx, &da)?;
+                    let uay = backend.matmul(gy, &da)?;
+                    let uaz = backend.matmul(gz, &da)?;
+                    let txx = backend.row_dot(gx, &uax)?;
+                    let tyy = backend.row_dot(gy, &uay)?;
+                    let tzz = backend.row_dot(gz, &uaz)?;
+                    (0..p).map(|g| 0.5 * (txx[g] + tyy[g] + tzz[g])).collect()
+                } else {
+                    vec![0.0; p]
+                };
+                (rx, ry, rz, ta_vec)
+            } else {
+                (vec![0.0; p], vec![0.0; p], vec![0.0; p], vec![0.0; p])
+            }
+        } else {
+            (vec![0.0; p], vec![0.0; p], vec![0.0; p], vec![0.0; p])
+        };
+
+        let (rb_vec, gbx_vec, gby_vec, gbz_vec, tau_b_vec) = if polarized {
+            let t_b = backend.matmul(&batch.phi, &db)?;
+            let rb = backend.row_dot(&batch.phi, &t_b)?;
+            if need_grad {
+                if let (Some(gx), Some(gy), Some(gz)) = (&batch.gx, &batch.gy, &batch.gz) {
+                    let rx = backend.row_dot(gx, &t_b)?;
+                    let ry = backend.row_dot(gy, &t_b)?;
+                    let rz = backend.row_dot(gz, &t_b)?;
+                    let tb_vec = if is_meta {
+                        let ubx = backend.matmul(gx, &db)?;
+                        let uby = backend.matmul(gy, &db)?;
+                        let ubz = backend.matmul(gz, &db)?;
+                        let txx = backend.row_dot(gx, &ubx)?;
+                        let tyy = backend.row_dot(gy, &uby)?;
+                        let tzz = backend.row_dot(gz, &ubz)?;
+                        (0..p).map(|g| 0.5 * (txx[g] + tyy[g] + tzz[g])).collect()
+                    } else {
+                        vec![0.0; p]
+                    };
+                    (rb, rx, ry, rz, tb_vec)
+                } else {
+                    (rb, vec![0.0; p], vec![0.0; p], vec![0.0; p], vec![0.0; p])
+                }
+            } else {
+                (rb, vec![0.0; p], vec![0.0; p], vec![0.0; p], vec![0.0; p])
+            }
+        } else {
+            (
+                ra_vec.clone(),
+                gax_vec.clone(),
+                gay_vec.clone(),
+                gaz_vec.clone(),
+                tau_a_vec.clone(),
+            )
+        };
+
+        for g in 0..p {
+            let w = batch.weights[g];
+            let ra = ra_vec[g];
+            let rb = rb_vec[g];
+            let (gaa, gab, gbb) = if need_grad {
+                let ga = [2.0 * gax_vec[g], 2.0 * gay_vec[g], 2.0 * gaz_vec[g]];
+                let gb = [2.0 * gbx_vec[g], 2.0 * gby_vec[g], 2.0 * gbz_vec[g]];
+                (
+                    ga[0] * ga[0] + ga[1] * ga[1] + ga[2] * ga[2],
+                    ga[0] * gb[0] + ga[1] * gb[1] + ga[2] * gb[2],
+                    gb[0] * gb[0] + gb[1] * gb[1] + gb[2] * gb[2],
+                )
+            } else {
+                (0.0, 0.0, 0.0)
+            };
+            let ta = if is_meta { tau_a_vec[g] } else { 0.0 };
+            let tb = if is_meta { tau_b_vec[g] } else { 0.0 };
+            let xc = if ra + rb < 1.0e-18 {
+                0.0
+            } else {
+                evaluate_xc_point_meta(dft.functional, ra, rb, gaa, gab, gbb, ta, tb).e_xc
+            };
+            weights.push(w);
+            rho_a.push(ra);
+            rho_b.push(rb);
+            gamma_aa.push(gaa);
+            gamma_ab.push(gab);
+            gamma_bb.push(gbb);
+            tau_a.push(ta);
+            tau_b.push(tb);
+            e_xc.push(xc);
+        }
+    }
+
+    Ok(DftXcGridExport {
+        functional: dft.functional.name().to_string(),
+        spin_kind: dft.spin_kind,
+        n_points: weights.len(),
+        xc_energy_ha: dft.xc_energy_ha,
+        nuclear_repulsion_ha: dft.nuclear_repulsion_ha,
+        total_energy_ha: dft.total_energy_ha,
+        weights,
+        rho_a,
+        rho_b,
+        gamma_aa,
+        gamma_ab,
+        gamma_bb,
+        tau_a,
+        tau_b,
+        e_xc,
+    })
+}
+
 fn to_row_major(m: &Matrix64) -> Vec<f64> {
     let mut out = Vec::with_capacity(m.nrows() * m.ncols());
     for r in 0..m.nrows() {

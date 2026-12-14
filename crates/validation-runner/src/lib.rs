@@ -247,10 +247,10 @@ fn build_gjf(row: &MatrixRow, mol: &MoleculeDef) -> String {
         "freq_cm1" => " Freq",
         _ => "",
     };
-    let grid_kw = if row.grid_kind == "none" {
-        ""
-    } else {
-        " Int=Grid=UltraFine"
+    let grid_kw = match row.grid_kind.as_str() {
+        "none" => "",
+        "coarse_same_grid" => " Int=Grid=Coarse",
+        _ => " Int=Grid=UltraFine",
     };
     let mut gjf = format!(
         "#P {}/{}{job_kw}{grid_kw} {conv}\n\n{}\n\n{} {}\n",

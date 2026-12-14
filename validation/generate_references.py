@@ -183,13 +183,21 @@ def run_psi4_energy(mol_spec: dict, basis_name: str, method: str, convention: st
     return float(psi4.energy(target))
 
 
-def export_openqc_grid(mol_spec: dict, basis_name: str, method: str) -> tuple[np.ndarray, np.ndarray] | None:
+def export_openqc_grid(
+    mol_spec: dict, basis_name: str, method: str, grid_kw: str = "UltraFine"
+) -> tuple[np.ndarray, np.ndarray] | None:
     if not OPENQC_BIN.exists():
         return None
     with tempfile.TemporaryDirectory() as td:
         gjf = Path(td) / "grid.gjf"
         grid_json = Path(td) / "grid.json"
-        lines = [f"#P {method}/{basis_name} Int=Grid=UltraFine", "", "grid_export", "", f"{mol_spec['charge']} {mol_spec['multiplicity']}"]
+        lines = [
+            f"#P {method}/{basis_name} Int=Grid={grid_kw}",
+            "",
+            "grid_export",
+            "",
+            f"{mol_spec['charge']} {mol_spec['multiplicity']}",
+        ]
         for s, x, y, z in mol_spec["atoms"]:
             lines.append(f"{s} {x:.12f} {y:.12f} {z:.12f}")
         lines.append("")
@@ -203,6 +211,142 @@ def export_openqc_grid(mol_spec: dict, basis_name: str, method: str) -> tuple[np
             return None
         data = json.loads(grid_json.read_text(encoding="utf-8"))
         return np.array(data["coords_bohr"], dtype=float), np.array(data["weights"], dtype=float)
+
+
+def export_openqc_xc_grid(
+    mol_spec: dict, basis_name: str, method: str, grid_kw: str = "UltraFine"
+) -> dict[str, Any] | None:
+    if not OPENQC_BIN.exists():
+        return None
+    with tempfile.TemporaryDirectory() as td:
+        gjf = Path(td) / "xc_grid.gjf"
+        xc_json = Path(td) / "xc_grid.json"
+        lines = [
+            f"#P {method}/{basis_name} Int=Grid={grid_kw}",
+            "",
+            "xc_grid_export",
+            "",
+            f"{mol_spec['charge']} {mol_spec['multiplicity']}",
+        ]
+        for s, x, y, z in mol_spec["atoms"]:
+            lines.append(f"{s} {x:.12f} {y:.12f} {z:.12f}")
+        lines.append("")
+        gjf.write_text("\n".join(lines), encoding="utf-8")
+        proc = subprocess.run(
+            [str(OPENQC_BIN), "run", str(gjf), "--export-xc-grid", str(xc_json)],
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0 or not xc_json.exists():
+            return None
+        return json.loads(xc_json.read_text(encoding="utf-8"))
+
+
+def evaluate_libxc_on_points(
+    xc_code: str,
+    ra: np.ndarray,
+    rb: np.ndarray,
+    gaa: np.ndarray,
+    gab: np.ndarray,
+    gbb: np.ndarray,
+    ta: np.ndarray,
+    tb: np.ndarray,
+    is_meta: bool,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
+    from pyscf.dft import libxc as pyscf_libxc
+
+    n = len(ra)
+    gx_a = np.sqrt(np.maximum(gaa, 0.0))
+    gy_a = np.zeros(n)
+    gz_a = np.zeros(n)
+    gx_b = np.where(gx_a > 1e-18, gab / np.maximum(gx_a, 1e-18), 0.0)
+    gy_b = np.sqrt(np.maximum(gbb - gx_b * gx_b, 0.0))
+    gz_b = np.zeros(n)
+    if is_meta:
+        lapl = np.zeros(n)
+        rho_in = (
+            np.vstack([ra, gx_a, gy_a, gz_a, lapl, ta]),
+            np.vstack([rb, gx_b, gy_b, gz_b, lapl, tb]),
+        )
+    else:
+        rho_in = (
+            np.vstack([ra, gx_a, gy_a, gz_a]),
+            np.vstack([rb, gx_b, gy_b, gz_b]),
+        )
+    exc, vxc, _, _ = pyscf_libxc.eval_xc(xc_code, rho_in, spin=1, deriv=1)
+    vrho = np.asarray(vxc[0], dtype=float)
+    vsigma = np.asarray(vxc[1], dtype=float)
+    vtau = np.asarray(vxc[3], dtype=float) if (is_meta and vxc[3] is not None) else None
+    return np.asarray(exc, dtype=float), vrho, vsigma, vtau
+
+
+def generate_xc_point_tables(script_sha256: str, psi4_ver: str) -> None:
+    rng = np.random.default_rng(20261214)
+    n = 300
+    # Span low densities (1e-12..1e-6) and valence/core densities (1e-6..1e2)
+    ra = np.concatenate([
+        10.0 ** rng.uniform(-12.0, -6.0, size=60),
+        10.0 ** rng.uniform(-6.0, 2.0, size=240),
+    ])
+    rb = ra * rng.uniform(0.2, 1.5, size=n)
+    sa_mag = 10.0 ** rng.uniform(-10.0, 2.0, size=n)
+    sb_mag = 10.0 ** rng.uniform(-10.0, 2.0, size=n)
+    gaa = sa_mag * sa_mag
+    gbb = sb_mag * sb_mag
+    cos_ab = rng.uniform(-0.95, 0.95, size=n)
+    gab = cos_ab * sa_mag * sb_mag
+    # Enforce tau strictly above the von Weizsacker bound |grad rho|^2 / (8 * rho)
+    tau_vw_a = gaa / (8.0 * np.maximum(ra, 1e-18))
+    tau_vw_b = gbb / (8.0 * np.maximum(rb, 1e-18))
+    ta = tau_vw_a * rng.uniform(1.05, 5.0, size=n) + 10.0 ** rng.uniform(-8.0, 1.0, size=n)
+    tb = tau_vw_b * rng.uniform(1.05, 5.0, size=n) + 10.0 ** rng.uniform(-8.0, 1.0, size=n)
+
+    specs = [
+        ("b3lyp", "b3lyp", False),
+        ("tpss", "tpss", True),
+        ("wb97xd", "wb97xd", False),
+    ]
+    for fname, xc_code, is_meta in specs:
+        exc_pp, vrho, vsigma, vtau = evaluate_libxc_on_points(
+            xc_code, ra, rb, gaa, gab, gbb, ta, tb, is_meta
+        )
+        e_xc = (ra + rb) * exc_pp
+        points = []
+        for i in range(n):
+            pt = {
+                "ra": float(ra[i]),
+                "rb": float(rb[i]),
+                "gamma_aa": float(gaa[i]),
+                "gamma_ab": float(gab[i]),
+                "gamma_bb": float(gbb[i]),
+                "tau_a": float(ta[i]),
+                "tau_b": float(tb[i]),
+                "exc_per_particle": float(exc_pp[i]),
+                "e_xc": float(e_xc[i]),
+                "v_rho_alpha": float(vrho[i, 0]),
+                "v_rho_beta": float(vrho[i, 1]),
+                "v_gamma_aa": float(vsigma[i, 0]),
+                "v_gamma_ab": float(vsigma[i, 1]),
+                "v_gamma_bb": float(vsigma[i, 2]),
+                "v_tau_alpha": float(vtau[i, 0]) if vtau is not None else 0.0,
+                "v_tau_beta": float(vtau[i, 1]) if vtau is not None else 0.0,
+            }
+            points.append(pt)
+        payload = {
+            "functional": fname,
+            "xc_code": xc_code,
+            "n_points": n,
+            "seed": 20261214,
+            "pyscf_version": pyscf.__version__,
+            "psi4_version": psi4_ver,
+            "host_os": platform.platform(),
+            "script_sha256": script_sha256,
+            "points": points,
+        }
+        (REF_DIR / f"xc_points_{fname}.json").write_text(
+            json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+        )
+        print(f"Generated XC point table: xc_points_{fname}.json ({n} points)")
 
 
 def list_rows(matrix: dict[str, Any]) -> int:
@@ -237,10 +381,18 @@ def main(argv: list[str] | None = None) -> int:
     molecules = tomllib.loads((VALIDATION_DIR / "molecules.toml").read_text(encoding="utf-8"))["molecules"]
 
     psi4_ver = getattr(psi4, "__version__", "not installed") if HAS_PSI4 else "not installed"
+    from pyscf.dft import libxc as pyscf_libxc
+
+    libxc_ver = getattr(pyscf_libxc, "__version__", "unknown")
+    pyscf_build_info = getattr(pyscf, "__file__", "unknown")
+    conda_proc = subprocess.run(["conda", "list", "--export"], capture_output=True, text=True)
+    conda_export = conda_proc.stdout.strip() if conda_proc.returncode == 0 else "conda not available"
     runner_image_os = os.environ.get("ImageOS", "unknown")
     runner_image_version = os.environ.get("ImageVersion", "unknown")
     versions_txt = (
         f"pyscf={pyscf.__version__}\n"
+        f"pyscf_path={pyscf_build_info}\n"
+        f"libxc={libxc_ver}\n"
         f"numpy={np.__version__}\n"
         f"psi4={psi4_ver}\n"
         f"python={sys.version.split()[0]}\n"
@@ -248,8 +400,11 @@ def main(argv: list[str] | None = None) -> int:
         f"runner_image_os={runner_image_os}\n"
         f"runner_image_version={runner_image_version}\n"
         f"script_sha256={script_sha256}\n"
+        f"\n# conda list --export\n{conda_export}\n"
     )
     (VALIDATION_DIR / "VERSIONS.txt").write_text(versions_txt, encoding="utf-8")
+
+    generate_xc_point_tables(script_sha256, psi4_ver)
 
     opt_h2o_cache: dict | None = None
     for row in matrix["row"]:
@@ -278,6 +433,7 @@ def main(argv: list[str] | None = None) -> int:
         grid_kind = row["grid_kind"]
         mult = int(mol_spec["multiplicity"])
 
+        is_dft = False
         if method == "RHF":
             mf = scf.RHF(pmol)
         elif method == "UHF":
@@ -287,10 +443,12 @@ def main(argv: list[str] | None = None) -> int:
         elif method in ("MP2", "UMP2", "CCSD"):
             mf = scf.UHF(pmol) if method == "UMP2" else scf.RHF(pmol)
         else:
+            is_dft = True
             mf = dft.UKS(pmol) if (method.startswith("U") or mult > 1) else dft.RKS(pmol)
             mf.xc = PYSCF_XC_MAP[method]
-            if grid_kind == "same_grid":
-                exported = export_openqc_grid(mol_spec, row["basis"], method)
+            if grid_kind in ("same_grid", "coarse_same_grid"):
+                grid_kw = "Coarse" if grid_kind == "coarse_same_grid" else "UltraFine"
+                exported = export_openqc_grid(mol_spec, row["basis"], method, grid_kw=grid_kw)
                 if exported is not None:
                     mf.grids.coords, mf.grids.weights = exported
                 else:
@@ -306,6 +464,51 @@ def main(argv: list[str] | None = None) -> int:
         e_scf = float(mf.kernel())
 
         extra: dict[str, object] = {}
+        if is_dft and hasattr(mf, "scf_summary"):
+            s = mf.scf_summary
+            extra["scf_summary"] = {
+                "e1": float(s.get("e1", 0.0)),
+                "coul": float(s.get("coul", 0.0)),
+                "exc": float(s.get("exc", 0.0)),
+                "nuc": float(s.get("nuc", float(pmol.energy_nuc()))),
+                "e_disp": float(s.get("disp", 0.0)),
+            }
+            if grid_kind == "coarse_same_grid":
+                mf_def = dft.RKS(pmol)
+                mf_def.xc = PYSCF_XC_MAP[method]
+                mf_def.grids.atom_grid = (99, 590)
+                mf_def.grids.prune = None
+                mf_def.chkfile = None
+                mf_def.conv_tol = float(row["scf_tol"])
+                mf_def.conv_tol_grad = 1e-9
+                extra["pyscf_default_grid_energy_ha"] = float(mf_def.kernel())
+            if grid_kind in ("same_grid", "coarse_same_grid"):
+                grid_kw = "Coarse" if grid_kind == "coarse_same_grid" else "UltraFine"
+                xc_exp = export_openqc_xc_grid(mol_spec, row["basis"], method, grid_kw=grid_kw)
+                if xc_exp is not None:
+                    w = np.asarray(xc_exp["weights"], dtype=float)
+                    ra_v = np.asarray(xc_exp["rho_a"], dtype=float)
+                    rb_v = np.asarray(xc_exp["rho_b"], dtype=float)
+                    gaa_v = np.asarray(xc_exp["gamma_aa"], dtype=float)
+                    gab_v = np.asarray(xc_exp["gamma_ab"], dtype=float)
+                    gbb_v = np.asarray(xc_exp["gamma_bb"], dtype=float)
+                    ta_v = np.asarray(xc_exp["tau_a"], dtype=float)
+                    tb_v = np.asarray(xc_exp["tau_b"], dtype=float)
+                    is_meta = method in ("TPSS", "M06-2X")
+                    exc_libxc, _, _, _ = evaluate_libxc_on_points(
+                        PYSCF_XC_MAP[method], ra_v, rb_v, gaa_v, gab_v, gbb_v, ta_v, tb_v, is_meta
+                    )
+                    libxc_exc_tot = float(np.sum(w * (ra_v + rb_v) * exc_libxc))
+                    openqc_exc_tot = float(xc_exp["xc_energy_ha"])
+                    extra["real_density_xc_check"] = {
+                        "n_points": int(xc_exp["n_points"]),
+                        "openqc_xc_energy_ha": openqc_exc_tot,
+                        "libxc_xc_energy_ha": libxc_exc_tot,
+                        "abs_diff_ha": abs(openqc_exc_tot - libxc_exc_tot),
+                        "openqc_nuclear_repulsion_ha": float(xc_exp["nuclear_repulsion_ha"]),
+                        "openqc_total_energy_ha": float(xc_exp["total_energy_ha"]),
+                    }
+
         if prop == "energy_ha":
             if method in ("MP2", "UMP2"):
                 mp_res = mp.UMP2(mf) if method == "UMP2" else mp.MP2(mf)
@@ -318,11 +521,11 @@ def main(argv: list[str] | None = None) -> int:
                 ref_val = float(cc_res.e_tot)
             else:
                 ref_val = e_scf
-                psi4_e = run_psi4_energy(mol_spec, row["basis"], method, row["convention"])
-                if psi4_e is not None:
-                    extra["psi4_energy_ha"] = psi4_e
-                    extra["pyscf_psi4_diff_ha"] = abs(e_scf - psi4_e)
-                    assert abs(e_scf - psi4_e) <= 1e-8, f"PySCF vs Psi4 mismatch on {rid}: {abs(e_scf - psi4_e)}"
+            psi4_e = run_psi4_energy(mol_spec, row["basis"], method, row["convention"])
+            if psi4_e is not None:
+                extra["psi4_energy_ha"] = psi4_e
+                extra["pyscf_psi4_diff_ha"] = abs(float(ref_val) - psi4_e)
+                assert abs(float(ref_val) - psi4_e) <= 1e-8, f"PySCF vs Psi4 mismatch on {rid}: {abs(float(ref_val) - psi4_e)}"
         elif prop == "gradient_max_ha_bohr":
             g_mod = mf.nuc_grad_method()
             if row["grid_response"] == "matched" and hasattr(g_mod, "grid_response"):

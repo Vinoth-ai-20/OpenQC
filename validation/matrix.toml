@@ -167,6 +167,26 @@ notes = "Linear molecule CO RHF/def2-SVP (5d spherical)"
 # --- DFT Same-Grid Energies (tolerance 1e-7 Eh) ---
 
 [[row]]
+id = "h2o_b3lyp_631gd_coarse_grid"
+feature = "B3LYP (coarse same-grid control)"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "B3LYP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "coarse_same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-8
+status = "validated"
+notes = "Coarse-grid same-grid control; proves exported grid mechanism"
+
+[[row]]
 id = "h2o_b3lyp_631gd_same_grid"
 feature = "B3LYP"
 method = "B3LYP"
@@ -284,7 +304,7 @@ reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-7
 status = "known_mismatch"
-notes = "Same-grid TPSS isolation (~4e-6 Eh discrepancy investigation)"
+notes = "Same-grid TPSS isolation; |diff|=3.793e-6 Eh > tol=1.0e-7 Eh"
 
 [[row]]
 id = "h2o_m062x_631gd_same_grid"
@@ -323,8 +343,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-7
-status = "validated"
-notes = "PySCF evaluated on exported OpenQC grid points and weights"
+status = "known_mismatch"
+notes = "Same-grid wB97X-D; |diff|=6.545e-5 Eh > tol=1.0e-7 Eh"
 
 # --- DFT Converged-Grid Energies (tolerance 1e-5 Eh) ---
 
@@ -485,8 +505,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-5
-status = "validated"
-notes = "Independent (99,590) unpruned grids in both programs"
+status = "known_mismatch"
+notes = "Converged-grid wB97X-D; |diff|=6.545e-5 Eh > tol=1.0e-5 Eh"
 
 [[row]]
 id = "ch3_ub3lyp_631gd_conv_grid"
@@ -691,5 +711,5 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-5
-status = "experimental"
-notes = "Heavy-element ECP benchmark (HI/LANL2DZ); remains experimental until verified"
+status = "known_mismatch"
+notes = "Heavy-element ECP benchmark (HI/LANL2DZ); |diff|=1.977e-1 Eh > tol=1.0e-5 Eh; remains experimental"

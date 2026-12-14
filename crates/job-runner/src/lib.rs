@@ -26,6 +26,50 @@ pub fn export_dft_grid_json(deck: &ParsedJobDeck) -> String {
     .to_string()
 }
 
+/// Run converged DFT SCF for `deck` and export per-point `(rho, gamma, tau, weight, e_xc)` as JSON.
+pub fn export_dft_xc_grid_json(
+    deck: &ParsedJobDeck,
+    backend: &dyn ComputeBackend,
+) -> Result<String> {
+    let (functional, unrestricted) = match deck.method {
+        CalculationMethod::Dft {
+            functional,
+            unrestricted,
+        } => (functional, unrestricted),
+        _ => {
+            return Err(EngineError::UnsupportedFeature(
+                "--export-xc-grid requires a DFT method".into(),
+            ));
+        }
+    };
+    let (mol_eff, basis, _basis_name) = prepare_basis_and_molecule(deck)?;
+    let dft_cfg = DftConfig {
+        functional,
+        grid: deck.dft_grid,
+        energy_tol: deck.scf_config.energy_tol,
+        density_tol: deck.scf_config.density_tol,
+        max_cycles: deck.scf_config.max_cycles,
+        eri_threshold: deck.scf_config.eri_threshold,
+        overlap_threshold: deck.scf_config.overlap_threshold,
+        diis_subspace: deck.scf_config.diis_subspace,
+        guess: deck.scf_config.guess,
+    };
+    let cancel = AtomicBool::new(false);
+    let dft = if unrestricted {
+        run_uks_with_ext(&mol_eff, &basis, backend, &dft_cfg, None, &cancel, |_| {})?
+    } else {
+        run_rks_with_ext(&mol_eff, &basis, backend, &dft_cfg, None, &cancel, |_| {})?
+    };
+    let export = dft_core::export_dft_xc_grid_samples(
+        &mol_eff,
+        &basis,
+        &dft,
+        dft_cfg.grid,
+        backend,
+    )?;
+    serde_json::to_string(&export).map_err(|e| EngineError::Io(e.to_string()))
+}
+
 use basis_sets::{BasisSet, load_builtin_basis, parse_gen_basis_and_ecp};
 use compute_backend::{BackendRequest, ComputeBackend, GpuTelemetry};
 use correlation_methods::{
