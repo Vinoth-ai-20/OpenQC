@@ -42,6 +42,10 @@ fn main() -> ExitCode {
         .iter()
         .filter(|r| r.outcome == RowOutcome::Fail)
         .count();
+    let n_error = results
+        .iter()
+        .filter(|r| r.outcome == RowOutcome::Error)
+        .count();
     let n_pending = results
         .iter()
         .filter(|r| r.outcome == RowOutcome::PendingReference)
@@ -50,8 +54,10 @@ fn main() -> ExitCode {
         .iter()
         .filter(|r| r.outcome == RowOutcome::Pass)
         .count();
-    println!("validation-runner: {n_pass} passed, {n_fail} failed, {n_pending} pending_ref");
-    if n_fail > 0 {
+    println!(
+        "validation-runner: {n_pass} passed, {n_fail} failed, {n_error} error, {n_pending} pending_ref"
+    );
+    if n_fail > 0 || n_error > 0 {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

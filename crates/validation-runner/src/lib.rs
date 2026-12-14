@@ -70,6 +70,7 @@ struct OptimizedMolJson {
 pub enum RowOutcome {
     Pass,
     Fail,
+    Error,
     KnownMismatch,
     PendingReference,
 }
@@ -262,6 +263,141 @@ fn build_gjf(row: &MatrixRow, mol: &MoleculeDef) -> String {
     gjf
 }
 
+pub fn compare_property(
+    property: &str,
+    ref_val: &serde_json::Value,
+    total_energy_ha: f64,
+    json_payload: &serde_json::Value,
+) -> Result<(f64, String, String), String> {
+    match property {
+        "energy_ha" => {
+            let r = ref_val
+                .as_f64()
+                .ok_or_else(|| "missing or non-numeric reference energy_ha".to_string())?;
+            if !r.is_finite() {
+                return Err("non-finite reference energy_ha".to_string());
+            }
+            if !total_energy_ha.is_finite() {
+                return Err("non-finite OpenQC total_energy_ha".to_string());
+            }
+            Ok((
+                (total_energy_ha - r).abs(),
+                format!("{r:.10}"),
+                format!("{total_energy_ha:.10}"),
+            ))
+        }
+        "dipole_au" => {
+            let r = ref_val
+                .as_f64()
+                .ok_or_else(|| "missing or non-numeric reference dipole_au".to_string())?;
+            if !r.is_finite() {
+                return Err("non-finite reference dipole_au".to_string());
+            }
+            let dip_debye = json_payload
+                .get("dipole_debye")
+                .and_then(serde_json::Value::as_f64)
+                .ok_or_else(|| "missing or non-numeric OpenQC dipole_debye".to_string())?;
+            if !dip_debye.is_finite() {
+                return Err("non-finite OpenQC dipole_debye".to_string());
+            }
+            let a = dip_debye * DEBYE_TO_AU;
+            Ok(((a - r).abs(), format!("{r:.6}"), format!("{a:.6}")))
+        }
+        "gradient_max_ha_bohr" => {
+            let r = ref_val.as_f64().ok_or_else(|| {
+                "missing or non-numeric reference gradient_max_ha_bohr".to_string()
+            })?;
+            if !r.is_finite() {
+                return Err("non-finite reference gradient_max_ha_bohr".to_string());
+            }
+            let arr = json_payload
+                .get("gradient")
+                .and_then(|g| g.get("gradient_ha_per_bohr"))
+                .and_then(serde_json::Value::as_array)
+                .ok_or_else(|| "missing OpenQC gradient.gradient_ha_per_bohr".to_string())?;
+            if arr.is_empty() {
+                return Err("empty OpenQC gradient array".to_string());
+            }
+            let mut max_g = 0.0_f64;
+            for (atom_idx, row_v) in arr.iter().enumerate() {
+                let xyz = row_v
+                    .as_array()
+                    .ok_or_else(|| format!("non-array gradient row at atom {atom_idx}"))?;
+                if xyz.len() != 3 {
+                    return Err(format!(
+                        "gradient row length {} != 3 at atom {atom_idx}",
+                        xyz.len()
+                    ));
+                }
+                for (c_idx, c) in xyz.iter().enumerate() {
+                    let v = c.as_f64().ok_or_else(|| {
+                        format!("non-numeric gradient component ({atom_idx}, {c_idx})")
+                    })?;
+                    if !v.is_finite() {
+                        return Err(format!(
+                            "non-finite gradient component ({atom_idx}, {c_idx})"
+                        ));
+                    }
+                    max_g = max_g.max(v.abs());
+                }
+            }
+            Ok(((max_g - r).abs(), format!("{r:.7}"), format!("{max_g:.7}")))
+        }
+        "freq_cm1" => {
+            let r_arr = ref_val
+                .as_array()
+                .ok_or_else(|| "missing or non-array reference freq_cm1".to_string())?;
+            if r_arr.is_empty() {
+                return Err("empty reference freq_cm1 array".to_string());
+            }
+            let mut r_vec = Vec::with_capacity(r_arr.len());
+            for (i, v) in r_arr.iter().enumerate() {
+                let f = v
+                    .as_f64()
+                    .ok_or_else(|| format!("non-numeric reference freq_cm1[{i}]"))?;
+                if !f.is_finite() {
+                    return Err(format!("non-finite reference freq_cm1[{i}]"));
+                }
+                r_vec.push(f);
+            }
+            let a_arr = json_payload
+                .get("modes")
+                .and_then(serde_json::Value::as_array)
+                .ok_or_else(|| "missing OpenQC modes array".to_string())?;
+            if a_arr.is_empty() {
+                return Err("empty OpenQC modes array".to_string());
+            }
+            let mut a_vec = Vec::with_capacity(a_arr.len());
+            for (i, m) in a_arr.iter().enumerate() {
+                let f = m
+                    .get("frequency_cm1")
+                    .and_then(serde_json::Value::as_f64)
+                    .ok_or_else(|| {
+                        format!("missing/non-numeric OpenQC modes[{i}].frequency_cm1")
+                    })?;
+                if !f.is_finite() {
+                    return Err(format!("non-finite OpenQC modes[{i}].frequency_cm1"));
+                }
+                a_vec.push(f);
+            }
+            if a_vec.len() != r_vec.len() {
+                return Err(format!(
+                    "frequency count mismatch: OpenQC {} vs reference {}",
+                    a_vec.len(),
+                    r_vec.len()
+                ));
+            }
+            let max_d = r_vec
+                .iter()
+                .zip(a_vec.iter())
+                .map(|(r, a)| (r - a).abs())
+                .fold(0.0_f64, f64::max);
+            Ok((max_d, format!("{r_vec:.2?}"), format!("{a_vec:.2?}")))
+        }
+        other => Err(format!("unsupported matrix property: {other}")),
+    }
+}
+
 pub fn evaluate_row(
     root: &Path,
     row: &MatrixRow,
@@ -312,75 +448,53 @@ pub fn evaluate_row(
     deck.scf_config.energy_tol = row.scf_tol;
     deck.scf_config.eri_threshold = row.eri_tol;
     let backend = CpuReferenceBackend::detect();
-    let res = execute_deck(&deck, &backend, None, &mut |_| {}).expect("OpenQC execution");
+    let res = match execute_deck(&deck, &backend, None, &mut |_| {}) {
+        Ok(r) => r,
+        Err(e) => {
+            return RowResult {
+                row: row.clone(),
+                outcome: RowOutcome::Error,
+                reference_summary: "-".into(),
+                actual_summary: format!("ERROR: {e}"),
+                abs_diff: None,
+                ref_version: ref_data.pyscf_version,
+            };
+        }
+    };
 
-    let (abs_diff, ref_sum, act_sum) = match row.property.as_str() {
-        "energy_ha" => {
-            let r = ref_data.reference_value.as_f64().expect("f64 reference");
-            let a = res.total_energy_ha;
-            ((a - r).abs(), format!("{r:.10}"), format!("{a:.10}"))
-        }
-        "dipole_au" => {
-            let r = ref_data.reference_value.as_f64().expect("f64 dipole");
-            let dip_debye = res.json_payload["dipole_debye"].as_f64().unwrap_or(0.0);
-            let a = dip_debye * DEBYE_TO_AU;
-            ((a - r).abs(), format!("{r:.6}"), format!("{a:.6}"))
-        }
-        "gradient_max_ha_bohr" => {
-            let r = ref_data.reference_value.as_f64().expect("f64 grad");
-            let mut max_g = 0.0_f64;
-            if let Some(arr) = res.json_payload["gradient"]["gradient_ha_per_bohr"].as_array() {
-                for row_v in arr {
-                    if let Some(xyz) = row_v.as_array() {
-                        for c in xyz {
-                            max_g = max_g.max(c.as_f64().unwrap_or(0.0).abs());
-                        }
-                    }
-                }
+    match compare_property(
+        &row.property,
+        &ref_data.reference_value,
+        res.total_energy_ha,
+        &res.json_payload,
+    ) {
+        Ok((abs_diff, ref_sum, act_sum)) => {
+            let within = abs_diff <= row.tolerance;
+            let outcome = if row.status == "known_mismatch" {
+                RowOutcome::KnownMismatch
+            } else if within {
+                RowOutcome::Pass
+            } else {
+                RowOutcome::Fail
+            };
+            let _ = BOHR_TO_ANGSTROM;
+            RowResult {
+                row: row.clone(),
+                outcome,
+                reference_summary: ref_sum,
+                actual_summary: act_sum,
+                abs_diff: Some(abs_diff),
+                ref_version: ref_data.pyscf_version,
             }
-            ((max_g - r).abs(), format!("{r:.7}"), format!("{max_g:.7}"))
         }
-        "freq_cm1" => {
-            let r_vec: Vec<f64> = ref_data
-                .reference_value
-                .as_array()
-                .map(|a| a.iter().filter_map(|v| v.as_f64()).collect())
-                .unwrap_or_default();
-            let a_vec: Vec<f64> = res.json_payload["frequencies"]["modes"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|m| m["frequency_cm1"].as_f64())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let max_d = r_vec
-                .iter()
-                .zip(a_vec.iter())
-                .map(|(r, a)| (r - a).abs())
-                .fold(0.0_f64, f64::max);
-            (max_d, format!("{r_vec:.2?}"), format!("{a_vec:.2?}"))
-        }
-        other => panic!("unsupported matrix property: {other}"),
-    };
-
-    let within = abs_diff <= row.tolerance;
-    let outcome = if row.status == "known_mismatch" {
-        RowOutcome::KnownMismatch
-    } else if within {
-        RowOutcome::Pass
-    } else {
-        RowOutcome::Fail
-    };
-
-    let _ = BOHR_TO_ANGSTROM;
-    RowResult {
-        row: row.clone(),
-        outcome,
-        reference_summary: ref_sum,
-        actual_summary: act_sum,
-        abs_diff: Some(abs_diff),
-        ref_version: ref_data.pyscf_version,
+        Err(err) => RowResult {
+            row: row.clone(),
+            outcome: RowOutcome::Error,
+            reference_summary: "-".into(),
+            actual_summary: format!("ERROR: {err}"),
+            abs_diff: None,
+            ref_version: ref_data.pyscf_version,
+        },
     }
 }
 
@@ -410,6 +524,7 @@ pub fn write_report_md(root: &Path, results: &[RowResult]) -> Result<(), String>
         let status = match r.outcome {
             RowOutcome::Pass => "PASS",
             RowOutcome::Fail => "FAIL",
+            RowOutcome::Error => "ERROR",
             RowOutcome::KnownMismatch => "KNOWN_MISMATCH",
             RowOutcome::PendingReference => "PENDING_REF",
         };
@@ -462,16 +577,15 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "needs validation/reference; remove once references are committed"]
     fn fast_validation_matrix_rows_match_committed_references() {
         let results = run_matrix(false).expect("run fast matrix");
         assert!(!results.is_empty());
         let mut failures = Vec::new();
         for r in &results {
-            if r.outcome == RowOutcome::Fail {
+            if r.outcome == RowOutcome::Fail || r.outcome == RowOutcome::Error {
                 failures.push(format!(
-                    "{}: diff={:?} > tol={:.2e}",
-                    r.row.id, r.abs_diff, r.row.tolerance
+                    "{}: outcome={:?} diff={:?} actual={} tol={:.2e}",
+                    r.row.id, r.outcome, r.abs_diff, r.actual_summary, r.row.tolerance
                 ));
             }
         }
@@ -521,5 +635,63 @@ mod tests {
         let readme = fs::read_to_string(root.join("README.md")).expect("README.md");
         assert!(readme.contains("<!-- VALIDATION_TABLE_START -->"));
         assert!(readme.contains("<!-- VALIDATION_TABLE_END -->"));
+    }
+
+    #[test]
+    fn compare_property_rejects_missing_empty_nan_and_length_mismatch() {
+        use serde_json::json;
+
+        // energy_ha: NaN / inf / missing ref
+        assert!(compare_property("energy_ha", &json!(-76.0), f64::NAN, &json!({})).is_err());
+        assert!(compare_property("energy_ha", &json!(-76.0), f64::INFINITY, &json!({})).is_err());
+        assert!(compare_property("energy_ha", &json!(null), -76.0, &json!({})).is_err());
+
+        // dipole_au: missing or non-numeric dipole_debye must error, never fold to 0.0
+        assert!(compare_property("dipole_au", &json!(0.8), 0.0, &json!({})).is_err());
+        assert!(
+            compare_property("dipole_au", &json!(0.8), 0.0, &json!({"dipole_debye": null}))
+                .is_err()
+        );
+
+        // gradient_max_ha_bohr: missing, empty, or wrong row shape must error
+        assert!(compare_property("gradient_max_ha_bohr", &json!(0.01), 0.0, &json!({})).is_err());
+        assert!(compare_property(
+            "gradient_max_ha_bohr",
+            &json!(0.01),
+            0.0,
+            &json!({"gradient": {"gradient_ha_per_bohr": []}})
+        )
+        .is_err());
+        assert!(compare_property(
+            "gradient_max_ha_bohr",
+            &json!(0.01),
+            0.0,
+            &json!({"gradient": {"gradient_ha_per_bohr": [[0.0, 0.0]]}})
+        )
+        .is_err());
+
+        // freq_cm1: missing, empty, or length mismatch must error; valid "modes" succeeds
+        let r_freqs = json!([1600.0, 3600.0, 3700.0]);
+        assert!(compare_property("freq_cm1", &r_freqs, 0.0, &json!({})).is_err());
+        assert!(compare_property("freq_cm1", &r_freqs, 0.0, &json!({"modes": []})).is_err());
+        assert!(compare_property(
+            "freq_cm1",
+            &r_freqs,
+            0.0,
+            &json!({"modes": [{"frequency_cm1": 1600.0}]})
+        )
+        .is_err());
+        let ok = compare_property(
+            "freq_cm1",
+            &r_freqs,
+            0.0,
+            &json!({"modes": [
+                {"frequency_cm1": 1600.5},
+                {"frequency_cm1": 3600.0},
+                {"frequency_cm1": 3700.0}
+            ]}),
+        )
+        .expect("valid modes");
+        assert!((ok.0 - 0.5).abs() < 1e-12);
     }
 }
