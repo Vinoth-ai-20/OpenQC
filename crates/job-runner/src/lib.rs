@@ -2429,7 +2429,7 @@ mod acceptance_tests {
         .expect("execute");
         let txt = std::fs::read_to_string(&log_path).expect("read log");
         assert!(txt.contains(&format!("Threads: {expected_threads}")));
-        assert!(txt.contains("(job requested: 6)"));
+        assert!(txt.contains(&format!("(job requested: {expected_threads})")));
         assert_eq!(
             txt.matches("OPENQC EXECUTION TELEMETRY & BENCHMARK REPORT")
                 .count(),
