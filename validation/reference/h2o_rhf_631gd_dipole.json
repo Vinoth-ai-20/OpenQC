@@ -1,9 +1,9 @@
 {
   "id": "h2o_rhf_631gd_dipole",
   "property": "dipole_au",
-  "reference_value": 0.8757566747524195,
+  "reference_value": 0.8757566747520531,
   "pyscf_version": "2.15.1",
   "psi4_version": "1.11",
   "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
-  "script_sha256": "83abc37d408bd67a804b1e960128b9372967ef6ac3f02e3cbea6fc0a4412e54b"
+  "script_sha256": "916823898530b82ef3219ba5f98e7c7dd4def3aa46be3b7d8308fffc215c1574"
 }

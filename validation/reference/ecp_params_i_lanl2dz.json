@@ -1,0 +1,98 @@
+{
+  "id": "ecp_params_i_lanl2dz",
+  "property": "ecp_params",
+  "reference_value": {
+    "ecp_parameters": [
+      {
+        "atom_index": 0,
+        "n_core_electrons": 46,
+        "channels": [
+          {
+            "angular_momentum": -1,
+            "terms": [
+              {
+                "r_power": -2,
+                "exponent": 12.9367609,
+                "coefficient": -75.3722721
+              },
+              {
+                "r_power": -2,
+                "exponent": 3.1956412,
+                "coefficient": -22.0563758
+              },
+              {
+                "r_power": -2,
+                "exponent": 0.8589806,
+                "coefficient": -1.6979585
+              }
+            ]
+          },
+          {
+            "angular_momentum": 0,
+            "terms": [
+              {
+                "r_power": -2,
+                "exponent": 36.5146237,
+                "coefficient": 287.8680095
+              },
+              {
+                "r_power": -2,
+                "exponent": 9.9065681,
+                "coefficient": 114.3758506
+              },
+              {
+                "r_power": -2,
+                "exponent": 1.9420086,
+                "coefficient": 37.6547714
+              }
+            ]
+          },
+          {
+            "angular_momentum": 1,
+            "terms": [
+              {
+                "r_power": -2,
+                "exponent": 24.1961684,
+                "coefficient": 177.4075002
+              },
+              {
+                "r_power": -2,
+                "exponent": 6.4053433,
+                "coefficient": 77.9889462
+              },
+              {
+                "r_power": -2,
+                "exponent": 1.5851786,
+                "coefficient": 25.7547641
+              }
+            ]
+          },
+          {
+            "angular_momentum": 2,
+            "terms": [
+              {
+                "r_power": -2,
+                "exponent": 15.6268936,
+                "coefficient": 186.9453875
+              },
+              {
+                "r_power": -2,
+                "exponent": 4.1442856,
+                "coefficient": 71.9688361
+              },
+              {
+                "r_power": -2,
+                "exponent": 0.9377235,
+                "coefficient": 9.3630657
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "pyscf_version": "2.15.1",
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "script_sha256": "916823898530b82ef3219ba5f98e7c7dd4def3aa46be3b7d8308fffc215c1574"
+}

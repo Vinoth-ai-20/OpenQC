@@ -1,15 +1,15 @@
 {
   "id": "h2o_b3lyp_631gd_dipole",
   "property": "dipole_au",
-  "reference_value": 0.8179349733834602,
+  "reference_value": 0.8179349733807536,
   "pyscf_version": "2.15.1",
   "psi4_version": "1.11",
   "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
-  "script_sha256": "83abc37d408bd67a804b1e960128b9372967ef6ac3f02e3cbea6fc0a4412e54b",
+  "script_sha256": "916823898530b82ef3219ba5f98e7c7dd4def3aa46be3b7d8308fffc215c1574",
   "scf_summary": {
-    "e1": -123.12040481008898,
-    "coul": 46.87582615952041,
-    "exc": -9.353880077652226,
+    "e1": -123.12040481007361,
+    "coul": 46.875826159502886,
+    "exc": -9.353880077650144,
     "nuc": 9.18972885052306,
     "e_disp": 0.0
   }

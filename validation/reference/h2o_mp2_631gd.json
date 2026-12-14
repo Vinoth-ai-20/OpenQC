@@ -1,11 +1,11 @@
 {
   "id": "h2o_mp2_631gd",
   "property": "energy_ha",
-  "reference_value": -76.19902571730053,
+  "reference_value": -76.1990257173006,
   "pyscf_version": "2.15.1",
   "psi4_version": "1.11",
   "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
-  "script_sha256": "83abc37d408bd67a804b1e960128b9372967ef6ac3f02e3cbea6fc0a4412e54b",
-  "psi4_energy_ha": -76.19902571732021,
-  "pyscf_psi4_diff_ha": 1.9682033780554775e-11
+  "script_sha256": "916823898530b82ef3219ba5f98e7c7dd4def3aa46be3b7d8308fffc215c1574",
+  "psi4_energy_ha": -76.19902571732024,
+  "pyscf_psi4_diff_ha": 1.963940121640917e-11
 }

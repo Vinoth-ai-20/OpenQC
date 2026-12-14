@@ -1,24 +1,24 @@
 {
   "id": "h2o_pbe0_631gd_same_grid",
   "property": "energy_ha",
-  "reference_value": -76.3255803890691,
+  "reference_value": -76.3255803890689,
   "pyscf_version": "2.15.1",
   "psi4_version": "1.11",
   "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
-  "script_sha256": "83abc37d408bd67a804b1e960128b9372967ef6ac3f02e3cbea6fc0a4412e54b",
+  "script_sha256": "916823898530b82ef3219ba5f98e7c7dd4def3aa46be3b7d8308fffc215c1574",
   "scf_summary": {
-    "e1": -123.09378668500557,
-    "coul": 46.84568452378751,
-    "exc": -9.2672070783741,
+    "e1": -123.09378668506326,
+    "coul": 46.84568452385309,
+    "exc": -9.2672070783818,
     "nuc": 9.18972885052306,
     "e_disp": 0.0
   },
   "real_density_xc_check": {
     "n_points": 173017,
-    "openqc_xc_energy_ha": -7.02971029751006,
-    "libxc_xc_energy_ha": -7.029710269419702,
-    "abs_diff_ha": 2.80903575955449e-08,
+    "openqc_xc_energy_ha": -7.029710297510047,
+    "libxc_xc_energy_ha": -7.02971026941971,
+    "abs_diff_ha": 2.8090337167441248e-08,
     "openqc_nuclear_repulsion_ha": 9.189728850227835,
-    "openqc_total_energy_ha": -76.32558038906976
+    "openqc_total_energy_ha": -76.32558038906973
   }
 }
