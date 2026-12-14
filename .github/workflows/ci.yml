@@ -34,6 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Run validation Python unit tests
+        run: python3 -m unittest discover -s validation -p "test_*.py" -v
       - uses: dtolnay/rust-toolchain@stable
       - name: Run fast validation matrix in release mode
         run: cargo test --release --locked -p validation-runner

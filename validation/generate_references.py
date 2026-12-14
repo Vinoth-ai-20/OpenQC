@@ -28,6 +28,15 @@ if TYPE_CHECKING:
     import numpy as np
     from pyscf import gto
 
+_THIS_DIR = Path(__file__).resolve().parent
+if str(_THIS_DIR) not in sys.path:
+    sys.path.insert(0, str(_THIS_DIR))
+
+from bse_to_pyscf import (  # noqa: E402
+    load_bse_for_pyscf as _load_bse_for_pyscf_impl,
+    pyscf_ecp_to_param_table,
+)
+
 np: Any = None
 pyscf: Any = None
 cc: Any = None
@@ -101,40 +110,7 @@ PYSCF_XC_MAP = {
 
 
 def load_bse_for_pyscf(basis_name: str, symbols: list[str]) -> tuple[dict, dict]:
-    bfile = BSE_DIR / BSE_BASIS_FILE[basis_name]
-    raw = json.loads(bfile.read_text(encoding="utf-8"))
-    z_map = {"H": "1", "C": "6", "N": "7", "O": "8", "I": "53"}
-    basis_dict: dict[str, object] = {}
-    ecp_dict: dict[str, object] = {}
-    for sym in sorted(set(symbols)):
-        el = raw["elements"][z_map[sym]]
-        shells = []
-        for sh in el["electron_shells"]:
-            exps = [float(x) for x in sh["exponents"]]
-            ams = sh["angular_momentum"]
-            coeffs = [[float(v) for v in row] for row in sh["coefficients"]]
-            if len(ams) == 1:
-                am = ams[0]
-                for row in coeffs:
-                    shells.append([am] + [[e, c] for e, c in zip(exps, row)])
-            else:
-                for am, row in zip(ams, coeffs):
-                    shells.append([am] + [[e, c] for e, c in zip(exps, row)])
-        basis_dict[sym] = shells
-        if el.get("ecp_potentials"):
-            ecp_terms = []
-            for pot in el["ecp_potentials"]:
-                am = pot["angular_momentum"][0]
-                r_exps = pot["r_exponents"]
-                g_exps = [float(x) for x in pot["gaussian_exponents"]]
-                coeffs = [float(x) for x in pot["coefficients"][0]]
-                by_r: dict[int, list[list[float]]] = {}
-                for re, ge, c in zip(r_exps, g_exps, coeffs):
-                    by_r.setdefault(int(re), []).append([ge, c])
-                max_r = max(by_r) if by_r else 0
-                ecp_terms.append([am, [by_r.get(r, []) for r in range(max_r + 1)]])
-            ecp_dict[sym] = [int(el["ecp_electrons"]), ecp_terms]
-    return basis_dict, ecp_dict
+    return _load_bse_for_pyscf_impl(basis_name, symbols, BSE_DIR, BSE_BASIS_FILE)
 
 
 def build_pyscf_mol(
@@ -557,39 +533,67 @@ def main(argv: list[str] | None = None) -> int:
                 if sym not in pmol._ecp:
                     continue
                 nelec_core, blocks = pmol._ecp[sym]
-                channels = []
-                for blk in sorted(blocks, key=lambda b: int(b[0])):
-                    ang_l = int(blk[0])
-                    terms = []
-                    for r_idx, pairs in enumerate(blk[1]):
-                        r_power = r_idx - 2
-                        for exp_v, coef_v in pairs:
-                            terms.append({
-                                "r_power": r_power,
-                                "exponent": float(exp_v),
-                                "coefficient": float(coef_v),
-                            })
-                    channels.append({
-                        "angular_momentum": ang_l,
-                        "terms": terms,
-                    })
-                ecp_parameters.append({
-                    "atom_index": ia,
-                    "n_core_electrons": int(nelec_core),
-                    "channels": channels,
-                })
+                ecp_parameters.append(pyscf_ecp_to_param_table(nelec_core, blocks, atom_index=ia))
             if prop == "ecp_params":
+                pyscf_builtin_table = None
+                builtin_diff: float | None = None
+                builtin_note = "unavailable"
+                try:
+                    pmol_bi = gto.M(
+                        atom="I 0 0 0",
+                        basis="lanl2dz",
+                        ecp="lanl2dz",
+                        spin=1,
+                        cart=True,
+                        verbose=0,
+                    )
+                    if "I" in pmol_bi._ecp:
+                        bi_nelec, bi_blocks = pmol_bi._ecp["I"]
+                        pyscf_builtin_table = [pyscf_ecp_to_param_table(bi_nelec, bi_blocks, atom_index=0)]
+                        bse_tbl = ecp_parameters[0]
+                        bi_tbl = pyscf_builtin_table[0]
+                        if (
+                            bse_tbl["n_core_electrons"] == bi_tbl["n_core_electrons"]
+                            and len(bse_tbl["channels"]) == len(bi_tbl["channels"])
+                        ):
+                            max_d = 0.0
+                            shape_ok = True
+                            for c_b, c_i in zip(bse_tbl["channels"], bi_tbl["channels"]):
+                                if c_b["angular_momentum"] != c_i["angular_momentum"] or len(c_b["terms"]) != len(c_i["terms"]):
+                                    shape_ok = False
+                                    break
+                                for t_b, t_i in zip(c_b["terms"], c_i["terms"]):
+                                    if t_b["r_power"] != t_i["r_power"]:
+                                        shape_ok = False
+                                        break
+                                    max_d = max(
+                                        max_d,
+                                        abs(t_b["exponent"] - t_i["exponent"]),
+                                        abs(t_b["coefficient"] - t_i["coefficient"]),
+                                    )
+                            if shape_ok:
+                                builtin_diff = max_d
+                                builtin_note = f"matched_shape; max_abs_diff={max_d:.3e}"
+                            else:
+                                builtin_note = "channel/term shape mismatch vs BSE"
+                        else:
+                            builtin_note = "n_core_electrons/channel count mismatch vs BSE"
+                except Exception as exc:
+                    builtin_note = f"error: {exc}"
                 payload = {
                     "id": rid,
                     "property": prop,
                     "reference_value": {"ecp_parameters": ecp_parameters},
+                    "pyscf_builtin_table": pyscf_builtin_table,
+                    "builtin_vs_bse_max_abs_diff": builtin_diff,
+                    "builtin_vs_bse_note": builtin_note,
                     "pyscf_version": pyscf.__version__,
                     "psi4_version": psi4_ver,
                     "host_os": platform.platform(),
                     "script_sha256": script_sha256,
                 }
                 (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-                print(f"Generated ECP params reference: {rid}")
+                print(f"Generated ECP params reference: {rid} ({builtin_note})")
                 continue
             s_mat = pmol.intor("int1e_ovlp")
             t_mat = pmol.intor("int1e_kin")
