@@ -29,6 +29,15 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked --bin openqc --bin openqc-gui
 
+  validation-matrix:
+    name: Validation Matrix (Release)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run fast validation matrix in release mode
+        run: cargo test --release --locked -p validation-runner
+
   deny-audit:
     runs-on: ubuntu-latest
     steps:
