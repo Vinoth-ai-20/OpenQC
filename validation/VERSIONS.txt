@@ -1,0 +1,8 @@
+pyscf=2.15.1
+numpy=2.4.6
+psi4=1.11
+python=3.11.18
+host_os=Linux-7.0.0-1020-azure-x86_64-with-glibc2.43
+runner_image_os=ubuntu26
+runner_image_version=20261129.15.1
+script_sha256=a7a4bfa131f609ed7c5c1a839d109f1d8160bdee0c4748089c4d774a9c871942

@@ -1,0 +1,9 @@
+{
+  "id": "h2o_mp2_631gd",
+  "property": "energy_ha",
+  "reference_value": -76.1990257173006,
+  "pyscf_version": "2.15.1",
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "script_sha256": "a7a4bfa131f609ed7c5c1a839d109f1d8160bdee0c4748089c4d774a9c871942"
+}
