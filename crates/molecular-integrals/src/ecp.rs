@@ -788,3 +788,339 @@ fn back_transform_density(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use basis_sets::{AngularMomentum, EcpChannel, EcpGaussianTerm, PrimitiveGaussian};
+    use quantum_types::Bohr3;
+
+    /// Closed-form radial integral:
+    ///   I(k, p) = \int_0^\infty r^k exp(-p r^2) dr = \Gamma((k+1)/2) / (2 p^((k+1)/2))
+    ///
+    /// For non-negative integers k >= 0:
+    /// - k = 0: \Gamma(1/2) / (2 p^(1/2)) = \sqrt{\pi} / (2 \sqrt{p})
+    /// - k = 1: \Gamma(1)   / (2 p)       = 1 / (2 p)
+    /// - k = 2: \Gamma(3/2) / (2 p^(3/2)) = \sqrt{\pi} / (4 p^(3/2))
+    /// - k = 3: \Gamma(2)   / (2 p^2)     = 1 / (2 p^2)
+    /// - k = 4: \Gamma(5/2) / (2 p^(5/2)) = 3 \sqrt{\pi} / (8 p^(5/2))
+    fn radial_gaussian_integral(k: i32, p: f64) -> f64 {
+        match k {
+            0 => PI.sqrt() / (2.0 * p.sqrt()),
+            1 => 1.0 / (2.0 * p),
+            2 => PI.sqrt() / (4.0 * p.powf(1.5)),
+            3 => 1.0 / (2.0 * p * p),
+            4 => 3.0 * PI.sqrt() / (8.0 * p.powf(2.5)),
+            _ => panic!("unsupported k = {k}"),
+        }
+    }
+
+    fn assert_rel_close(actual: f64, expected: f64, tol: f64, label: &str) {
+        let denom = expected.abs().max(1.0e-15);
+        let rel = (actual - expected).abs() / denom;
+        assert!(
+            rel <= tol,
+            "{label}: actual={actual:.16e}, expected={expected:.16e}, rel_err={rel:.3e}, ratio={:.12}",
+            actual / expected
+        );
+    }
+
+    /// One-center single s primitive with local term (angular_momentum = -1)
+    /// for n = 0, 1, 2 (r_power = n - 2 = -2, -1, 0):
+    ///   \phi_s(r) = N_s(\alpha) exp(-\alpha r^2) = R_s(r) Y_{00}(\hat r),
+    ///   R_s(r) = \sqrt{4\pi} N_s(\alpha) exp(-\alpha r^2),
+    ///   U_L(r) = c r^(n-2) exp(-\zeta r^2).
+    ///   <\phi_s | U_L | \phi_s> = \int_0^\infty R_s(r)^2 U_L(r) r^2 dr
+    ///     = 4\pi N_s(\alpha)^2 c \int_0^\infty r^n exp(-(2\alpha + \zeta) r^2) dr
+    ///     = 4\pi N_s(\alpha)^2 c I(n, 2\alpha + \zeta).
+    #[test]
+    fn one_center_s_local_powers_n0_n1_n2() {
+        let alpha = 1.35;
+        let zeta = 2.7;
+        let coeff = 3.25;
+        let n_s = cartesian_normalization(alpha, 0, 0, 0);
+        let shell_s = ContractedShell {
+            atom_index: 0,
+            center_bohr: Bohr3([0.0, 0.0, 0.0]),
+            angular_momentum: AngularMomentum(0),
+            primitives: vec![PrimitiveGaussian {
+                exponent: alpha,
+                coefficient: 1.0,
+            }],
+            is_spherical: false,
+        };
+        for n in [0_i32, 1, 2] {
+            let r_power = n - 2;
+            let ecp = AtomicEcp {
+                atom_index: 0,
+                center_bohr: Bohr3([0.0, 0.0, 0.0]),
+                n_core_electrons: 46,
+                channels: vec![EcpChannel {
+                    angular_momentum: -1,
+                    terms: vec![EcpGaussianTerm {
+                        r_power,
+                        exponent: zeta,
+                        coefficient: coeff,
+                    }],
+                }],
+            };
+            let mat = shell_pair_ecp(&[ecp], &shell_s, &shell_s).unwrap();
+            assert_eq!(mat.len(), 1);
+            let expected =
+                4.0 * PI * n_s * n_s * coeff * radial_gaussian_integral(n, 2.0 * alpha + zeta);
+            assert_rel_close(mat[0], expected, 1.0e-12, &format!("s local n={n}"));
+        }
+    }
+
+    /// One-center single s primitive with l = 0 semilocal term:
+    ///   \hat V_0 = \sum_{m=0} U_0(r) |00><00|,
+    ///   <\phi_s | \hat V_0 | \phi_s> = \int_0^\infty R_s(r)^2 U_0(r) r^2 dr
+    ///     = 4\pi N_s(\alpha)^2 c I(r_power + 2, 2\alpha + \zeta).
+    #[test]
+    fn one_center_s_semilocal_l0() {
+        let alpha = 0.92;
+        let zeta = 4.1;
+        let coeff = 12.5;
+        let n_s = cartesian_normalization(alpha, 0, 0, 0);
+        let shell_s = ContractedShell {
+            atom_index: 0,
+            center_bohr: Bohr3([0.0, 0.0, 0.0]),
+            angular_momentum: AngularMomentum(0),
+            primitives: vec![PrimitiveGaussian {
+                exponent: alpha,
+                coefficient: 1.0,
+            }],
+            is_spherical: false,
+        };
+        for n in [0_i32, 1, 2] {
+            let r_power = n - 2;
+            let ecp = AtomicEcp {
+                atom_index: 0,
+                center_bohr: Bohr3([0.0, 0.0, 0.0]),
+                n_core_electrons: 46,
+                channels: vec![EcpChannel {
+                    angular_momentum: 0,
+                    terms: vec![EcpGaussianTerm {
+                        r_power,
+                        exponent: zeta,
+                        coefficient: coeff,
+                    }],
+                }],
+            };
+            let mat = shell_pair_ecp(&[ecp], &shell_s, &shell_s).unwrap();
+            let expected =
+                4.0 * PI * n_s * n_s * coeff * radial_gaussian_integral(n, 2.0 * alpha + zeta);
+            assert_rel_close(mat[0], expected, 1.0e-12, &format!("s semilocal l=0 n={n}"));
+        }
+    }
+
+    /// One-center single p primitive with l = 1 semilocal term:
+    ///   \phi_{p_\mu}(r) = N_p(\alpha) r_\mu exp(-\alpha r^2) = R_p(r) Y_{1\mu}(\hat r),
+    ///   where R_p(r) = \sqrt{4\pi / 3} N_p(\alpha) r exp(-\alpha r^2).
+    ///   <\phi_{p_\mu} | \hat V_1 | \phi_{p_\nu}> = \delta_{\mu\nu} \int_0^\infty R_p(r)^2 U_1(r) r^2 dr
+    ///     = \delta_{\mu\nu} (4\pi / 3) N_p(\alpha)^2 c I(r_power + 4, 2\alpha + \zeta).
+    #[test]
+    fn one_center_p_semilocal_l1() {
+        let alpha = 1.15;
+        let zeta = 3.4;
+        let coeff = 7.8;
+        let n_p = cartesian_normalization(alpha, 1, 0, 0);
+        let shell_p = ContractedShell {
+            atom_index: 0,
+            center_bohr: Bohr3([0.0, 0.0, 0.0]),
+            angular_momentum: AngularMomentum(1),
+            primitives: vec![PrimitiveGaussian {
+                exponent: alpha,
+                coefficient: 1.0,
+            }],
+            is_spherical: false,
+        };
+        for n in [0_i32, 1, 2] {
+            let r_power = n - 2;
+            let ecp = AtomicEcp {
+                atom_index: 0,
+                center_bohr: Bohr3([0.0, 0.0, 0.0]),
+                n_core_electrons: 46,
+                channels: vec![EcpChannel {
+                    angular_momentum: 1,
+                    terms: vec![EcpGaussianTerm {
+                        r_power,
+                        exponent: zeta,
+                        coefficient: coeff,
+                    }],
+                }],
+            };
+            let mat = shell_pair_ecp(&[ecp], &shell_p, &shell_p).unwrap();
+            assert_eq!(mat.len(), 9);
+            let expected_diag = (4.0 * PI / 3.0)
+                * n_p
+                * n_p
+                * coeff
+                * radial_gaussian_integral(n + 2, 2.0 * alpha + zeta);
+            for i in 0..3 {
+                for j in 0..3 {
+                    let v = mat[i * 3 + j];
+                    if i == j {
+                        assert_rel_close(
+                            v,
+                            expected_diag,
+                            1.0e-12,
+                            &format!("p semilocal l=1 n={n} diag ({i},{j})"),
+                        );
+                    } else {
+                        assert!(
+                            v.abs() < 1.0e-13 * expected_diag.abs(),
+                            "p semilocal off-diag ({i},{j}) = {v:.3e}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Two-primitive contracted s shell with ContractedShell::new_normalized:
+    ///   \Phi_s(r) = \sum_{i=1}^2 c_i N_s(\alpha_i) exp(-\alpha_i r^2),
+    ///   <\Phi_s | U | \Phi_s> = \sum_{i,j=1}^2 c_i c_j 4\pi N_s(\alpha_i) N_s(\alpha_j)
+    ///     * c_ecp I(r_power + 2, \alpha_i + \alpha_j + \zeta).
+    #[test]
+    fn one_center_two_primitive_contraction() {
+        let exps = [3.5, 0.85];
+        let raw_coeffs = [0.6, 0.5];
+        let shell_s = ContractedShell::new_normalized(
+            0,
+            Bohr3([0.0, 0.0, 0.0]),
+            AngularMomentum(0),
+            &exps,
+            &raw_coeffs,
+            false,
+            "test",
+        )
+        .unwrap();
+        let zeta = 2.1;
+        let c_ecp = -5.4;
+        let r_power = -1; // n = 1
+        let ecp = AtomicEcp {
+            atom_index: 0,
+            center_bohr: Bohr3([0.0, 0.0, 0.0]),
+            n_core_electrons: 46,
+            channels: vec![EcpChannel {
+                angular_momentum: -1,
+                terms: vec![EcpGaussianTerm {
+                    r_power,
+                    exponent: zeta,
+                    coefficient: c_ecp,
+                }],
+            }],
+        };
+        let mat = shell_pair_ecp(&[ecp], &shell_s, &shell_s).unwrap();
+        let mut expected = 0.0;
+        for pi in &shell_s.primitives {
+            let ni = cartesian_normalization(pi.exponent, 0, 0, 0);
+            for pj in &shell_s.primitives {
+                let nj = cartesian_normalization(pj.exponent, 0, 0, 0);
+                expected += pi.coefficient
+                    * pj.coefficient
+                    * 4.0
+                    * PI
+                    * ni
+                    * nj
+                    * c_ecp
+                    * radial_gaussian_integral(1, pi.exponent + pj.exponent + zeta);
+            }
+        }
+        assert_rel_close(mat[0], expected, 1.0e-12, "two-primitive s contraction");
+    }
+
+    /// Combination local (am = -1) + s (am = 0) + p (am = 1) on s and p shells:
+    /// - <s|V|s> receives local + (l=0) semilocal (l=1 vanishes by orthogonality).
+    /// - <p|V|p> receives local + (l=1) semilocal (l=0 vanishes by orthogonality).
+    /// - <s|V|p> vanishes identically by parity / angular orthogonality.
+    #[test]
+    fn one_center_local_plus_s_plus_p() {
+        let alpha_s = 1.8;
+        let alpha_p = 1.1;
+        let shell_s = ContractedShell {
+            atom_index: 0,
+            center_bohr: Bohr3([0.0, 0.0, 0.0]),
+            angular_momentum: AngularMomentum(0),
+            primitives: vec![PrimitiveGaussian {
+                exponent: alpha_s,
+                coefficient: 1.0,
+            }],
+            is_spherical: false,
+        };
+        let shell_p = ContractedShell {
+            atom_index: 0,
+            center_bohr: Bohr3([0.0, 0.0, 0.0]),
+            angular_momentum: AngularMomentum(1),
+            primitives: vec![PrimitiveGaussian {
+                exponent: alpha_p,
+                coefficient: 1.0,
+            }],
+            is_spherical: false,
+        };
+        let c_loc = -10.0;
+        let z_loc = 1.5;
+        let c_s = 25.0;
+        let z_s = 3.0;
+        let c_p = 18.0;
+        let z_p = 2.2;
+        let ecp = AtomicEcp {
+            atom_index: 0,
+            center_bohr: Bohr3([0.0, 0.0, 0.0]),
+            n_core_electrons: 46,
+            channels: vec![
+                EcpChannel {
+                    angular_momentum: -1,
+                    terms: vec![EcpGaussianTerm {
+                        r_power: 0, // n = 2
+                        exponent: z_loc,
+                        coefficient: c_loc,
+                    }],
+                },
+                EcpChannel {
+                    angular_momentum: 0,
+                    terms: vec![EcpGaussianTerm {
+                        r_power: -2, // n = 0
+                        exponent: z_s,
+                        coefficient: c_s,
+                    }],
+                },
+                EcpChannel {
+                    angular_momentum: 1,
+                    terms: vec![EcpGaussianTerm {
+                        r_power: -1, // n = 1
+                        exponent: z_p,
+                        coefficient: c_p,
+                    }],
+                },
+            ],
+        };
+        let n_s = cartesian_normalization(alpha_s, 0, 0, 0);
+        let n_p = cartesian_normalization(alpha_p, 1, 0, 0);
+
+        let v_ss = shell_pair_ecp(std::slice::from_ref(&ecp), &shell_s, &shell_s).unwrap();
+        let exp_ss = 4.0
+            * PI
+            * n_s
+            * n_s
+            * (c_loc * radial_gaussian_integral(2, 2.0 * alpha_s + z_loc)
+                + c_s * radial_gaussian_integral(0, 2.0 * alpha_s + z_s));
+        assert_rel_close(v_ss[0], exp_ss, 1.0e-12, "combo <s|V|s>");
+
+        let v_pp = shell_pair_ecp(std::slice::from_ref(&ecp), &shell_p, &shell_p).unwrap();
+        let exp_pp = (4.0 * PI / 3.0)
+            * n_p
+            * n_p
+            * (c_loc * radial_gaussian_integral(4, 2.0 * alpha_p + z_loc)
+                + c_p * radial_gaussian_integral(3, 2.0 * alpha_p + z_p));
+        for i in 0..3 {
+            assert_rel_close(v_pp[i * 3 + i], exp_pp, 1.0e-12, &format!("combo <p_{i}|V|p_{i}>"));
+        }
+
+        let v_sp = shell_pair_ecp(&[ecp], &shell_s, &shell_p).unwrap();
+        for (idx, &val) in v_sp.iter().enumerate() {
+            assert!(val.abs() < 1.0e-13, "combo <s|V|p_{idx}> = {val:.3e}");
+        }
+    }
+}
