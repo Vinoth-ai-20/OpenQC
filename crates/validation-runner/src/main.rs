@@ -2,7 +2,7 @@ use std::fs;
 use std::process::ExitCode;
 
 use validation_runner::{
-    RowOutcome, load_matrix, render_readme_table, run_matrix, workspace_root, write_report_md,
+    RowOutcome, render_readme_table, run_matrix, workspace_root, write_report_md,
 };
 
 fn main() -> ExitCode {
@@ -24,8 +24,7 @@ fn main() -> ExitCode {
     }
 
     if update_readme {
-        let rows = load_matrix(&root.join("validation/matrix.toml")).expect("matrix");
-        let table = render_readme_table(&rows);
+        let table = render_readme_table(&results);
         let readme_path = root.join("README.md");
         let readme = fs::read_to_string(&readme_path).expect("README.md");
         if let (Some(s), Some(e)) = (

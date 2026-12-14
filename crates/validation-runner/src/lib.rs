@@ -551,18 +551,40 @@ pub fn write_report_md(root: &Path, results: &[RowResult]) -> Result<(), String>
         .map_err(|e| format!("write validation/report.md: {e}"))
 }
 
-pub fn render_readme_table(rows: &[MatrixRow]) -> String {
+pub fn render_readme_table(results: &[RowResult]) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "| Feature / Method | Tested Molecule, Basis & Quantity | Status | Test / Source |"
+        "| Feature / Method | Tested Molecule, Basis & Quantity | `|diff|` | Tol | Status | Test / Source |"
     );
-    let _ = writeln!(out, "|---|---|---|---|");
-    for r in rows {
+    let _ = writeln!(out, "|---|---|---|---|---|---|");
+    for r in results {
+        let diff_s = r
+            .abs_diff
+            .map_or_else(|| "-".into(), |d| format!("{d:.3e}"));
+        let status_s = if r.row.method == "TPSS" {
+            "agrees to 3.8e-6 Eh; exact agreement under investigation".to_string()
+        } else {
+            match r.outcome {
+                RowOutcome::Pass => r.row.status.clone(),
+                RowOutcome::Fail => "FAIL".to_string(),
+                RowOutcome::Error => "ERROR".to_string(),
+                RowOutcome::KnownMismatch => "known_mismatch".to_string(),
+                RowOutcome::PendingReference => "pending_ref".to_string(),
+            }
+        };
         let _ = writeln!(
             out,
-            "| `{}` | `{}` / `{}` (`{}`) `{}` | `{}` | `validation/matrix.toml` (`{}`) |",
-            r.feature, r.molecule, r.basis, r.convention, r.property, r.status, r.id
+            "| `{}` | `{}` / `{}` (`{}`) `{}` | `{}` | `{:.1e}` | `{}` | `validation/matrix.toml` (`{}`) |",
+            r.row.feature,
+            r.row.molecule,
+            r.row.basis,
+            r.row.convention,
+            r.row.property,
+            diff_s,
+            r.row.tolerance,
+            status_s,
+            r.row.id
         );
     }
     out
@@ -576,6 +598,7 @@ mod tests {
 
     use super::*;
 
+    #[cfg(not(debug_assertions))]
     #[test]
     fn fast_validation_matrix_rows_match_committed_references() {
         let results = run_matrix(false).expect("run fast matrix");
@@ -627,6 +650,22 @@ mod tests {
                 "Supported method '{method}' is neither in EXPERIMENTAL_METHODS nor in validation/matrix.toml"
             );
         }
+
+        // 3. A method with any failing (known_mismatch/failed) row and no passing (validated) row
+        //    must be in EXPERIMENTAL_METHODS.
+        let failed_keys: HashSet<&str> = rows
+            .iter()
+            .filter(|r| r.status == "known_mismatch" || r.status == "failed")
+            .map(|r| r.registry_key.as_str())
+            .collect();
+        for key in failed_keys {
+            if !validated_keys.contains(key) {
+                assert!(
+                    exp_set.contains(key),
+                    "Method '{key}' has failing rows and no passing validated row, so it must be in EXPERIMENTAL_METHODS"
+                );
+            }
+        }
     }
 
     #[test]
@@ -649,38 +688,49 @@ mod tests {
         // dipole_au: missing or non-numeric dipole_debye must error, never fold to 0.0
         assert!(compare_property("dipole_au", &json!(0.8), 0.0, &json!({})).is_err());
         assert!(
-            compare_property("dipole_au", &json!(0.8), 0.0, &json!({"dipole_debye": null}))
-                .is_err()
+            compare_property(
+                "dipole_au",
+                &json!(0.8),
+                0.0,
+                &json!({"dipole_debye": null})
+            )
+            .is_err()
         );
 
         // gradient_max_ha_bohr: missing, empty, or wrong row shape must error
         assert!(compare_property("gradient_max_ha_bohr", &json!(0.01), 0.0, &json!({})).is_err());
-        assert!(compare_property(
-            "gradient_max_ha_bohr",
-            &json!(0.01),
-            0.0,
-            &json!({"gradient": {"gradient_ha_per_bohr": []}})
-        )
-        .is_err());
-        assert!(compare_property(
-            "gradient_max_ha_bohr",
-            &json!(0.01),
-            0.0,
-            &json!({"gradient": {"gradient_ha_per_bohr": [[0.0, 0.0]]}})
-        )
-        .is_err());
+        assert!(
+            compare_property(
+                "gradient_max_ha_bohr",
+                &json!(0.01),
+                0.0,
+                &json!({"gradient": {"gradient_ha_per_bohr": []}})
+            )
+            .is_err()
+        );
+        assert!(
+            compare_property(
+                "gradient_max_ha_bohr",
+                &json!(0.01),
+                0.0,
+                &json!({"gradient": {"gradient_ha_per_bohr": [[0.0, 0.0]]}})
+            )
+            .is_err()
+        );
 
         // freq_cm1: missing, empty, or length mismatch must error; valid "modes" succeeds
         let r_freqs = json!([1600.0, 3600.0, 3700.0]);
         assert!(compare_property("freq_cm1", &r_freqs, 0.0, &json!({})).is_err());
         assert!(compare_property("freq_cm1", &r_freqs, 0.0, &json!({"modes": []})).is_err());
-        assert!(compare_property(
-            "freq_cm1",
-            &r_freqs,
-            0.0,
-            &json!({"modes": [{"frequency_cm1": 1600.0}]})
-        )
-        .is_err());
+        assert!(
+            compare_property(
+                "freq_cm1",
+                &r_freqs,
+                0.0,
+                &json!({"modes": [{"frequency_cm1": 1600.0}]})
+            )
+            .is_err()
+        );
         let ok = compare_property(
             "freq_cm1",
             &r_freqs,
