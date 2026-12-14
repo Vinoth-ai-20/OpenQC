@@ -137,10 +137,20 @@ def load_bse_for_pyscf(basis_name: str, symbols: list[str]) -> tuple[dict, dict]
     return basis_dict, ecp_dict
 
 
-def build_pyscf_mol(mol_spec: dict, basis_name: str, convention: str) -> gto.Mole:
+def build_pyscf_mol(
+    mol_spec: dict,
+    basis_name: str,
+    convention: str,
+    ecp_channels: tuple[int, ...] | None = None,
+) -> gto.Mole:
     atoms = mol_spec["atoms"]
     symbols = [a[0] for a in atoms]
     basis_dict, ecp_dict = load_bse_for_pyscf(basis_name, symbols)
+    if ecp_dict and ecp_channels is not None:
+        ecp_dict = {
+            sym: [nelec, [blk for blk in blocks if int(blk[0]) in ecp_channels]]
+            for sym, (nelec, blocks) in ecp_dict.items()
+        }
     atom_str = "; ".join(f"{s} {x:.15f} {y:.15f} {z:.15f}" for s, x, y, z in atoms)
     kwargs = dict(
         atom=atom_str,
@@ -499,7 +509,15 @@ def main(argv: list[str] | None = None) -> int:
         else:
             mol_spec = molecules[mol_key]
 
-        pmol = build_pyscf_mol(mol_spec, row["basis"], row["convention"])
+        ecp_channels_map = {
+            "ecp_local": (-1,),
+            "ecp_local_s": (-1, 0),
+            "ecp_local_sp": (-1, 0, 1),
+        }
+        ecp_channels = ecp_channels_map.get(row["grid_kind"])
+        pmol = build_pyscf_mol(
+            mol_spec, row["basis"], row["convention"], ecp_channels=ecp_channels
+        )
         method = row["method"]
         prop = row["property"]
         grid_kind = row["grid_kind"]
@@ -530,7 +548,49 @@ def main(argv: list[str] | None = None) -> int:
                 mf.grids.atom_grid = (99, 590)
                 mf.grids.prune = None
 
-        if prop == "ecp_diag":
+        if prop in ("ecp_diag", "ecp_params"):
+            ecp_parameters = []
+            for ia in range(pmol.natm):
+                sym = pmol.atom_symbol(ia)
+                if sym not in pmol._ecp:
+                    sym = pmol.atom_pure_symbol(ia)
+                if sym not in pmol._ecp:
+                    continue
+                nelec_core, blocks = pmol._ecp[sym]
+                channels = []
+                for blk in sorted(blocks, key=lambda b: int(b[0])):
+                    ang_l = int(blk[0])
+                    terms = []
+                    for r_idx, pairs in enumerate(blk[1]):
+                        r_power = r_idx - 2
+                        for exp_v, coef_v in pairs:
+                            terms.append({
+                                "r_power": r_power,
+                                "exponent": float(exp_v),
+                                "coefficient": float(coef_v),
+                            })
+                    channels.append({
+                        "angular_momentum": ang_l,
+                        "terms": terms,
+                    })
+                ecp_parameters.append({
+                    "atom_index": ia,
+                    "n_core_electrons": int(nelec_core),
+                    "channels": channels,
+                })
+            if prop == "ecp_params":
+                payload = {
+                    "id": rid,
+                    "property": prop,
+                    "reference_value": {"ecp_parameters": ecp_parameters},
+                    "pyscf_version": pyscf.__version__,
+                    "psi4_version": psi4_ver,
+                    "host_os": platform.platform(),
+                    "script_sha256": script_sha256,
+                }
+                (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+                print(f"Generated ECP params reference: {rid}")
+                continue
             s_mat = pmol.intor("int1e_ovlp")
             t_mat = pmol.intor("int1e_kin")
             v_ne_mat = pmol.intor("int1e_nuc")
@@ -543,11 +603,23 @@ def main(argv: list[str] | None = None) -> int:
             eig_h1 = np.linalg.eigvalsh(x_orth.T @ h_with_ecp @ x_orth)
             am_labels = ["S", "P", "D", "F", "G"]
             basis_counts: dict[str, int] = {}
+            ao_loc = pmol.ao_loc_nr()
+            ao_by_l: dict[int, list[int]] = {}
             for sh in range(pmol.nbas):
                 l_val = int(pmol.bas_angular(sh))
                 lbl = am_labels[l_val] if l_val < len(am_labels) else f"L{l_val}"
                 n_fn = (2 * l_val + 1) if not pmol.cart else (l_val + 1) * (l_val + 2) // 2
                 basis_counts[lbl] = basis_counts.get(lbl, 0) + n_fn * int(pmol.bas_nctr(sh))
+                ao_by_l.setdefault(l_val, []).extend(range(int(ao_loc[sh]), int(ao_loc[sh + 1])))
+            v_ecp_per_l_eigenvalues: dict[str, list[float]] = {}
+            for l_val, idxs in sorted(ao_by_l.items()):
+                lbl = am_labels[l_val] if l_val < len(am_labels) else f"L{l_val}"
+                s_sub = s_mat[np.ix_(idxs, idxs)]
+                v_sub = v_ecp_mat[np.ix_(idxs, idxs)]
+                ev_s, vec_s = np.linalg.eigh(s_sub)
+                x_l = vec_s / np.sqrt(ev_s)
+                eig_vl = np.linalg.eigvalsh(x_l.T @ v_sub @ x_l)
+                v_ecp_per_l_eigenvalues[lbl] = [float(v) for v in eig_vl]
             core_removed = [float(pmol.atom_nelec_core(ia)) for ia in range(pmol.natm)]
             ref_val = {
                 "n_electrons": int(pmol.nelectron),
@@ -556,7 +628,10 @@ def main(argv: list[str] | None = None) -> int:
                 "s_eigenvalues": [float(v) for v in evals_s],
                 "h_no_ecp_eigenvalues": [float(v) for v in eig_h0],
                 "h_with_ecp_eigenvalues": [float(v) for v in eig_h1],
+                "v_ecp_per_l_eigenvalues": v_ecp_per_l_eigenvalues,
+                "ecp_parameters": ecp_parameters,
             }
+            extra: dict[str, object] = {}
             extra["overlap_s"] = s_mat.tolist()
             extra["kinetic_t"] = t_mat.tolist()
             extra["nuclear_v_ne"] = v_ne_mat.tolist()

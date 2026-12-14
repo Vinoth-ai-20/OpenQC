@@ -214,6 +214,7 @@ fn cmd_run(args: &[String]) -> Result<()> {
     let mut export_grid_path: Option<PathBuf> = None;
     let mut export_xc_grid_path: Option<PathBuf> = None;
     let mut export_ecp_diag_path: Option<PathBuf> = None;
+    let mut ecp_channels_mode: Option<String> = None;
     let mut json_out = false;
     let mut backend_req = BackendRequest::Auto;
 
@@ -250,6 +251,10 @@ fn cmd_run(args: &[String]) -> Result<()> {
                 export_ecp_diag_path =
                     Some(PathBuf::from(require_arg(args, i, "--export-ecp-diag")?));
             }
+            "--ecp-channels" => {
+                i += 1;
+                ecp_channels_mode = Some(require_arg(args, i, "--ecp-channels")?.to_string());
+            }
             "--json" => json_out = true,
             flag if flag.starts_with('-') => {
                 return Err(EngineError::UnsupportedFeature(format!(
@@ -282,7 +287,19 @@ fn cmd_run(args: &[String]) -> Result<()> {
         return Ok(());
     }
     if let Some(ecp_diag_path) = export_ecp_diag_path {
-        let json = job_runner::export_ecp_diag_json(&steps[0])?;
+        let filter_vec: Option<Vec<i32>> = match ecp_channels_mode.as_deref() {
+            None | Some("all") => None,
+            Some("local") => Some(vec![-1]),
+            Some("local_s") => Some(vec![-1, 0]),
+            Some("local_sp") => Some(vec![-1, 0, 1]),
+            Some(other) => {
+                return Err(EngineError::UnsupportedFeature(format!(
+                    "unknown --ecp-channels value '{other}' (expected all|local|local_s|local_sp)"
+                )));
+            }
+        };
+        let json =
+            job_runner::export_ecp_diag_json_with_channels(&steps[0], filter_vec.as_deref())?;
         fs::write(&ecp_diag_path, json).map_err(|e| {
             EngineError::Io(format!(
                 "failed to write ECP diag {}: {e}",

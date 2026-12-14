@@ -2,40 +2,44 @@
 
 | ID | Feature | Molecule | Basis (`conv`) | Property | Reference | OpenQC | `|diff|` | Tol | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `h2o_rhf_631gd` | RHF | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.0105059978` | `-76.0105059978` | `1.506e-12` | `1.0e-6` | **PASS** |
-| `benzene_rhf_sto3g` | RHF | benzene | STO-3G (`cartesian`) | `energy_ha` | `-227.8906924435` | `-227.8906924435` | `7.020e-12` | `1.0e-6` | **PASS** |
-| `benzene_rhf_631gd` | RHF | benzene | 6-31G(d) (`cartesian`) | `energy_ha` | `-230.7020644674` | `-230.7020644674` | `8.441e-12` | `1.0e-6` | **PASS** |
-| `ch3_uhf_631gd` | UHF | ch3 | 6-31G(d) (`cartesian`) | `energy_ha` | `-39.5589020852` | `-39.5589020852` | `1.229e-12` | `1.0e-6` | **PASS** |
-| `ch3_rohf_631gd` | ROHF | ch3 | 6-31G(d) (`cartesian`) | `energy_ha` | `-39.5545868687` | `-39.5545868687` | `1.442e-12` | `1.0e-6` | **PASS** |
-| `oh_minus_rhf_631gd` | RHF | oh_minus | 6-31G(d) (`cartesian`) | `energy_ha` | `-75.3265965473` | `-75.3265965473` | `1.990e-13` | `1.0e-6` | **PASS** |
-| `h2o_rhf_631plusgd` | RHF | h2o | 6-31+G(d) (`cartesian`) | `energy_ha` | `-76.0174425007` | `-76.0174425007` | `1.364e-12` | `1.0e-6` | **PASS** |
-| `co_rhf_def2svp` | RHF | co | def2-SVP (`spherical`) | `energy_ha` | `-112.6457124754` | `-112.6457124754` | `4.320e-12` | `1.0e-6` | **PASS** |
+| `h2o_rhf_631gd` | RHF | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.0105059978` | `-76.0105059978` | `1.421e-12` | `1.0e-6` | **PASS** |
+| `benzene_rhf_sto3g` | RHF | benzene | STO-3G (`cartesian`) | `energy_ha` | `-227.8906924435` | `-227.8906924435` | `6.679e-12` | `1.0e-6` | **PASS** |
+| `benzene_rhf_631gd` | RHF | benzene | 6-31G(d) (`cartesian`) | `energy_ha` | `-230.7020644674` | `-230.7020644674` | `9.237e-12` | `1.0e-6` | **PASS** |
+| `ch3_uhf_631gd` | UHF | ch3 | 6-31G(d) (`cartesian`) | `energy_ha` | `-39.5589020852` | `-39.5589020852` | `1.222e-12` | `1.0e-6` | **PASS** |
+| `ch3_rohf_631gd` | ROHF | ch3 | 6-31G(d) (`cartesian`) | `energy_ha` | `-39.5545868687` | `-39.5545868687` | `1.457e-12` | `1.0e-6` | **PASS** |
+| `oh_minus_rhf_631gd` | RHF | oh_minus | 6-31G(d) (`cartesian`) | `energy_ha` | `-75.3265965473` | `-75.3265965473` | `1.563e-13` | `1.0e-6` | **PASS** |
+| `h2o_rhf_631plusgd` | RHF | h2o | 6-31+G(d) (`cartesian`) | `energy_ha` | `-76.0174425007` | `-76.0174425007` | `1.378e-12` | `1.0e-6` | **PASS** |
+| `co_rhf_def2svp` | RHF | co | def2-SVP (`spherical`) | `energy_ha` | `-112.6457124754` | `-112.6457124754` | `4.263e-12` | `1.0e-6` | **PASS** |
 | `h2o_b3lyp_631gd_coarse_grid` | B3LYP (coarse same-grid control) | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.4087025830` | `-76.4087025830` | `1.180e-12` | `1.0e-8` | **PASS** |
-| `h2o_b3lyp_631gd_same_grid` | B3LYP | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.4087298777` | `-76.4087298777` | `1.108e-12` | `1.0e-7` | **PASS** |
-| `h2o_pbe_631gd_same_grid` | PBE | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3218438331` | `-76.3218438331` | `1.805e-12` | `1.0e-7` | **PASS** |
-| `h2o_blyp_631gd_same_grid` | BLYP | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3876873357` | `-76.3876873357` | `2.103e-12` | `1.0e-7` | **PASS** |
-| `h2o_pbe0_631gd_same_grid` | PBE0 | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3255803891` | `-76.3255803891` | `5.542e-13` | `1.0e-7` | **PASS** |
-| `h2o_svwn5_631gd_same_grid` | SVWN5 | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-75.8443833052` | `-75.8443833052` | `1.833e-12` | `1.0e-7` | **PASS** |
-| `h2o_tpss_631gd_same_grid` | TPSS | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.4102400442` | `-76.4102400442` | `4.042e-11` | `1.0e-7` | **PASS** |
-| `h2o_m062x_631gd_same_grid` | M06-2X | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3732859340` | `-76.3732859340` | `5.826e-13` | `1.0e-7` | **PASS** |
-| `h2o_wb97xd_631gd_same_grid` | wB97X-D | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3869912683` | `-76.3869912683` | `5.116e-13` | `1.0e-7` | **PASS** |
-| `h2o_b3lyp_631gd_conv_grid` | B3LYP | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.4087298777` | `-76.4087298777` | `1.094e-12` | `1.0e-5` | **PASS** |
-| `h2o_pbe_631gd_conv_grid` | PBE | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3218438331` | `-76.3218438331` | `1.720e-12` | `1.0e-5` | **PASS** |
-| `h2o_blyp_631gd_conv_grid` | BLYP | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3876873357` | `-76.3876873357` | `2.075e-12` | `1.0e-5` | **PASS** |
+| `h2o_b3lyp_631gd_same_grid` | B3LYP | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.4087298777` | `-76.4087298777` | `1.094e-12` | `1.0e-7` | **PASS** |
+| `h2o_pbe_631gd_same_grid` | PBE | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3218438331` | `-76.3218438331` | `1.791e-12` | `1.0e-7` | **PASS** |
+| `h2o_blyp_631gd_same_grid` | BLYP | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3876873357` | `-76.3876873357` | `2.274e-12` | `1.0e-7` | **PASS** |
+| `h2o_pbe0_631gd_same_grid` | PBE0 | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3255803891` | `-76.3255803891` | `6.111e-13` | `1.0e-7` | **PASS** |
+| `h2o_svwn5_631gd_same_grid` | SVWN5 | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-75.8443833052` | `-75.8443833052` | `1.776e-12` | `1.0e-7` | **PASS** |
+| `h2o_tpss_631gd_same_grid` | TPSS | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.4102400442` | `-76.4102400442` | `4.043e-11` | `1.0e-7` | **PASS** |
+| `h2o_m062x_631gd_same_grid` | M06-2X | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3732859340` | `-76.3732859340` | `7.390e-13` | `1.0e-7` | **PASS** |
+| `h2o_wb97xd_631gd_same_grid` | wB97X-D | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3869912683` | `-76.3869912683` | `4.263e-13` | `1.0e-7` | **PASS** |
+| `h2o_b3lyp_631gd_conv_grid` | B3LYP | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.4087298777` | `-76.4087298777` | `1.208e-12` | `1.0e-5` | **PASS** |
+| `h2o_pbe_631gd_conv_grid` | PBE | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3218438331` | `-76.3218438331` | `1.762e-12` | `1.0e-5` | **PASS** |
+| `h2o_blyp_631gd_conv_grid` | BLYP | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3876873357` | `-76.3876873357` | `2.103e-12` | `1.0e-5` | **PASS** |
 | `h2o_pbe0_631gd_conv_grid` | PBE0 | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3255803891` | `-76.3255803891` | `6.821e-13` | `1.0e-5` | **PASS** |
-| `h2o_svwn5_631gd_conv_grid` | SVWN5 | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-75.8443833052` | `-75.8443833052` | `1.776e-12` | `1.0e-5` | **PASS** |
-| `h2o_tpss_631gd_conv_grid` | TPSS | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.4102400442` | `-76.4102400442` | `4.039e-11` | `1.0e-5` | **PASS** |
-| `h2o_m062x_631gd_conv_grid` | M06-2X | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3732859340` | `-76.3732859340` | `6.395e-13` | `1.0e-5` | **PASS** |
-| `h2o_wb97xd_631gd_conv_grid` | wB97X-D | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3869912683` | `-76.3869912683` | `4.547e-13` | `1.0e-5` | **PASS** |
-| `ch3_ub3lyp_631gd_conv_grid` | UB3LYP | ch3 | 6-31G(d) (`cartesian`) | `energy_ha` | `-39.8382632207` | `-39.8382632207` | `4.050e-13` | `1.0e-5` | **PASS** |
+| `h2o_svwn5_631gd_conv_grid` | SVWN5 | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-75.8443833052` | `-75.8443833052` | `1.677e-12` | `1.0e-5` | **PASS** |
+| `h2o_tpss_631gd_conv_grid` | TPSS | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.4102400442` | `-76.4102400442` | `4.044e-11` | `1.0e-5` | **PASS** |
+| `h2o_m062x_631gd_conv_grid` | M06-2X | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3732859340` | `-76.3732859340` | `6.111e-13` | `1.0e-5` | **PASS** |
+| `h2o_wb97xd_631gd_conv_grid` | wB97X-D | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.3869912683` | `-76.3869912683` | `4.263e-13` | `1.0e-5` | **PASS** |
+| `ch3_ub3lyp_631gd_conv_grid` | UB3LYP | ch3 | 6-31G(d) (`cartesian`) | `energy_ha` | `-39.8382632207` | `-39.8382632207` | `3.126e-13` | `1.0e-5` | **PASS** |
 | `h2o_rhf_631gd_grad` | Force | h2o | 6-31G(d) (`cartesian`) | `gradient_max_ha_bohr` | `0.0155116` | `0.0155116` | `1.168e-9` | `1.0e-5` | **PASS** |
 | `h2o_b3lyp_631gd_grad` | Force | h2o | 6-31G(d) (`cartesian`) | `gradient_max_ha_bohr` | `0.0139594` | `0.0139594` | `3.392e-10` | `1.0e-5` | **PASS** |
 | `h2o_rhf_631gd_dipole` | Dipole | h2o | 6-31G(d) (`cartesian`) | `dipole_au` | `0.875757` | `0.875757` | `2.465e-8` | `1.0e-4` | **PASS** |
 | `h2o_b3lyp_631gd_dipole` | Dipole | h2o | 6-31G(d) (`cartesian`) | `dipole_au` | `0.817935` | `0.817935` | `1.858e-8` | `1.0e-4` | **PASS** |
 | `h2o_rhf_sto3g_freq` | Freq | h2o_opt_pyscf | STO-3G (`cartesian`) | `freq_cm1` | `[2169.42, 4138.93, 4390.37]` | `[2169.38, 4138.95, 4390.38]` | `4.804e-2` | `1.0e0` | **PASS** |
-| `h2o_mp2_631gd` | MP2 | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.1990257173` | `-76.1990257172` | `8.841e-11` | `1.0e-6` | **PASS** |
-| `ch3_ump2_sto3g` | UMP2 | ch3 | STO-3G (`cartesian`) | `energy_ha` | `-39.1149970698` | `-39.1149970698` | `2.508e-12` | `1.0e-6` | **PASS** |
+| `h2o_mp2_631gd` | MP2 | h2o | 6-31G(d) (`cartesian`) | `energy_ha` | `-76.1990257173` | `-76.1990257172` | `8.836e-11` | `1.0e-6` | **PASS** |
+| `ch3_ump2_sto3g` | UMP2 | ch3 | STO-3G (`cartesian`) | `energy_ha` | `-39.1149970698` | `-39.1149970698` | `2.530e-12` | `1.0e-6` | **PASS** |
 | `h2o_ccsd_sto3g` | CCSD | h2o | STO-3G (`cartesian`) | `energy_ha` | `-75.0124545157` | `-75.0124545161` | `3.861e-10` | `1.0e-6` | **PASS** |
 | `hi_rhf_lanl2dz` | ECP/GenECP | hi | LANL2DZ (`cartesian`) | `energy_ha` | `-11.5283909357` | `-11.7260801421` | `1.977e-1` | `1.0e-5` | **KNOWN_MISMATCH** |
 | `ecp_diag_hi_lanl2dz` | ECP/GenECP (HI 1e/ECP diag) | hi | LANL2DZ (`cartesian`) | `ecp_diag` | `nelec=8` | `nelec=8, dS=4.24e-11, dH0=3.22e-11, dH1=3.63e2` | `3.631e2` | `1.0e-8` | **KNOWN_MISMATCH** |
 | `ecp_diag_i_lanl2dz` | ECP/GenECP (I atom 1e/ECP diag) | i_atom | LANL2DZ (`cartesian`) | `ecp_diag` | `nelec=7` | `nelec=7, dS=4.22e-15, dH0=5.24e-14, dH1=3.37e2` | `3.366e2` | `1.0e-8` | **KNOWN_MISMATCH** |
+| `ecp_params_i_lanl2dz` | ECP/GenECP (I atom ECP params) | i_atom | LANL2DZ (`cartesian`) | `ecp_params` | `pending` | `not run` | `-` | `1.0e-10` | **PENDING_REF** |
+| `ecp_diag_i_lanl2dz_local` | ECP/GenECP (I atom ablation: local) | i_atom | LANL2DZ (`cartesian`) | `ecp_diag` | `pending` | `not run` | `-` | `1.0e-8` | **PENDING_REF** |
+| `ecp_diag_i_lanl2dz_local_s` | ECP/GenECP (I atom ablation: local+s) | i_atom | LANL2DZ (`cartesian`) | `ecp_diag` | `pending` | `not run` | `-` | `1.0e-8` | **PENDING_REF** |
+| `ecp_diag_i_lanl2dz_local_sp` | ECP/GenECP (I atom ablation: local+s+p) | i_atom | LANL2DZ (`cartesian`) | `ecp_diag` | `pending` | `not run` | `-` | `1.0e-8` | **PENDING_REF** |

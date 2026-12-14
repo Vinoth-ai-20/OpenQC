@@ -83,9 +83,25 @@ pub fn export_dft_xc_grid_json(
 }
 
 /// Export 1-electron/ECP diagnostic data (electrons, core charges removed, basis counts,
-/// `S`, `T`, `V_ne`, `V_ecp` matrices, and eigenvalues) for `deck` as JSON (read-only).
+/// `S`, `T`, `V_ne`, `V_ecp` matrices, per-`l` `V_ecp` eigenvalues, ECP parameter table,
+/// and full Hamiltonian eigenvalues) for `deck` as JSON (read-only).
 pub fn export_ecp_diag_json(deck: &ParsedJobDeck) -> Result<String> {
-    let basis = load_deck_basis(deck, &deck.molecule)?;
+    export_ecp_diag_json_with_channels(deck, None)
+}
+
+/// Export 1-electron/ECP diagnostic data with an optional ECP angular-momentum channel
+/// filter (e.g. `Some(&[-1])` for local-only ablation). Export-only; does not alter SCF.
+pub fn export_ecp_diag_json_with_channels(
+    deck: &ParsedJobDeck,
+    channel_filter: Option<&[i32]>,
+) -> Result<String> {
+    let mut basis = load_deck_basis(deck, &deck.molecule)?;
+    if let Some(allowed) = channel_filter {
+        for ecp in &mut basis.ecps {
+            ecp.channels
+                .retain(|c| allowed.contains(&i32::from(c.angular_momentum)));
+        }
+    }
     let mol_eff = molecule_with_ecps(&basis, &deck.molecule)?;
     let ints = compute_one_electron_integrals(&mol_eff, &basis)?;
     let n_electrons = mol_eff.total_electrons()?;
@@ -97,7 +113,9 @@ pub fn export_ecp_diag_json(deck: &ParsedJobDeck) -> Result<String> {
 
     let mut basis_counts_per_am: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
-    for sh in &basis.shells {
+    let mut ao_indices_by_l: std::collections::BTreeMap<i32, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (sh_idx, sh) in basis.shells.iter().enumerate() {
         let label = match sh.angular_momentum.0 {
             0 => "S".to_string(),
             1 => "P".to_string(),
@@ -106,8 +124,67 @@ pub fn export_ecp_diag_json(deck: &ParsedJobDeck) -> Result<String> {
             4 => "G".to_string(),
             l => format!("L{l}"),
         };
-        *basis_counts_per_am.entry(label).or_insert(0) += sh.n_functions();
+        let n_fn = sh.n_functions();
+        *basis_counts_per_am.entry(label).or_insert(0) += n_fn;
+        let off = basis.shell_ao_offsets[sh_idx];
+        let entry = ao_indices_by_l
+            .entry(sh.angular_momentum.0 as i32)
+            .or_default();
+        for k in 0..n_fn {
+            entry.push(off + k);
+        }
     }
+
+    let mut v_ecp_per_l_eigenvalues: std::collections::BTreeMap<String, Vec<f64>> =
+        std::collections::BTreeMap::new();
+    for (l_val, indices) in &ao_indices_by_l {
+        let lbl = match l_val {
+            0 => "S".to_string(),
+            1 => "P".to_string(),
+            2 => "D".to_string(),
+            3 => "F".to_string(),
+            4 => "G".to_string(),
+            l => format!("L{l}"),
+        };
+        let m = indices.len();
+        let mut s_sub = Matrix64::zeros(m, m);
+        let mut v_sub = Matrix64::zeros(m, m);
+        for (r, &ir) in indices.iter().enumerate() {
+            for (c, &ic) in indices.iter().enumerate() {
+                s_sub.set(r, c, ints.overlap.get(ir, ic));
+                v_sub.set(r, c, ints.ecp.get(ir, ic));
+            }
+        }
+        let orth_l = s_sub.build_orthogonalizer(1.0e-10)?;
+        let v_orth = orth_l.x.transpose().matmul(&v_sub)?.matmul(&orth_l.x)?;
+        let evals = v_orth.symmetric_eigh()?.eigenvalues;
+        v_ecp_per_l_eigenvalues.insert(lbl, evals);
+    }
+
+    let ecp_parameters: Vec<Value> = basis
+        .ecps
+        .iter()
+        .map(|ecp| {
+            let mut chans: Vec<&basis_sets::EcpChannel> = ecp.channels.iter().collect();
+            chans.sort_by_key(|c| c.angular_momentum);
+            json!({
+                "atom_index": ecp.atom_index,
+                "n_core_electrons": ecp.n_core_electrons,
+                "channels": chans.iter().map(|c| {
+                    json!({
+                        "angular_momentum": c.angular_momentum,
+                        "terms": c.terms.iter().map(|t| {
+                            json!({
+                                "r_power": t.r_power,
+                                "exponent": t.exponent,
+                                "coefficient": t.coefficient,
+                            })
+                        }).collect::<Vec<_>>()
+                    })
+                }).collect::<Vec<_>>()
+            })
+        })
+        .collect();
 
     let mat_to_rows = |m: &Matrix64| -> Vec<Vec<f64>> {
         (0..m.nrows())
@@ -144,6 +221,8 @@ pub fn export_ecp_diag_json(deck: &ParsedJobDeck) -> Result<String> {
         "s_eigenvalues": s_eigenvalues,
         "h_no_ecp_eigenvalues": h_no_ecp_eigenvalues,
         "h_with_ecp_eigenvalues": h_with_ecp_eigenvalues,
+        "v_ecp_per_l_eigenvalues": v_ecp_per_l_eigenvalues,
+        "ecp_parameters": ecp_parameters,
     }))
     .map_err(|e| EngineError::Io(e.to_string()))
 }

@@ -1115,7 +1115,12 @@ mod tests {
             * (c_loc * radial_gaussian_integral(4, 2.0 * alpha_p + z_loc)
                 + c_p * radial_gaussian_integral(3, 2.0 * alpha_p + z_p));
         for i in 0..3 {
-            assert_rel_close(v_pp[i * 3 + i], exp_pp, 1.0e-12, &format!("combo <p_{i}|V|p_{i}>"));
+            assert_rel_close(
+                v_pp[i * 3 + i],
+                exp_pp,
+                1.0e-12,
+                &format!("combo <p_{i}|V|p_{i}>"),
+            );
         }
 
         let v_sp = shell_pair_ecp(&[ecp], &shell_s, &shell_p).unwrap();

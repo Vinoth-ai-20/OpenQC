@@ -753,3 +753,83 @@ reference_version = "pending"
 tolerance = 1e-8
 status = "known_mismatch"
 notes = "1e/ECP diag I/LANL2DZ: S & T+V_ne match (5e-14), T+V_ne+V_ecp |diff|=336.6 Eh > tol=1.0e-8 Eh"
+
+[[row]]
+id = "ecp_params_i_lanl2dz"
+feature = "ECP/GenECP (I atom ECP params)"
+method = "ROHF"
+basis = "LANL2DZ"
+convention = "cartesian"
+molecule = "i_atom"
+property = "ecp_params"
+speed = "fast"
+registry_key = "ECP/GenECP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-10
+status = "pending_ref"
+notes = "ECP parameter table comparison (I/LANL2DZ)"
+
+[[row]]
+id = "ecp_diag_i_lanl2dz_local"
+feature = "ECP/GenECP (I atom ablation: local)"
+method = "ROHF"
+basis = "LANL2DZ"
+convention = "cartesian"
+molecule = "i_atom"
+property = "ecp_diag"
+speed = "fast"
+registry_key = "ECP/GenECP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "ecp_local"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-8
+status = "pending_ref"
+notes = "ECP ablation I/LANL2DZ: local channel only"
+
+[[row]]
+id = "ecp_diag_i_lanl2dz_local_s"
+feature = "ECP/GenECP (I atom ablation: local+s)"
+method = "ROHF"
+basis = "LANL2DZ"
+convention = "cartesian"
+molecule = "i_atom"
+property = "ecp_diag"
+speed = "fast"
+registry_key = "ECP/GenECP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "ecp_local_s"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-8
+status = "pending_ref"
+notes = "ECP ablation I/LANL2DZ: local + s channels"
+
+[[row]]
+id = "ecp_diag_i_lanl2dz_local_sp"
+feature = "ECP/GenECP (I atom ablation: local+s+p)"
+method = "ROHF"
+basis = "LANL2DZ"
+convention = "cartesian"
+molecule = "i_atom"
+property = "ecp_diag"
+speed = "fast"
+registry_key = "ECP/GenECP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "ecp_local_sp"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-8
+status = "pending_ref"
+notes = "ECP ablation I/LANL2DZ: local + s + p channels"
