@@ -20,7 +20,7 @@
 
 1. **Scientific Correctness:**
    - *Basis Ordering & Normalization:* Spherical `5d 7f` vs. Cartesian `6d 10f` defaults (`6-31G(d)` uses `6d`, `def2-SVP` uses `5d`) and Gaussian `.fchk` MO coefficient ordering are cross-validated in `tests/phase7_interop.rs` and `validation/matrix.toml`.
-   - *DFT Grid Sensitivity:* Becke-Treutler-Lebedev `(99,590)` UltraFine grids are used by default; minor grid quadrature differences vs. PySCF on meta-GGA/RSH are bounded (`~1e-6`–`6e-5 Eh`).
+   - *DFT Grid Sensitivity & Functional Conventions:* Becke-Treutler-Lebedev `(99,590)` UltraFine grids are used by default; same-grid DFT functionals (`B3LYP`, `PBE`, `BLYP`, `PBE0`, `SVWN5`, `M06-2X`, `TPSS`, `wB97X-D`) match PySCF/LibXC to `~1e-13`–`4e-11 Eh`. TPSS uses $\mu = 0.21951$ as published in Tao, Perdew, Staroverov & Scuseria (PRL 91, 146401, 2003); programs using the unrounded $\beta\pi^2/3 \approx 0.21951497...$ differ by about `4e-6 Eh`.
 2. **Engineering & Cross-Platform:**
    - *Apple Silicon FP64 Gap:* Metal compute shaders lack native FP64; OpenQC keeps Apple Silicon on `CpuReference` SIMD `faer` rather than silently degrading to FP32.
 3. **Licensing & Independence Policy:**
