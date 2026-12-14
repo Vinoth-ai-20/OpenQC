@@ -211,6 +211,10 @@ fn cmd_run(args: &[String]) -> Result<()> {
     let mut log_path: Option<PathBuf> = None;
     let mut fchk_path: Option<PathBuf> = None;
     let mut ochk_path: Option<PathBuf> = None;
+    let mut export_grid_path: Option<PathBuf> = None;
+    let mut export_xc_grid_path: Option<PathBuf> = None;
+    let mut export_ecp_diag_path: Option<PathBuf> = None;
+    let mut ecp_channels_mode: Option<String> = None;
     let mut json_out = false;
     let mut backend_req = BackendRequest::Auto;
 
@@ -232,6 +236,24 @@ fn cmd_run(args: &[String]) -> Result<()> {
             "--ochk" => {
                 i += 1;
                 ochk_path = Some(PathBuf::from(require_arg(args, i, "--ochk")?));
+            }
+            "--export-grid" => {
+                i += 1;
+                export_grid_path = Some(PathBuf::from(require_arg(args, i, "--export-grid")?));
+            }
+            "--export-xc-grid" => {
+                i += 1;
+                export_xc_grid_path =
+                    Some(PathBuf::from(require_arg(args, i, "--export-xc-grid")?));
+            }
+            "--export-ecp-diag" => {
+                i += 1;
+                export_ecp_diag_path =
+                    Some(PathBuf::from(require_arg(args, i, "--export-ecp-diag")?));
+            }
+            "--ecp-channels" => {
+                i += 1;
+                ecp_channels_mode = Some(require_arg(args, i, "--ecp-channels")?.to_string());
             }
             "--json" => json_out = true,
             flag if flag.starts_with('-') => {
@@ -257,7 +279,46 @@ fn cmd_run(args: &[String]) -> Result<()> {
         .map_err(|e| EngineError::Io(format!("failed to read {}: {e}", in_path.display())))?;
 
     let steps = parse_multi_step_gjf(&raw)?;
+    if let Some(grid_path) = export_grid_path {
+        let json = job_runner::export_dft_grid_json(&steps[0]);
+        fs::write(&grid_path, json).map_err(|e| {
+            EngineError::Io(format!("failed to write grid {}: {e}", grid_path.display()))
+        })?;
+        return Ok(());
+    }
+    if let Some(ecp_diag_path) = export_ecp_diag_path {
+        let filter_vec: Option<Vec<i32>> = match ecp_channels_mode.as_deref() {
+            None | Some("all") => None,
+            Some("local") => Some(vec![-1]),
+            Some("local_s") => Some(vec![-1, 0]),
+            Some("local_sp") => Some(vec![-1, 0, 1]),
+            Some(other) => {
+                return Err(EngineError::UnsupportedFeature(format!(
+                    "unknown --ecp-channels value '{other}' (expected all|local|local_s|local_sp)"
+                )));
+            }
+        };
+        let json =
+            job_runner::export_ecp_diag_json_with_channels(&steps[0], filter_vec.as_deref())?;
+        fs::write(&ecp_diag_path, json).map_err(|e| {
+            EngineError::Io(format!(
+                "failed to write ECP diag {}: {e}",
+                ecp_diag_path.display()
+            ))
+        })?;
+        return Ok(());
+    }
     let backend = create_compute_backend(backend_req)?;
+    if let Some(xc_grid_path) = export_xc_grid_path {
+        let json = job_runner::export_dft_xc_grid_json(&steps[0], &*backend)?;
+        fs::write(&xc_grid_path, json).map_err(|e| {
+            EngineError::Io(format!(
+                "failed to write XC grid {}: {e}",
+                xc_grid_path.display()
+            ))
+        })?;
+        return Ok(());
+    }
 
     let stem = in_path
         .file_stem()

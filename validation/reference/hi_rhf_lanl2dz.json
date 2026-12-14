@@ -1,0 +1,9 @@
+{
+  "id": "hi_rhf_lanl2dz",
+  "property": "energy_ha",
+  "reference_value": -11.726080142136485,
+  "pyscf_version": "2.15.1",
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "script_sha256": "57f126eb6ca547a2d94bffc551ee7860ac87cd4ebc14f8ca6dba96b6d390dce1"
+}

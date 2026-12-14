@@ -1,0 +1,37 @@
+{
+  "id": "h2o_rhf_sto3g_freq",
+  "property": "freq_cm1",
+  "reference_value": [
+    2169.424390394212,
+    4138.93236261017,
+    4390.368108701261
+  ],
+  "pyscf_version": "2.15.1",
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "script_sha256": "57f126eb6ca547a2d94bffc551ee7860ac87cd4ebc14f8ca6dba96b6d390dce1",
+  "optimized_molecule": {
+    "charge": 0,
+    "multiplicity": 1,
+    "atoms": [
+      [
+        "O",
+        0.0,
+        1.3888897876461061e-15,
+        0.15002469026060267
+      ],
+      [
+        "H",
+        0.0,
+        0.7583310113215035,
+        -0.48553214903280106
+      ],
+      [
+        "H",
+        0.0,
+        -0.7583310113215048,
+        -0.4855321490328015
+      ]
+    ]
+  }
+}

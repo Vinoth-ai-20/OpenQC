@@ -1,0 +1,268 @@
+{
+  "id": "ecp_params_i_lanl2dz",
+  "property": "ecp_params",
+  "reference_value": {
+    "ecp_parameters": [
+      {
+        "atom_index": 0,
+        "n_core_electrons": 46,
+        "channels": [
+          {
+            "angular_momentum": -1,
+            "terms": [
+              {
+                "r_power": -2,
+                "exponent": 1.0715702,
+                "coefficient": -0.0747621
+              },
+              {
+                "r_power": -1,
+                "exponent": 44.1936028,
+                "coefficient": -30.0811224
+              },
+              {
+                "r_power": 0,
+                "exponent": 12.9367609,
+                "coefficient": -75.3722721
+              },
+              {
+                "r_power": 0,
+                "exponent": 3.1956412,
+                "coefficient": -22.0563758
+              },
+              {
+                "r_power": 0,
+                "exponent": 0.8589806,
+                "coefficient": -1.6979585
+              }
+            ]
+          },
+          {
+            "angular_momentum": 0,
+            "terms": [
+              {
+                "r_power": -2,
+                "exponent": 127.920267,
+                "coefficient": 2.9380036
+              },
+              {
+                "r_power": -1,
+                "exponent": 78.6211465,
+                "coefficient": 41.2471267
+              },
+              {
+                "r_power": 0,
+                "exponent": 36.5146237,
+                "coefficient": 287.8680095
+              },
+              {
+                "r_power": 0,
+                "exponent": 9.9065681,
+                "coefficient": 114.3758506
+              },
+              {
+                "r_power": 0,
+                "exponent": 1.9420086,
+                "coefficient": 37.6547714
+              }
+            ]
+          },
+          {
+            "angular_momentum": 1,
+            "terms": [
+              {
+                "r_power": -2,
+                "exponent": 13.0035304,
+                "coefficient": 2.222263
+              },
+              {
+                "r_power": -1,
+                "exponent": 76.0331404,
+                "coefficient": 39.4090831
+              },
+              {
+                "r_power": 0,
+                "exponent": 24.1961684,
+                "coefficient": 177.4075002
+              },
+              {
+                "r_power": 0,
+                "exponent": 6.4053433,
+                "coefficient": 77.9889462
+              },
+              {
+                "r_power": 0,
+                "exponent": 1.5851786,
+                "coefficient": 25.7547641
+              }
+            ]
+          },
+          {
+            "angular_momentum": 2,
+            "terms": [
+              {
+                "r_power": -2,
+                "exponent": 40.4278108,
+                "coefficient": 7.052436
+              },
+              {
+                "r_power": -1,
+                "exponent": 28.9084375,
+                "coefficient": 33.3041635
+              },
+              {
+                "r_power": 0,
+                "exponent": 15.6268936,
+                "coefficient": 186.9453875
+              },
+              {
+                "r_power": 0,
+                "exponent": 4.1442856,
+                "coefficient": 71.9688361
+              },
+              {
+                "r_power": 0,
+                "exponent": 0.9377235,
+                "coefficient": 9.3630657
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "pyscf_builtin_table": [
+    {
+      "atom_index": 0,
+      "n_core_electrons": 46,
+      "channels": [
+        {
+          "angular_momentum": -1,
+          "terms": [
+            {
+              "r_power": -2,
+              "exponent": 1.0715702,
+              "coefficient": -0.0747621
+            },
+            {
+              "r_power": -1,
+              "exponent": 44.1936028,
+              "coefficient": -30.0811224
+            },
+            {
+              "r_power": 0,
+              "exponent": 12.9367609,
+              "coefficient": -75.3722721
+            },
+            {
+              "r_power": 0,
+              "exponent": 3.1956412,
+              "coefficient": -22.0563758
+            },
+            {
+              "r_power": 0,
+              "exponent": 0.8589806,
+              "coefficient": -1.6979585
+            }
+          ]
+        },
+        {
+          "angular_momentum": 0,
+          "terms": [
+            {
+              "r_power": -2,
+              "exponent": 127.920267,
+              "coefficient": 2.9380036
+            },
+            {
+              "r_power": -1,
+              "exponent": 78.6211465,
+              "coefficient": 41.2471267
+            },
+            {
+              "r_power": 0,
+              "exponent": 36.5146237,
+              "coefficient": 287.8680095
+            },
+            {
+              "r_power": 0,
+              "exponent": 9.9065681,
+              "coefficient": 114.3758506
+            },
+            {
+              "r_power": 0,
+              "exponent": 1.9420086,
+              "coefficient": 37.6547714
+            }
+          ]
+        },
+        {
+          "angular_momentum": 1,
+          "terms": [
+            {
+              "r_power": -2,
+              "exponent": 13.0035304,
+              "coefficient": 2.222263
+            },
+            {
+              "r_power": -1,
+              "exponent": 76.0331404,
+              "coefficient": 39.4090831
+            },
+            {
+              "r_power": 0,
+              "exponent": 24.1961684,
+              "coefficient": 177.4075002
+            },
+            {
+              "r_power": 0,
+              "exponent": 6.4053433,
+              "coefficient": 77.9889462
+            },
+            {
+              "r_power": 0,
+              "exponent": 1.5851786,
+              "coefficient": 25.7547641
+            }
+          ]
+        },
+        {
+          "angular_momentum": 2,
+          "terms": [
+            {
+              "r_power": -2,
+              "exponent": 40.4278108,
+              "coefficient": 7.052436
+            },
+            {
+              "r_power": -1,
+              "exponent": 28.9084375,
+              "coefficient": 33.3041635
+            },
+            {
+              "r_power": 0,
+              "exponent": 15.6268936,
+              "coefficient": 186.9453875
+            },
+            {
+              "r_power": 0,
+              "exponent": 4.1442856,
+              "coefficient": 71.9688361
+            },
+            {
+              "r_power": 0,
+              "exponent": 0.9377235,
+              "coefficient": 9.3630657
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "builtin_vs_bse_max_abs_diff": 0.0,
+  "builtin_vs_bse_note": "matched_shape; max_abs_diff=0.000e+00",
+  "pyscf_version": "2.15.1",
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "script_sha256": "57f126eb6ca547a2d94bffc551ee7860ac87cd4ebc14f8ca6dba96b6d390dce1"
+}

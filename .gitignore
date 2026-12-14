@@ -9,3 +9,5 @@
 *.rwf
 Setup.exe
 tests/local-fixtures/
+
+__pycache__/

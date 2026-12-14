@@ -1,0 +1,55 @@
+name: Regenerate Validation References
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regenerate:
+    name: Generate PySCF + Psi4 References (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run validation Python unit tests
+        run: python3 -m unittest discover -s validation -p "test_*.py" -v
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          auto-update-conda: true
+          use-mamba: true
+          mamba-version: "*"
+          activate-environment: qc-refs
+          python-version: "3.11"
+          channels: conda-forge
+          channel-priority: strict
+      - name: Install PySCF, Psi4, NumPy, and PyBerny via conda-forge
+        shell: bash -el {0}
+        run: |
+          mamba install -y -c conda-forge pyscf psi4 numpy pyberny
+      - name: Build OpenQC release CLI
+        run: cargo build --release --bin openqc --locked
+      - name: Generate validation references
+        shell: bash -el {0}
+        run: |
+          set -o pipefail
+          python validation/generate_references.py 2>&1 | tee validation/generate_references.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-references
+          path: |
+            validation/reference/**
+            validation/VERSIONS.txt
+            validation/generate_references.log

@@ -12,6 +12,221 @@ pub mod telemetry;
 pub use log_stream::{StreamingLogWriter, write_file_atomic};
 pub use resources::RuntimeResourceBudget;
 
+/// Export the molecular DFT quadrature grid points (`coords_bohr`) and `weights` as JSON.
+#[must_use]
+pub fn export_dft_grid_json(deck: &ParsedJobDeck) -> String {
+    let grid = dft_core::MolecularGrid::build(&deck.molecule, deck.dft_grid);
+    let coords_bohr: Vec<[f64; 3]> = grid.points.iter().map(|p| p.coords_bohr).collect();
+    let weights: Vec<f64> = grid.points.iter().map(|p| p.weight).collect();
+    serde_json::json!({
+        "n_points": grid.points.len(),
+        "coords_bohr": coords_bohr,
+        "weights": weights,
+    })
+    .to_string()
+}
+
+/// Run converged DFT SCF for `deck` and export per-point `(rho, gamma, tau, weight, e_xc)` as JSON.
+pub fn export_dft_xc_grid_json(
+    deck: &ParsedJobDeck,
+    backend: &dyn ComputeBackend,
+) -> Result<String> {
+    let (functional, unrestricted) = match deck.method {
+        CalculationMethod::Dft {
+            functional,
+            unrestricted,
+        } => (functional, unrestricted),
+        _ => {
+            return Err(EngineError::UnsupportedFeature(
+                "--export-xc-grid requires a DFT method".into(),
+            ));
+        }
+    };
+    let basis = load_deck_basis(deck, &deck.molecule)?;
+    let mol_eff = molecule_with_ecps(&basis, &deck.molecule)?;
+    let dft_cfg = DftConfig {
+        functional,
+        grid: deck.dft_grid,
+        energy_tol: deck.scf_config.energy_tol,
+        density_rms_tol: deck.scf_config.density_rms_tol,
+        max_cycles: deck.scf_config.max_cycles,
+        eri_threshold: deck.scf_config.eri_threshold,
+        overlap_threshold: deck.scf_config.overlap_threshold,
+        diis_subspace: deck.scf_config.diis_subspace,
+        guess: deck.scf_config.guess,
+    };
+    let cancel = AtomicBool::new(false);
+    let dft = if unrestricted {
+        run_uks_with_ext(
+            &mol_eff,
+            &basis,
+            backend,
+            &dft_cfg,
+            None,
+            Some(&cancel),
+            |_| {},
+        )?
+    } else {
+        run_rks_with_ext(
+            &mol_eff,
+            &basis,
+            backend,
+            &dft_cfg,
+            None,
+            Some(&cancel),
+            |_| {},
+        )?
+    };
+    let export =
+        dft_core::export_dft_xc_grid_samples(&mol_eff, &basis, &dft, dft_cfg.grid, backend)?;
+    serde_json::to_string(&export).map_err(|e| EngineError::Io(e.to_string()))
+}
+
+/// Export 1-electron/ECP diagnostic data (electrons, core charges removed, basis counts,
+/// `S`, `T`, `V_ne`, `V_ecp` matrices, per-`l` `V_ecp` eigenvalues, ECP parameter table,
+/// and full Hamiltonian eigenvalues) for `deck` as JSON (read-only).
+pub fn export_ecp_diag_json(deck: &ParsedJobDeck) -> Result<String> {
+    export_ecp_diag_json_with_channels(deck, None)
+}
+
+/// Export 1-electron/ECP diagnostic data with an optional ECP angular-momentum channel
+/// filter (e.g. `Some(&[-1])` for local-only ablation). Export-only; does not alter SCF.
+pub fn export_ecp_diag_json_with_channels(
+    deck: &ParsedJobDeck,
+    channel_filter: Option<&[i32]>,
+) -> Result<String> {
+    let mut basis = load_deck_basis(deck, &deck.molecule)?;
+    if let Some(allowed) = channel_filter {
+        for ecp in &mut basis.ecps {
+            ecp.channels
+                .retain(|c| allowed.contains(&i32::from(c.angular_momentum)));
+        }
+    }
+    let mol_eff = molecule_with_ecps(&basis, &deck.molecule)?;
+    let ints = compute_one_electron_integrals(&mol_eff, &basis)?;
+    let n_electrons = mol_eff.total_electrons()?;
+    let core_charge_removed_per_atom: Vec<f64> = mol_eff
+        .atoms
+        .iter()
+        .map(|a| f64::from(a.element.atomic_number) - a.nuclear_charge)
+        .collect();
+
+    let mut basis_counts_per_am: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut ao_indices_by_l: std::collections::BTreeMap<i32, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (sh_idx, sh) in basis.shells.iter().enumerate() {
+        let label = match sh.angular_momentum.0 {
+            0 => "S".to_string(),
+            1 => "P".to_string(),
+            2 => "D".to_string(),
+            3 => "F".to_string(),
+            4 => "G".to_string(),
+            l => format!("L{l}"),
+        };
+        let n_fn = sh.n_functions();
+        *basis_counts_per_am.entry(label).or_insert(0) += n_fn;
+        let off = basis.shell_ao_offsets[sh_idx];
+        let entry = ao_indices_by_l
+            .entry(sh.angular_momentum.0 as i32)
+            .or_default();
+        for k in 0..n_fn {
+            entry.push(off + k);
+        }
+    }
+
+    let mut v_ecp_per_l_eigenvalues: std::collections::BTreeMap<String, Vec<f64>> =
+        std::collections::BTreeMap::new();
+    for (l_val, indices) in &ao_indices_by_l {
+        let lbl = match l_val {
+            0 => "S".to_string(),
+            1 => "P".to_string(),
+            2 => "D".to_string(),
+            3 => "F".to_string(),
+            4 => "G".to_string(),
+            l => format!("L{l}"),
+        };
+        let m = indices.len();
+        let mut s_sub = Matrix64::zeros(m, m);
+        let mut v_sub = Matrix64::zeros(m, m);
+        for (r, &ir) in indices.iter().enumerate() {
+            for (c, &ic) in indices.iter().enumerate() {
+                s_sub.set(r, c, ints.overlap.get(ir, ic));
+                v_sub.set(r, c, ints.ecp.get(ir, ic));
+            }
+        }
+        let orth_l = s_sub.build_orthogonalizer(1.0e-10)?;
+        let v_orth = orth_l.x.transpose().matmul(&v_sub)?.matmul(&orth_l.x)?;
+        let evals = v_orth.symmetric_eigh()?.eigenvalues;
+        v_ecp_per_l_eigenvalues.insert(lbl, evals);
+    }
+
+    let ecp_parameters: Vec<Value> = basis
+        .ecps
+        .iter()
+        .map(|ecp| {
+            let mut chans: Vec<&basis_sets::EcpChannel> = ecp.channels.iter().collect();
+            chans.sort_by_key(|c| c.angular_momentum);
+            json!({
+                "atom_index": ecp.atom_index,
+                "n_core_electrons": ecp.n_core_electrons,
+                "channels": chans.iter().map(|c| {
+                    json!({
+                        "angular_momentum": c.angular_momentum,
+                        "terms": c.terms.iter().map(|t| {
+                            json!({
+                                "r_power": t.r_power,
+                                "exponent": t.exponent,
+                                "coefficient": t.coefficient,
+                            })
+                        }).collect::<Vec<_>>()
+                    })
+                }).collect::<Vec<_>>()
+            })
+        })
+        .collect();
+
+    let mat_to_rows = |m: &Matrix64| -> Vec<Vec<f64>> {
+        (0..m.nrows())
+            .map(|r| (0..m.ncols()).map(|c| m.get(r, c)).collect())
+            .collect()
+    };
+
+    let s_eigenvalues = ints.overlap.symmetric_eigh()?.eigenvalues;
+    let orth = ints.overlap.build_orthogonalizer(1.0e-10)?;
+    let xt = orth.x.transpose();
+
+    let mut h_no_ecp = Matrix64::zeros(ints.kinetic.nrows(), ints.kinetic.ncols());
+    let mut h_with_ecp = Matrix64::zeros(ints.kinetic.nrows(), ints.kinetic.ncols());
+    for r in 0..ints.kinetic.nrows() {
+        for c in 0..ints.kinetic.ncols() {
+            let tv = ints.kinetic.get(r, c) + ints.nuclear.get(r, c);
+            h_no_ecp.set(r, c, tv);
+            h_with_ecp.set(r, c, tv + ints.ecp.get(r, c));
+        }
+    }
+    let h_no_ecp_orth = xt.matmul(&h_no_ecp)?.matmul(&orth.x)?;
+    let h_with_ecp_orth = xt.matmul(&h_with_ecp)?.matmul(&orth.x)?;
+    let h_no_ecp_eigenvalues = h_no_ecp_orth.symmetric_eigh()?.eigenvalues;
+    let h_with_ecp_eigenvalues = h_with_ecp_orth.symmetric_eigh()?.eigenvalues;
+
+    serde_json::to_string(&serde_json::json!({
+        "n_electrons": n_electrons,
+        "core_charge_removed_per_atom": core_charge_removed_per_atom,
+        "basis_counts_per_am": basis_counts_per_am,
+        "overlap_s": mat_to_rows(&ints.overlap),
+        "kinetic_t": mat_to_rows(&ints.kinetic),
+        "nuclear_v_ne": mat_to_rows(&ints.nuclear),
+        "ecp_v_ecp": mat_to_rows(&ints.ecp),
+        "s_eigenvalues": s_eigenvalues,
+        "h_no_ecp_eigenvalues": h_no_ecp_eigenvalues,
+        "h_with_ecp_eigenvalues": h_with_ecp_eigenvalues,
+        "v_ecp_per_l_eigenvalues": v_ecp_per_l_eigenvalues,
+        "ecp_parameters": ecp_parameters,
+    }))
+    .map_err(|e| EngineError::Io(e.to_string()))
+}
+
 use basis_sets::{BasisSet, load_builtin_basis, parse_gen_basis_and_ecp};
 use compute_backend::{BackendRequest, ComputeBackend, GpuTelemetry};
 use correlation_methods::{
@@ -350,7 +565,7 @@ pub fn execute_multi_step_deck_with_options(
         wall_secs,
         pid: Some(std::process::id()),
     });
-    let completed_telemetry = tel_rx.recv_timeout(Duration::from_secs(5)).ok();
+    let completed_telemetry = tel_rx.recv_timeout(Duration::from_secs(15)).ok();
 
     if let Err(err) = step_result {
         if let Some(lw) = log_writer {
@@ -433,6 +648,16 @@ fn execute_deck_with_control(
         Ok(())
     };
     wait_ctrl(true)?;
+
+    if !matches!(deck.job_kind, JobKind::SinglePoint) {
+        let basis = load_deck_basis(deck, &deck.molecule)?;
+        if !basis.ecps.is_empty() {
+            return Err(EngineError::UnsupportedFeature(
+                "ECP nuclear derivatives are not wired into gradients, Opt, Freq, Scan, TS, or IRC yet; only ECP single-point energies are supported"
+                    .to_string(),
+            ));
+        }
+    }
 
     let mut executed = match deck.job_kind {
         JobKind::SinglePoint | JobKind::Force => {
@@ -2277,6 +2502,24 @@ mod acceptance_tests {
                 1
             );
             let _ = std::fs::remove_file(&fail_log);
+        }
+    }
+
+    #[test]
+    fn ecp_gradients_opt_freq_irc_return_unsupported_feature() {
+        let backend = compute_backend::CpuReferenceBackend::detect();
+        let mut noop = |_: ProgressEvent<'_>| {};
+        for kw in ["Force", "Opt", "Freq", "IRC"] {
+            let gjf = format!(
+                "#P RHF/LANL2DZ {kw}\n\nHI ECP {kw}\n\n0 1\nI 0.0 0.0 0.0\nH 0.0 0.0 1.609\n\n"
+            );
+            let deck = input_parser::parse_gjf(&gjf).expect("parse HI LANL2DZ deck");
+            let res = execute_deck(&deck, &backend, None, &mut noop);
+            assert!(
+                matches!(res, Err(EngineError::UnsupportedFeature(_))),
+                "Expected UnsupportedFeature for HI/LANL2DZ {kw}, got {:?}",
+                res.err()
+            );
         }
     }
 }

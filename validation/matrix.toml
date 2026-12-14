@@ -1,0 +1,835 @@
+# OpenQC Validation Matrix
+# Reference values are stored in validation/reference/<id>.json by validation/generate_references.py
+# (never manually typed or copied from docs/memory).
+
+# --- HF Energies ---
+
+[[row]]
+id = "h2o_rhf_631gd"
+feature = "RHF"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF+Psi4"
+reference_version = "pending"
+tolerance = 1e-6
+status = "validated"
+notes = "Closed-shell RHF/6-31G(d) water total energy"
+
+[[row]]
+id = "benzene_rhf_sto3g"
+feature = "RHF"
+method = "RHF"
+basis = "STO-3G"
+convention = "cartesian"
+molecule = "benzene"
+property = "energy_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF+Psi4"
+reference_version = "pending"
+tolerance = 1e-6
+status = "validated"
+notes = "Aromatic benzene RHF/STO-3G total energy"
+
+[[row]]
+id = "benzene_rhf_631gd"
+feature = "RHF"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "benzene"
+property = "energy_ha"
+speed = "slow"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF+Psi4"
+reference_version = "pending"
+tolerance = 1e-6
+status = "validated"
+notes = "Benzene RHF/6-31G(d) slow benchmark"
+
+[[row]]
+id = "ch3_uhf_631gd"
+feature = "UHF"
+method = "UHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "ch3"
+property = "energy_ha"
+speed = "fast"
+registry_key = "UHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF+Psi4"
+reference_version = "pending"
+tolerance = 1e-6
+status = "validated"
+notes = "Open-shell doublet CH3 UHF/6-31G(d)"
+
+[[row]]
+id = "ch3_rohf_631gd"
+feature = "ROHF"
+method = "ROHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "ch3"
+property = "energy_ha"
+speed = "fast"
+registry_key = "ROHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF+Psi4"
+reference_version = "pending"
+tolerance = 1e-6
+status = "validated"
+notes = "Open-shell doublet CH3 ROHF/6-31G(d)"
+
+[[row]]
+id = "oh_minus_rhf_631gd"
+feature = "RHF"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "oh_minus"
+property = "energy_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF+Psi4"
+reference_version = "pending"
+tolerance = 1e-6
+status = "validated"
+notes = "Charged anion OH- RHF/6-31G(d)"
+
+[[row]]
+id = "h2o_rhf_631plusgd"
+feature = "RHF"
+method = "RHF"
+basis = "6-31+G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF+Psi4"
+reference_version = "pending"
+tolerance = 1e-6
+status = "validated"
+notes = "Diffuse basis H2O RHF/6-31+G(d)"
+
+[[row]]
+id = "co_rhf_def2svp"
+feature = "RHF"
+method = "RHF"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "co"
+property = "energy_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF+Psi4"
+reference_version = "pending"
+tolerance = 1e-6
+status = "validated"
+notes = "Linear molecule CO RHF/def2-SVP (5d spherical)"
+
+# --- DFT Same-Grid Energies (tolerance 1e-7 Eh) ---
+
+[[row]]
+id = "h2o_b3lyp_631gd_coarse_grid"
+feature = "B3LYP (coarse same-grid control)"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "B3LYP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "coarse_same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-8
+status = "validated"
+notes = "Coarse-grid same-grid control; proves exported grid mechanism"
+
+[[row]]
+id = "h2o_b3lyp_631gd_same_grid"
+feature = "B3LYP"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "B3LYP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "validated"
+notes = "PySCF evaluated on exported OpenQC grid points and weights"
+
+[[row]]
+id = "h2o_pbe_631gd_same_grid"
+feature = "PBE"
+method = "PBE"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "PBE"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "validated"
+notes = "PySCF evaluated on exported OpenQC grid points and weights"
+
+[[row]]
+id = "h2o_blyp_631gd_same_grid"
+feature = "BLYP"
+method = "BLYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "BLYP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "validated"
+notes = "PySCF evaluated on exported OpenQC grid points and weights"
+
+[[row]]
+id = "h2o_pbe0_631gd_same_grid"
+feature = "PBE0"
+method = "PBE0"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "PBE0"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "validated"
+notes = "PySCF evaluated on exported OpenQC grid points and weights"
+
+[[row]]
+id = "h2o_svwn5_631gd_same_grid"
+feature = "SVWN5"
+method = "SVWN5"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "SVWN5"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "validated"
+notes = "PySCF evaluated on exported OpenQC grid points and weights"
+
+[[row]]
+id = "h2o_tpss_631gd_same_grid"
+feature = "TPSS"
+method = "TPSS"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "TPSS"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "validated"
+notes = "Same-grid TPSS (MU=0.21951 per PRL 91, 146401)"
+
+[[row]]
+id = "h2o_m062x_631gd_same_grid"
+feature = "M06-2X"
+method = "M06-2X"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "M06-2X"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "validated"
+notes = "PySCF evaluated on exported OpenQC grid points and weights"
+
+[[row]]
+id = "h2o_wb97xd_631gd_same_grid"
+feature = "wB97X-D"
+method = "wB97X-D"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "wB97X-D"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "validated"
+notes = "PySCF evaluated on exported OpenQC grid points and weights"
+
+# --- DFT Converged-Grid Energies (tolerance 1e-5 Eh) ---
+
+[[row]]
+id = "h2o_b3lyp_631gd_conv_grid"
+feature = "B3LYP"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "B3LYP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "validated"
+notes = "Independent (99,590) unpruned grids in both programs"
+
+[[row]]
+id = "h2o_pbe_631gd_conv_grid"
+feature = "PBE"
+method = "PBE"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "PBE"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "validated"
+notes = "Independent (99,590) unpruned grids in both programs"
+
+[[row]]
+id = "h2o_blyp_631gd_conv_grid"
+feature = "BLYP"
+method = "BLYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "BLYP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "validated"
+notes = "Independent (99,590) unpruned grids in both programs"
+
+[[row]]
+id = "h2o_pbe0_631gd_conv_grid"
+feature = "PBE0"
+method = "PBE0"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "PBE0"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "validated"
+notes = "Independent (99,590) unpruned grids in both programs"
+
+[[row]]
+id = "h2o_svwn5_631gd_conv_grid"
+feature = "SVWN5"
+method = "SVWN5"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "SVWN5"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "validated"
+notes = "Independent (99,590) unpruned grids in both programs"
+
+[[row]]
+id = "h2o_tpss_631gd_conv_grid"
+feature = "TPSS"
+method = "TPSS"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "TPSS"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "validated"
+notes = "Independent (99,590) unpruned grids in both programs"
+
+[[row]]
+id = "h2o_m062x_631gd_conv_grid"
+feature = "M06-2X"
+method = "M06-2X"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "M06-2X"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "validated"
+notes = "Independent (99,590) unpruned grids in both programs"
+
+[[row]]
+id = "h2o_wb97xd_631gd_conv_grid"
+feature = "wB97X-D"
+method = "wB97X-D"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "wB97X-D"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "validated"
+notes = "Independent (99,590) unpruned grids in both programs"
+
+[[row]]
+id = "ch3_ub3lyp_631gd_conv_grid"
+feature = "UB3LYP"
+method = "UB3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "ch3"
+property = "energy_ha"
+speed = "fast"
+registry_key = "UB3LYP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "validated"
+notes = "Open-shell doublet CH3 UB3LYP/6-31G(d)"
+
+# --- Gradients, Dipoles, Frequencies ---
+
+[[row]]
+id = "h2o_rhf_631gd_grad"
+feature = "Force"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "gradient_max_ha_bohr"
+speed = "fast"
+registry_key = "Force"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "validated"
+notes = "Max component |dG| of analytical RHF/6-31G(d) gradient"
+
+[[row]]
+id = "h2o_b3lyp_631gd_grad"
+feature = "Force"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "gradient_max_ha_bohr"
+speed = "fast"
+registry_key = "Force"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "matched"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "validated"
+notes = "Analytical B3LYP/6-31G(d) gradient with PySCF grid_response=True"
+
+[[row]]
+id = "h2o_rhf_631gd_dipole"
+feature = "Dipole"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "dipole_au"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-4
+status = "validated"
+notes = "RHF/6-31G(d) electric dipole norm in atomic units"
+
+[[row]]
+id = "h2o_b3lyp_631gd_dipole"
+feature = "Dipole"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "dipole_au"
+speed = "fast"
+registry_key = "B3LYP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-4
+status = "validated"
+notes = "B3LYP/6-31G(d) electric dipole norm in atomic units"
+
+[[row]]
+id = "h2o_rhf_sto3g_freq"
+feature = "Freq"
+method = "RHF"
+basis = "STO-3G"
+convention = "cartesian"
+molecule = "h2o_opt_pyscf"
+property = "freq_cm1"
+speed = "fast"
+registry_key = "Freq"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1.0
+status = "validated"
+notes = "Harmonic vibrational frequencies at PySCF-optimized RHF/STO-3G geometry"
+
+# --- Correlation ---
+
+[[row]]
+id = "h2o_mp2_631gd"
+feature = "MP2"
+method = "MP2"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "MP2"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF+Psi4"
+reference_version = "pending"
+tolerance = 1e-6
+status = "validated"
+notes = "Full MP2/6-31G(d) total energy"
+
+[[row]]
+id = "ch3_ump2_sto3g"
+feature = "UMP2"
+method = "UMP2"
+basis = "STO-3G"
+convention = "cartesian"
+molecule = "ch3"
+property = "energy_ha"
+speed = "fast"
+registry_key = "UMP2"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF+Psi4"
+reference_version = "pending"
+tolerance = 1e-6
+status = "validated"
+notes = "Open-shell UMP2/STO-3G total energy"
+
+[[row]]
+id = "h2o_ccsd_sto3g"
+feature = "CCSD"
+method = "CCSD"
+basis = "STO-3G"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "CCSD"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF+Psi4"
+reference_version = "pending"
+tolerance = 1e-6
+status = "validated"
+notes = "RHF-CCSD/STO-3G total energy"
+
+# --- Heavy-Element / ECP (Experimental) ---
+
+[[row]]
+id = "hi_rhf_lanl2dz"
+feature = "ECP/GenECP"
+method = "RHF"
+basis = "LANL2DZ"
+convention = "cartesian"
+molecule = "hi"
+property = "energy_ha"
+speed = "fast"
+registry_key = "ECP/GenECP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "validated"
+notes = "reference generator bug (BSE to PySCF ECP layout) fixed; OpenQC unchanged; measured diff=1.830e-13 <= tol=1.0e-5 (2026-12-14)"
+
+[[row]]
+id = "ecp_diag_hi_lanl2dz"
+feature = "ECP/GenECP (HI 1e/ECP diag)"
+method = "RHF"
+basis = "LANL2DZ"
+convention = "cartesian"
+molecule = "hi"
+property = "ecp_diag"
+speed = "fast"
+registry_key = "ECP/GenECP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-8
+status = "validated"
+notes = "reference generator bug (BSE to PySCF ECP layout) fixed; OpenQC unchanged; measured diff=4.238e-11 <= tol=1.0e-8 (2026-12-14)"
+
+[[row]]
+id = "ecp_diag_i_lanl2dz"
+feature = "ECP/GenECP (I atom 1e/ECP diag)"
+method = "ROHF"
+basis = "LANL2DZ"
+convention = "cartesian"
+molecule = "i_atom"
+property = "ecp_diag"
+speed = "fast"
+registry_key = "ECP/GenECP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-8
+status = "validated"
+notes = "reference generator bug (BSE to PySCF ECP layout) fixed; OpenQC unchanged; measured diff=1.998e-13 <= tol=1.0e-8 (2026-12-14)"
+
+[[row]]
+id = "ecp_params_i_lanl2dz"
+feature = "ECP/GenECP (I atom ECP params)"
+method = "ROHF"
+basis = "LANL2DZ"
+convention = "cartesian"
+molecule = "i_atom"
+property = "ecp_params"
+speed = "fast"
+registry_key = "ECP/GenECP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-10
+status = "pending_ref"
+notes = "ECP parameter table comparison (I/LANL2DZ)"
+
+[[row]]
+id = "ecp_diag_i_lanl2dz_local"
+feature = "ECP/GenECP (I atom ablation: local)"
+method = "ROHF"
+basis = "LANL2DZ"
+convention = "cartesian"
+molecule = "i_atom"
+property = "ecp_diag"
+speed = "fast"
+registry_key = "ECP/GenECP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "ecp_local"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-8
+status = "pending_ref"
+notes = "ECP ablation I/LANL2DZ: local channel only"
+
+[[row]]
+id = "ecp_diag_i_lanl2dz_local_s"
+feature = "ECP/GenECP (I atom ablation: local+s)"
+method = "ROHF"
+basis = "LANL2DZ"
+convention = "cartesian"
+molecule = "i_atom"
+property = "ecp_diag"
+speed = "fast"
+registry_key = "ECP/GenECP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "ecp_local_s"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-8
+status = "pending_ref"
+notes = "ECP ablation I/LANL2DZ: local + s channels"
+
+[[row]]
+id = "ecp_diag_i_lanl2dz_local_sp"
+feature = "ECP/GenECP (I atom ablation: local+s+p)"
+method = "ROHF"
+basis = "LANL2DZ"
+convention = "cartesian"
+molecule = "i_atom"
+property = "ecp_diag"
+speed = "fast"
+registry_key = "ECP/GenECP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "ecp_local_sp"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-8
+status = "pending_ref"
+notes = "ECP ablation I/LANL2DZ: local + s + p channels"

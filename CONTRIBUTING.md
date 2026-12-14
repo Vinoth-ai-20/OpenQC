@@ -14,5 +14,5 @@ Every contribution touching integrals, SCF, DFT, gradients, geometry optimizatio
 
 1. `cargo clippy --workspace --all-targets -- -D warnings`
 2. `cargo test --workspace`
-3. Finite-difference derivative verification and `python scripts/validate_against_pyscf.py` parity checks where applicable.
+3. Finite-difference derivative verification and `cargo test -p validation-runner` parity checks where applicable.
 4. Honest updates to [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).

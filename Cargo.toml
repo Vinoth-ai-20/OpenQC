@@ -20,10 +20,11 @@ members = [
     "crates/engine-cli",
     "crates/openqc-gui",
     "crates/validation-fixtures",
+    "crates/validation-runner",
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -39,22 +40,22 @@ serde_json = "1.0"
 thiserror = "2.0"
 tracing = "0.1"
 
-quantum-types = { path = "crates/quantum-types", version = "0.1.0" }
-molecule-model = { path = "crates/molecule-model", version = "0.1.0" }
-basis-sets = { path = "crates/basis-sets", version = "0.1.0" }
-linear-algebra = { path = "crates/linear-algebra", version = "0.1.0" }
-compute-backend = { path = "crates/compute-backend", version = "0.1.0" }
-molecular-integrals = { path = "crates/molecular-integrals", version = "0.1.0" }
-scf-core = { path = "crates/scf-core", version = "0.1.0" }
-dft-core = { path = "crates/dft-core", version = "0.1.0" }
-gradients = { path = "crates/gradients", version = "0.1.0" }
-geometry-optimizer = { path = "crates/geometry-optimizer", version = "0.1.0" }
-vibrations = { path = "crates/vibrations", version = "0.1.0" }
-correlation-methods = { path = "crates/correlation-methods", version = "0.1.0" }
-solvation = { path = "crates/solvation", version = "0.1.0" }
-input-parser = { path = "crates/input-parser", version = "0.1.0" }
-output-writer = { path = "crates/output-writer", version = "0.1.0" }
-job-runner = { path = "crates/job-runner", version = "0.1.0" }
+quantum-types = { path = "crates/quantum-types", version = "0.1.1" }
+molecule-model = { path = "crates/molecule-model", version = "0.1.1" }
+basis-sets = { path = "crates/basis-sets", version = "0.1.1" }
+linear-algebra = { path = "crates/linear-algebra", version = "0.1.1" }
+compute-backend = { path = "crates/compute-backend", version = "0.1.1" }
+molecular-integrals = { path = "crates/molecular-integrals", version = "0.1.1" }
+scf-core = { path = "crates/scf-core", version = "0.1.1" }
+dft-core = { path = "crates/dft-core", version = "0.1.1" }
+gradients = { path = "crates/gradients", version = "0.1.1" }
+geometry-optimizer = { path = "crates/geometry-optimizer", version = "0.1.1" }
+vibrations = { path = "crates/vibrations", version = "0.1.1" }
+correlation-methods = { path = "crates/correlation-methods", version = "0.1.1" }
+solvation = { path = "crates/solvation", version = "0.1.1" }
+input-parser = { path = "crates/input-parser", version = "0.1.1" }
+output-writer = { path = "crates/output-writer", version = "0.1.1" }
+job-runner = { path = "crates/job-runner", version = "0.1.1" }
 
 [profile.release]
 lto = "thin"

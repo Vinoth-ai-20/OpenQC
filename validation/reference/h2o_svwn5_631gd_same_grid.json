@@ -1,0 +1,24 @@
+{
+  "id": "h2o_svwn5_631gd_same_grid",
+  "property": "energy_ha",
+  "reference_value": -75.84438330523645,
+  "pyscf_version": "2.15.1",
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "script_sha256": "57f126eb6ca547a2d94bffc551ee7860ac87cd4ebc14f8ca6dba96b6d390dce1",
+  "scf_summary": {
+    "e1": -123.05750173311324,
+    "coul": 46.79307972648338,
+    "exc": -8.769690149129648,
+    "nuc": 9.18972885052306,
+    "e_disp": 0.0
+  },
+  "real_density_xc_check": {
+    "n_points": 173017,
+    "openqc_xc_energy_ha": -8.769690142072047,
+    "libxc_xc_energy_ha": -8.769690149586118,
+    "abs_diff_ha": 7.514071143077672e-09,
+    "openqc_nuclear_repulsion_ha": 9.189728850227835,
+    "openqc_total_energy_ha": -75.8443833052383
+  }
+}
