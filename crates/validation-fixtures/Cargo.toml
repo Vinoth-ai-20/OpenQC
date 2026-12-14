@@ -1,0 +1,19 @@
+[package]
+name = "validation-fixtures"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Standard molecular geometries, reference invariants, and integral validation suites."
+
+[dependencies]
+molecule-model.workspace = true
+quantum-types.workspace = true
+
+[dev-dependencies]
+basis-sets.workspace = true
+compute-backend.workspace = true
+input-parser.workspace = true
+linear-algebra.workspace = true
+molecular-integrals.workspace = true
+output-writer.workspace = true
+scf-core.workspace = true

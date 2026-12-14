@@ -1,0 +1,61 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/quantum-types",
+    "crates/molecule-model",
+    "crates/basis-sets",
+    "crates/linear-algebra",
+    "crates/compute-backend",
+    "crates/molecular-integrals",
+    "crates/scf-core",
+    "crates/dft-core",
+    "crates/gradients",
+    "crates/geometry-optimizer",
+    "crates/vibrations",
+    "crates/correlation-methods",
+    "crates/solvation",
+    "crates/input-parser",
+    "crates/output-writer",
+    "crates/job-runner",
+    "crates/engine-cli",
+    "crates/openqc-gui",
+    "crates/validation-fixtures",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "clipboard", "x11", "wayland"] }
+egui = "0.37.0"
+egui_plot = "0.38.0"
+faer = "0.22"
+rayon = "1.12"
+rfd = "0.18.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tracing = "0.1"
+
+quantum-types = { path = "crates/quantum-types", version = "0.1.0" }
+molecule-model = { path = "crates/molecule-model", version = "0.1.0" }
+basis-sets = { path = "crates/basis-sets", version = "0.1.0" }
+linear-algebra = { path = "crates/linear-algebra", version = "0.1.0" }
+compute-backend = { path = "crates/compute-backend", version = "0.1.0" }
+molecular-integrals = { path = "crates/molecular-integrals", version = "0.1.0" }
+scf-core = { path = "crates/scf-core", version = "0.1.0" }
+dft-core = { path = "crates/dft-core", version = "0.1.0" }
+gradients = { path = "crates/gradients", version = "0.1.0" }
+geometry-optimizer = { path = "crates/geometry-optimizer", version = "0.1.0" }
+vibrations = { path = "crates/vibrations", version = "0.1.0" }
+correlation-methods = { path = "crates/correlation-methods", version = "0.1.0" }
+solvation = { path = "crates/solvation", version = "0.1.0" }
+input-parser = { path = "crates/input-parser", version = "0.1.0" }
+output-writer = { path = "crates/output-writer", version = "0.1.0" }
+job-runner = { path = "crates/job-runner", version = "0.1.0" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

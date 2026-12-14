@@ -1,0 +1,11 @@
+/target/
+**/*.rs.bk
+*.exe
+*.msi
+*.pdf
+*.ochk
+*.chk
+*.skr
+*.rwf
+Setup.exe
+tests/local-fixtures/

@@ -1,0 +1,18 @@
+[package]
+name = "dft-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Kohn-Sham DFT (RKS/UKS), Becke-Lebedev molecular grids, and pure-Rust LDA/GGA/hybrid XC functionals."
+
+[dependencies]
+basis-sets.workspace = true
+compute-backend.workspace = true
+linear-algebra.workspace = true
+molecular-integrals.workspace = true
+molecule-model.workspace = true
+quantum-types.workspace = true
+rayon.workspace = true
+scf-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "compute-backend"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Capability-based compute backend abstractions and CPU FP64 reference backend."
+
+[dependencies]
+linear-algebra.workspace = true
+quantum-types.workspace = true
+rayon.workspace = true
+serde.workspace = true
+tracing.workspace = true

@@ -1,0 +1,11 @@
+[package]
+name = "linear-algebra"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust FP64 matrix algebra, symmetric eigensolvers, and canonical S^-1/2 orthogonalization."
+
+[dependencies]
+faer.workspace = true
+quantum-types.workspace = true
+rayon.workspace = true

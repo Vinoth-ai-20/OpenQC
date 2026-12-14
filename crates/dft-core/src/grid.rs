@@ -1,0 +1,213 @@
+//! Becke-Lebedev molecular quadrature grids (Treutler-Ahlrichs M4 radial + Lebedev angular + Becke Voronoi weights).
+
+use std::sync::OnceLock;
+
+use molecule_model::Molecule;
+use serde::{Deserialize, Serialize};
+
+const LEBEDEV_DATA_JSON: &str = include_str!("../data/lebedev_grids.json");
+
+#[derive(Deserialize)]
+struct LebedevTables {
+    treutler_xi: Vec<f64>,
+    bragg_radii_bohr: Vec<f64>,
+    lebedev: std::collections::HashMap<String, Vec<[f64; 4]>>,
+}
+
+fn tables() -> &'static LebedevTables {
+    static TABLES: OnceLock<LebedevTables> = OnceLock::new();
+    TABLES.get_or_init(|| {
+        serde_json::from_str(LEBEDEV_DATA_JSON).expect("valid embedded lebedev_grids.json")
+    })
+}
+
+pub(crate) fn bragg_radii() -> &'static [f64] {
+    &tables().bragg_radii_bohr
+}
+
+/// Lookup an embedded Lebedev unit sphere (`[[x, y, z, weight]; n_ang]`, weights normalized to sum to 1.0).
+#[must_use]
+pub fn lebedev_sphere(n_ang: usize) -> Option<&'static [[f64; 4]]> {
+    tables().lebedev.get(&n_ang.to_string()).map(Vec::as_slice)
+}
+
+/// Standard DFT integration grid presets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum GridLevel {
+    /// (35 radial, 110 angular) per atom.
+    Coarse,
+    /// (50 radial, 194 angular) per atom.
+    Medium,
+    /// (75 radial, 302 angular) per atom (Gaussian FineGrid dimensions).
+    Fine,
+    /// (99 radial, 590 angular) per atom (Gaussian16 UltraFine dimensions).
+    #[default]
+    UltraFine,
+}
+
+impl GridLevel {
+    #[must_use]
+    pub const fn radial_and_angular(self) -> (usize, usize) {
+        match self {
+            Self::Coarse => (35, 110),
+            Self::Medium => (50, 194),
+            Self::Fine => (75, 302),
+            Self::UltraFine => (99, 590),
+        }
+    }
+}
+
+/// One molecular quadrature grid point in Bohr atomic units.
+#[derive(Debug, Clone, Copy)]
+pub struct GridPoint {
+    pub coords_bohr: [f64; 3],
+    pub weight: f64,
+    pub parent_atom: usize,
+}
+
+/// Complete molecular numerical integration grid.
+#[derive(Debug, Clone)]
+pub struct MolecularGrid {
+    pub points: Vec<GridPoint>,
+}
+
+impl MolecularGrid {
+    /// Generate a Becke-partitioned Treutler-Ahlrichs + Lebedev molecular grid.
+    #[must_use]
+    pub fn build(molecule: &Molecule, level: GridLevel) -> Self {
+        let (n_rad, n_ang) = level.radial_and_angular();
+        let tab = tables();
+        let ang_pts = tab
+            .lebedev
+            .get(&n_ang.to_string())
+            .expect("supported Lebedev order");
+
+        let n_atoms = molecule.atoms.len();
+        let mut points = Vec::with_capacity(n_atoms * n_rad * n_ang);
+
+        // Precompute interatomic distances and Becke heteronuclear radii adjustments a_ij
+        let radii: Vec<f64> = molecule
+            .atoms
+            .iter()
+            .map(|a| {
+                let z = usize::from(a.element.atomic_number);
+                tab.bragg_radii_bohr.get(z).copied().unwrap_or(2.0)
+            })
+            .collect();
+
+        let mut dists = vec![vec![0.0; n_atoms]; n_atoms];
+        let mut a_ij = vec![vec![0.0; n_atoms]; n_atoms];
+        for i in 0..n_atoms {
+            for j in (i + 1)..n_atoms {
+                let d = molecule.atoms[i]
+                    .position_bohr
+                    .distance(molecule.atoms[j].position_bohr);
+                dists[i][j] = d;
+                dists[j][i] = d;
+                let chi = (radii[i] / radii[j]).sqrt();
+                let u = (chi - 1.0) / (chi + 1.0);
+                let a = (u / (u * u - 1.0)).clamp(-0.5, 0.5);
+                a_ij[i][j] = a;
+                a_ij[j][i] = -a;
+            }
+        }
+
+        for (atom_idx, atom) in molecule.atoms.iter().enumerate() {
+            let z = usize::from(atom.element.atomic_number);
+            let xi = tab.treutler_xi.get(z).copied().unwrap_or(1.0);
+            let rad_pts = treutler_ahlrichs_m4(n_rad, xi);
+            let center = atom.position_bohr.0;
+
+            for (r, dr) in rad_pts {
+                let shell_w = 4.0 * std::f64::consts::PI * r * r * dr;
+                for &[ux, uy, uz, wang] in ang_pts {
+                    let pt = [center[0] + r * ux, center[1] + r * uy, center[2] + r * uz];
+                    let w_becke = becke_weight(atom_idx, pt, molecule, &dists, &a_ij);
+                    let w = shell_w * wang * w_becke;
+                    if w > 1.0e-18 {
+                        points.push(GridPoint {
+                            coords_bohr: pt,
+                            weight: w,
+                            parent_atom: atom_idx,
+                        });
+                    }
+                }
+            }
+        }
+
+        Self { points }
+    }
+}
+
+/// Treutler-Ahlrichs M4 radial grid (J. Chem. Phys. 102, 346, 1995).
+fn treutler_ahlrichs_m4(n: usize, xi: f64) -> Vec<(f64, f64)> {
+    let step = std::f64::consts::PI / ((n + 1) as f64);
+    let ln2 = xi / std::f64::consts::LN_2;
+    let mut out = Vec::with_capacity(n);
+    for i in (0..n).rev() {
+        let theta = ((i + 1) as f64) * step;
+        let x = theta.cos();
+        let one_plus_x = (1.0 + x).max(1.0e-15);
+        let one_minus_x = (1.0 - x).max(1.0e-15);
+        let r = -ln2 * one_plus_x.powf(0.6) * (0.5 * one_minus_x).ln();
+        let dr = step
+            * theta.sin()
+            * ln2
+            * one_plus_x.powf(0.6)
+            * (-0.6 / one_plus_x * (0.5 * one_minus_x).ln() + 1.0 / one_minus_x);
+        out.push((r, dr));
+    }
+    out
+}
+
+/// Becke (1988) fuzzy Voronoi cell weight with 3 iterations of $p(s) = \frac{3}{2}s - \frac{1}{2}s^3$.
+fn becke_weight(
+    target_atom: usize,
+    pt: [f64; 3],
+    molecule: &Molecule,
+    dists: &[Vec<f64>],
+    a_ij: &[Vec<f64>],
+) -> f64 {
+    let n = molecule.atoms.len();
+    if n == 1 {
+        return 1.0;
+    }
+
+    let r_to_atoms: Vec<f64> = molecule
+        .atoms
+        .iter()
+        .map(|a| {
+            let dx = pt[0] - a.position_bohr.0[0];
+            let dy = pt[1] - a.position_bohr.0[1];
+            let dz = pt[2] - a.position_bohr.0[2];
+            (dx * dx + dy * dy + dz * dz).sqrt()
+        })
+        .collect();
+
+    let mut p_cells = vec![1.0_f64; n];
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let mu = (r_to_atoms[i] - r_to_atoms[j]) / dists[i][j];
+            let nu = mu + a_ij[i][j] * (1.0 - mu * mu);
+            let s_ij = becke_step(nu);
+            let s_ji = becke_step(-nu);
+            p_cells[i] *= s_ij;
+            p_cells[j] *= s_ji;
+        }
+    }
+    let sum_p: f64 = p_cells.iter().sum();
+    if sum_p > 0.0 {
+        p_cells[target_atom] / sum_p
+    } else {
+        0.0
+    }
+}
+
+#[inline]
+fn becke_step(mu: f64) -> f64 {
+    let mut f = mu;
+    for _ in 0..3 {
+        f = 1.5 * f - 0.5 * f * f * f;
+    }
+    0.5 * (1.0 - f)
+}

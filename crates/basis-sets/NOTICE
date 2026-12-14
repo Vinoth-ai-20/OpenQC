@@ -1,0 +1,2075 @@
+Basis Set Data Attribution
+==========================
+
+The JSON basis set parameter files in data/ are sourced from the
+MolSSI Basis Set Exchange (https://www.basissetexchange.org),
+distributed under the BSD-3-Clause License.
+
+Basis Set Exchange primary citations:
+- Pritchard et al., J. Chem. Inf. Model. 2019, 59, 11, 4814-4820.
+- Feller, J. Comput. Chem. 1996, 17, 1571-1586.
+- Schuchardt et al., J. Chem. Inf. Model. 2007, 47, 1045-1052.
+
+Per-Basis Descriptions and Primary References (fetched from BSE REST API):
+--------------------------------------------------------------------------
+
+### 3-21G (data/3-21g.json)
+Description: 3-21G Split-valence basis set
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H,He
+       21G Split-valence basis set for H,He
+           binkley1980a
+
+   Li-Ne
+       3-21G Split-valence basis set
+           binkley1980a
+
+       6-21G Split-valence basis set
+           binkley1980a
+
+   Na-Ar
+       3-21G Split-valence basis set
+           gordon1982a
+
+       6-21G Split-valence basis set
+           gordon1982a
+
+   K,Ca,Ga-Sr,In-Xe
+       3-21G Split-valence basis set
+           dobbs1986a
+
+   Sc-Zn
+       3-21G Split-valence basis set
+           dobbs1987a
+
+   Y-Cd
+       3-21G Split-valence basis set
+           dobbs1987b
+
+   Cs
+       3-21G
+           glendening1995a
+
+
+
+  binkley1980a
+      Binkley, J. Stephen, Pople, John A., Hehre, Warren J.
+      Self-consistent molecular orbital methods. 21. Small split-valence
+              basis sets for first-row elements
+      J. Am. Chem. Soc. 102, 939-947 (1980)
+      10.1021/ja00523a008
+
+  dobbs1986a
+      Dobbs, K. D., Hehre, W. J.
+      Molecular orbital theory of the properties of inorganic and
+              organometallic compounds 4. Extended basis sets for third-and
+              fourth-row, main-group elements
+      J. Comput. Chem. 7, 359-378 (1986)
+      10.1002/jcc.540070313
+
+  dobbs1987a
+      Dobbs, K. D., Hehre, W. J.
+      Molecular orbital theory of the properties of inorganic and
+              organometallic compounds 5. Extended basis sets for first-row
+              transition metals
+      J. Comput. Chem. 8, 861-879 (1987)
+      10.1002/jcc.540080614
+
+  dobbs1987b
+      Dobbs, K. D., Hehre, W. J.
+      Molecular orbital theory of the properties of inorganic and
+              organometallic compounds. 6. Extended basis sets for second-
+              row transition metals
+      J. Comput. Chem. 8, 880-893 (1987)
+      10.1002/jcc.540080615
+
+  glendening1995a
+      Glendening, Eric D., Feller, David
+      Cation-Water Interactions: The M+(H2O)n Clusters for Alkali Metals, M
+              = Li, Na, K, Rb, and Cs
+      J. Phys. Chem. 99, 3060-3067 (1995)
+      10.1021/j100010a015
+
+  gordon1982a
+      Gordon, Mark S., Binkley, J. Stephen, Pople, John A., Pietro, William
+              J., Hehre, Warren J.
+      Self-consistent molecular-orbital methods. 22. Small split-valence
+              basis sets for second-row elements
+      J. Am. Chem. Soc. 104, 2797-2803 (1982)
+      10.1021/ja00374a017
+
+### 4-31G (data/4-31g.json)
+Description: 4-31G valence double-zeta basis set
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H
+       31G Split-valence basis set for H,He
+           ditchfield1971a
+
+   He
+       31G Split-valence basis set for H,He
+           gaussian09e01
+
+   B
+       4-31G Split-valence basis set
+           hehre1972c
+
+   C-F
+       4-31G Split-valence basis set
+           ditchfield1971a
+
+   Ne
+       4-31G Split-valence basis set
+           gaussian09e01
+
+   P-Cl
+       4-31G Split-valence basis set
+           hehre1972b
+
+
+
+  ditchfield1971a
+      Ditchfield, R., Hehre, W. J., Pople, J. A.
+      Self-Consistent Molecular-Orbital Methods. IX. An Extended Gaussian-
+              Type Basis for Molecular-Orbital Studies of Organic Molecules
+      J. Chem. Phys. 54, 724-728 (1971)
+      10.1063/1.1674902
+
+  gaussian09e01
+      Frisch, M. J., Trucks, G. W., Schlegel, H. B., Scuseria, G. E., Robb,
+              M. A., Cheeseman, J. R., Scalmani, G., Barone, V., Mennucci,
+              B., Petersson, G. A., Nakatsuji, H., Caricato, M., Li, X.,
+              Hratchian, H. P., Izmaylov, A. F., Bloino, J., Zheng, G.,
+              Sonnenberg, J. L., Hada, M., Ehara, M., Toyota, K., Fukuda,
+              R., Hasegawa, J., Ishida, M., Nakajima, T., Honda, Y., Kitao,
+              O., Nakai, H., Vreven, T., Montgomery, J. A., Jr., Peralta, J.
+              E., Ogliaro, F., Bearpark, M., Heyd, J. J., Brothers, E.,
+              Kudin, K. N., Staroverov, V. N., Kobayashi, R., Normand, J.,
+              Raghavachari, K., Rendell, A., Burant, J. C., Iyengar, S. S.,
+              Tomasi, J., Cossi, M., Rega, N., Millam, M. J., Klene, M.,
+              Knox, J. E., Cross, J. B., Bakken, V., Adamo, C., Jaramillo,
+              J., Gomperts, R., Stratmann, R. E., Yazyev, O., Austin, A. J.,
+              Cammi, R., Pomelli, C., Ochterski, J. W., Martin, R. L.,
+              Morokuma, K., Zakrzewski, V. G., Voth, G. A., Salvador, P.,
+              Dannenberg, J. J., Dapprich, S., Daniels, A. D., Farkas, Ö.,
+              Foresman, J. B., Ortiz, J. V., Cioslowski, J., Fox, D. J.
+      Gaussian 09 Revision E.01
+      Gaussian, Inc., Wallingford, CT, 2009
+
+  hehre1972b
+      Hehre, W. J., Lathan, William A.
+      Self-Consistent Molecular Orbital Methods. XIV. An Extended Gaussian-
+              Type Basis for Molecular Orbital Studies of Organic Molecules.
+              Inclusion of Second Row Elements
+      J. Chem. Phys. 56, 5255-5257 (1972)
+      10.1063/1.1677028
+
+  hehre1972c
+      Hehre, W. J., Pople, J. A.
+      Self-Consistent Molecular Orbital Methods. XIII. An Extended Gaussian-
+              Type Basis for Boron
+      J. Chem. Phys. 56, 4233-4234 (1972)
+      10.1063/1.1677844
+
+### 6-31+G* (data/6-31+gd.json)
+Description: 6-31G + diffuse and polarization functions on heavy atoms
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H
+       31G Split-valence basis set for H,He
+           ditchfield1971a
+
+   He
+       31G Split-valence basis set for H,He
+           gaussian09e01
+
+   Li,B
+       6-31G Split-valence basis set
+           dill1975a
+
+       Polarization for 6-31G split-valence basis set
+           gaussian09e01
+
+       Diffuse functions for 6-31G split-valence basis set
+           clark1983a
+
+   Be
+       6-31G Split-valence basis set
+           binkley1977a
+
+       Polarization for 6-31G split-valence basis set
+           gaussian09e01
+
+       Diffuse functions for 6-31G split-valence basis set
+           clark1983a
+
+   C-F
+       6-31G Split-valence basis set
+           hehre1972a
+
+       Polarization for 6-31G split-valence basis set
+           hariharan1973a
+
+       Diffuse functions for 6-31G split-valence basis set
+           clark1983a
+
+   Ne
+       6-31G Split-valence basis set
+           gaussian09e01
+
+       Polarization for 6-31G split-valence basis set
+           gaussian09e01
+
+       Diffuse functions for 6-31G split-valence basis set
+           gill1992a
+
+   Na-Cl
+       6-21G Split-valence basis set
+           gordon1982a
+
+       31G Split-valence part
+           francl1982a
+
+       Polarization for 6-31G split-valence basis set
+           francl1982a
+
+       Diffuse functions for 6-31G split-valence basis set
+           spitznagel1987a
+
+   Ar
+       6-21G Split-valence basis set
+           gordon1982a
+
+       31G Split-valence part
+           francl1982a
+
+       Polarization for 6-31G split-valence basis set
+           francl1982a
+
+       Diffuse functions for 6-31G split-valence basis set
+           gill1992a
+
+
+
+  binkley1977a
+      Binkley, J. Stephen, Pople, John A.
+      Self-consistent molecular orbital methods. XIX. Split-valence
+              Gaussian-type basis sets for beryllium
+      J. Chem. Phys. 66, 879-880 (1977)
+      10.1063/1.433929
+
+  clark1983a
+      Clark, Timothy, Chandrasekhar, Jayaraman, Spitznagel, Günther W.,
+              Schleyer, Paul Von Ragué
+      Efficient diffuse function-augmented basis sets for anion
+              calculations. III. The 3-21+G basis set for first-row
+              elements, Li-F
+      J. Comput. Chem. 4, 294-301 (1983)
+      10.1002/jcc.540040303
+
+  dill1975a
+      Dill, James D., Pople, John A.
+      Self-consistent molecular orbital methods. XV. Extended Gaussian-type
+              basis sets for lithium, beryllium, and boron
+      J. Chem. Phys. 62, 2921-2923 (1975)
+      10.1063/1.430801
+
+  ditchfield1971a
+      Ditchfield, R., Hehre, W. J., Pople, J. A.
+      Self-Consistent Molecular-Orbital Methods. IX. An Extended Gaussian-
+              Type Basis for Molecular-Orbital Studies of Organic Molecules
+      J. Chem. Phys. 54, 724-728 (1971)
+      10.1063/1.1674902
+
+  francl1982a
+      Francl, Michelle M., Pietro, William J., Hehre, Warren J., Binkley, J.
+              Stephen, Gordon, Mark S., DeFrees, Douglas J., Pople, John A.
+      Self-consistent molecular orbital methods. XXIII. A polarization-type
+              basis set for second-row elements
+      J. Chem. Phys. 77, 3654-3665 (1982)
+      10.1063/1.444267
+
+  gaussian09e01
+      Frisch, M. J., Trucks, G. W., Schlegel, H. B., Scuseria, G. E., Robb,
+              M. A., Cheeseman, J. R., Scalmani, G., Barone, V., Mennucci,
+              B., Petersson, G. A., Nakatsuji, H., Caricato, M., Li, X.,
+              Hratchian, H. P., Izmaylov, A. F., Bloino, J., Zheng, G.,
+              Sonnenberg, J. L., Hada, M., Ehara, M., Toyota, K., Fukuda,
+              R., Hasegawa, J., Ishida, M., Nakajima, T., Honda, Y., Kitao,
+              O., Nakai, H., Vreven, T., Montgomery, J. A., Jr., Peralta, J.
+              E., Ogliaro, F., Bearpark, M., Heyd, J. J., Brothers, E.,
+              Kudin, K. N., Staroverov, V. N., Kobayashi, R., Normand, J.,
+              Raghavachari, K., Rendell, A., Burant, J. C., Iyengar, S. S.,
+              Tomasi, J., Cossi, M., Rega, N., Millam, M. J., Klene, M.,
+              Knox, J. E., Cross, J. B., Bakken, V., Adamo, C., Jaramillo,
+              J., Gomperts, R., Stratmann, R. E., Yazyev, O., Austin, A. J.,
+              Cammi, R., Pomelli, C., Ochterski, J. W., Martin, R. L.,
+              Morokuma, K., Zakrzewski, V. G., Voth, G. A., Salvador, P.,
+              Dannenberg, J. J., Dapprich, S., Daniels, A. D., Farkas, Ö.,
+              Foresman, J. B., Ortiz, J. V., Cioslowski, J., Fox, D. J.
+      Gaussian 09 Revision E.01
+      Gaussian, Inc., Wallingford, CT, 2009
+
+  gill1992a
+      Gill, Peter M. W., Johnson, Benny G., Pople, John A., Frisch, Michael
+              J.
+      The performance of the Becke-Lee-Yang-Parr (B-LYP) density functional
+              theory with various basis sets
+      Chem. Phys. Lett. 197, 499-505 (1992)
+      10.1016/0009-2614(92)85807-m
+
+  gordon1982a
+      Gordon, Mark S., Binkley, J. Stephen, Pople, John A., Pietro, William
+              J., Hehre, Warren J.
+      Self-consistent molecular-orbital methods. 22. Small split-valence
+              basis sets for second-row elements
+      J. Am. Chem. Soc. 104, 2797-2803 (1982)
+      10.1021/ja00374a017
+
+  hariharan1973a
+      Hariharan, P. C., Pople, J. A.
+      The influence of polarization functions on molecular orbital
+              hydrogenation energies
+      Theor. Chim. Acta 28, 213-222 (1973)
+      10.1007/bf00533485
+
+  hehre1972a
+      Hehre, W. J., Ditchfield, R., Pople, J. A.
+      Self-Consistent Molecular Orbital Methods. XII. Further Extensions of
+              Gaussian-Type Basis Sets for Use in Molecular Orbital Studies
+              of Organic Molecules
+      J. Chem. Phys. 56, 2257-2261 (1972)
+      10.1063/1.1677527
+
+  spitznagel1987a
+      Spitznagel, Günther W., Clark, Timothy, Schleyer, Paul von Ragué,
+              Hehre, Warren J.
+      An evaluation of the performance of diffuse function-augmented basis
+              sets for second row elements, Na-Cl
+      J. Comput. Chem. 8, 1109-1116 (1987)
+      10.1002/jcc.540080807
+
+### 6-311G (data/6-311g.json)
+Description: VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO for H,He
+           krishnan1980a
+
+   He
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO for H,He
+           gaussian09e01
+
+   Li-Ne
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           krishnan1980a
+
+   Na-Ar
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           mclean1980a
+
+   K,Ca
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           blaudeau1997a
+
+   Ga-Kr
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           curtiss1995a
+
+   I
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           glukhovstev1995a
+
+
+
+  blaudeau1997a
+      Blaudeau, Jean-Philippe, McGrath, Mark P., Curtiss, Larry A., Radom,
+              Leo
+      Extension of Gaussian-2 (G2) theory to molecules containing third-row
+              atoms K and Ca
+      J. Chem. Phys. 107, 5016-5021 (1997)
+      10.1063/1.474865
+
+  curtiss1995a
+      Curtiss, Larry A., McGrath, Mark P., Blaudeau, Jean-Philippe, Davis,
+              Nancy E., Binning, Robert C., Radom, Leo
+      Extension of Gaussian-2 theory to molecules containing third-row atoms
+              Ga-Kr
+      J. Chem. Phys. 103, 6104-6113 (1995)
+      10.1063/1.470438
+
+  gaussian09e01
+      Frisch, M. J., Trucks, G. W., Schlegel, H. B., Scuseria, G. E., Robb,
+              M. A., Cheeseman, J. R., Scalmani, G., Barone, V., Mennucci,
+              B., Petersson, G. A., Nakatsuji, H., Caricato, M., Li, X.,
+              Hratchian, H. P., Izmaylov, A. F., Bloino, J., Zheng, G.,
+              Sonnenberg, J. L., Hada, M., Ehara, M., Toyota, K., Fukuda,
+              R., Hasegawa, J., Ishida, M., Nakajima, T., Honda, Y., Kitao,
+              O., Nakai, H., Vreven, T., Montgomery, J. A., Jr., Peralta, J.
+              E., Ogliaro, F., Bearpark, M., Heyd, J. J., Brothers, E.,
+              Kudin, K. N., Staroverov, V. N., Kobayashi, R., Normand, J.,
+              Raghavachari, K., Rendell, A., Burant, J. C., Iyengar, S. S.,
+              Tomasi, J., Cossi, M., Rega, N., Millam, M. J., Klene, M.,
+              Knox, J. E., Cross, J. B., Bakken, V., Adamo, C., Jaramillo,
+              J., Gomperts, R., Stratmann, R. E., Yazyev, O., Austin, A. J.,
+              Cammi, R., Pomelli, C., Ochterski, J. W., Martin, R. L.,
+              Morokuma, K., Zakrzewski, V. G., Voth, G. A., Salvador, P.,
+              Dannenberg, J. J., Dapprich, S., Daniels, A. D., Farkas, Ö.,
+              Foresman, J. B., Ortiz, J. V., Cioslowski, J., Fox, D. J.
+      Gaussian 09 Revision E.01
+      Gaussian, Inc., Wallingford, CT, 2009
+
+  glukhovstev1995a
+      Glukhovtsev, Mikhail N., Pross, Addy, McGrath, Mark P., Radom, Leo
+      Extension of Gaussian-2 (G2) theory to bromine- and iodine-containing
+              molecules: Use of effective core potentials
+      J. Chem. Phys. 103, 1878-1885 (1995)
+      10.1063/1.469712
+
+  krishnan1980a
+      Krishnan, R., Binkley, J. S., Seeger, R., Pople, J. A.
+      Self-consistent molecular orbital methods. XX. A basis set for
+              correlated wave functions
+      J. Chem. Phys. 72, 650-654 (1980)
+      10.1063/1.438955
+
+  mclean1980a
+      McLean, A. D., Chandler, G. S.
+      Contracted Gaussian basis sets for molecular calculations. I. Second
+              row atoms, Z=11-18
+      J. Chem. Phys. 72, 5639-5648 (1980)
+      10.1063/1.438980
+
+### 6-311G* (data/6-311gd.json)
+Description: VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO for H,He
+           krishnan1980a
+
+   He
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO for H,He
+           gaussian09e01
+
+   Li-Ne
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           krishnan1980a
+
+       1P Polarization functions associated with 6-311G
+           krishnan1980a
+
+   Na-Ar
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           mclean1980a
+
+       Polarization functions associated with 6-31G
+           francl1982a
+
+   K,Ca
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           blaudeau1997a
+
+       1P Polarization functions associated with 6-311G
+           blaudeau1997a
+
+   Ga-Kr
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           curtiss1995a
+
+       1P Polarization functions associated with 6-311G
+           curtiss1995a
+
+   I
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           glukhovstev1995a
+
+       1P Polarization functions associated with 6-311G
+           glukhovstev1995a
+
+
+
+  blaudeau1997a
+      Blaudeau, Jean-Philippe, McGrath, Mark P., Curtiss, Larry A., Radom,
+              Leo
+      Extension of Gaussian-2 (G2) theory to molecules containing third-row
+              atoms K and Ca
+      J. Chem. Phys. 107, 5016-5021 (1997)
+      10.1063/1.474865
+
+  curtiss1995a
+      Curtiss, Larry A., McGrath, Mark P., Blaudeau, Jean-Philippe, Davis,
+              Nancy E., Binning, Robert C., Radom, Leo
+      Extension of Gaussian-2 theory to molecules containing third-row atoms
+              Ga-Kr
+      J. Chem. Phys. 103, 6104-6113 (1995)
+      10.1063/1.470438
+
+  francl1982a
+      Francl, Michelle M., Pietro, William J., Hehre, Warren J., Binkley, J.
+              Stephen, Gordon, Mark S., DeFrees, Douglas J., Pople, John A.
+      Self-consistent molecular orbital methods. XXIII. A polarization-type
+              basis set for second-row elements
+      J. Chem. Phys. 77, 3654-3665 (1982)
+      10.1063/1.444267
+
+  gaussian09e01
+      Frisch, M. J., Trucks, G. W., Schlegel, H. B., Scuseria, G. E., Robb,
+              M. A., Cheeseman, J. R., Scalmani, G., Barone, V., Mennucci,
+              B., Petersson, G. A., Nakatsuji, H., Caricato, M., Li, X.,
+              Hratchian, H. P., Izmaylov, A. F., Bloino, J., Zheng, G.,
+              Sonnenberg, J. L., Hada, M., Ehara, M., Toyota, K., Fukuda,
+              R., Hasegawa, J., Ishida, M., Nakajima, T., Honda, Y., Kitao,
+              O., Nakai, H., Vreven, T., Montgomery, J. A., Jr., Peralta, J.
+              E., Ogliaro, F., Bearpark, M., Heyd, J. J., Brothers, E.,
+              Kudin, K. N., Staroverov, V. N., Kobayashi, R., Normand, J.,
+              Raghavachari, K., Rendell, A., Burant, J. C., Iyengar, S. S.,
+              Tomasi, J., Cossi, M., Rega, N., Millam, M. J., Klene, M.,
+              Knox, J. E., Cross, J. B., Bakken, V., Adamo, C., Jaramillo,
+              J., Gomperts, R., Stratmann, R. E., Yazyev, O., Austin, A. J.,
+              Cammi, R., Pomelli, C., Ochterski, J. W., Martin, R. L.,
+              Morokuma, K., Zakrzewski, V. G., Voth, G. A., Salvador, P.,
+              Dannenberg, J. J., Dapprich, S., Daniels, A. D., Farkas, Ö.,
+              Foresman, J. B., Ortiz, J. V., Cioslowski, J., Fox, D. J.
+      Gaussian 09 Revision E.01
+      Gaussian, Inc., Wallingford, CT, 2009
+
+  glukhovstev1995a
+      Glukhovtsev, Mikhail N., Pross, Addy, McGrath, Mark P., Radom, Leo
+      Extension of Gaussian-2 (G2) theory to bromine- and iodine-containing
+              molecules: Use of effective core potentials
+      J. Chem. Phys. 103, 1878-1885 (1995)
+      10.1063/1.469712
+
+  krishnan1980a
+      Krishnan, R., Binkley, J. S., Seeger, R., Pople, J. A.
+      Self-consistent molecular orbital methods. XX. A basis set for
+              correlated wave functions
+      J. Chem. Phys. 72, 650-654 (1980)
+      10.1063/1.438955
+
+  mclean1980a
+      McLean, A. D., Chandler, G. S.
+      Contracted Gaussian basis sets for molecular calculations. I. Second
+              row atoms, Z=11-18
+      J. Chem. Phys. 72, 5639-5648 (1980)
+      10.1063/1.438980
+
+### 6-311G(d,p) (data/6-311gdp.json)
+Description: VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO for H,He
+           krishnan1980a
+
+       1P Polarization functions associated with 6-311G for H,He
+           krishnan1980a
+
+   He
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO for H,He
+           gaussian09e01
+
+       1P Polarization functions associated with 6-311G for H,He
+           krishnan1980a
+
+   Li-Ne
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           krishnan1980a
+
+       1P Polarization functions associated with 6-311G
+           krishnan1980a
+
+   Na-Ar
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           mclean1980a
+
+       Polarization functions associated with 6-31G
+           francl1982a
+
+   K,Ca
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           blaudeau1997a
+
+       1P Polarization functions associated with 6-311G
+           blaudeau1997a
+
+   Ga-Kr
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           curtiss1995a
+
+       1P Polarization functions associated with 6-311G
+           curtiss1995a
+
+   I
+       VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO
+           glukhovstev1995a
+
+       1P Polarization functions associated with 6-311G
+           glukhovstev1995a
+
+
+
+  blaudeau1997a
+      Blaudeau, Jean-Philippe, McGrath, Mark P., Curtiss, Larry A., Radom,
+              Leo
+      Extension of Gaussian-2 (G2) theory to molecules containing third-row
+              atoms K and Ca
+      J. Chem. Phys. 107, 5016-5021 (1997)
+      10.1063/1.474865
+
+  curtiss1995a
+      Curtiss, Larry A., McGrath, Mark P., Blaudeau, Jean-Philippe, Davis,
+              Nancy E., Binning, Robert C., Radom, Leo
+      Extension of Gaussian-2 theory to molecules containing third-row atoms
+              Ga-Kr
+      J. Chem. Phys. 103, 6104-6113 (1995)
+      10.1063/1.470438
+
+  francl1982a
+      Francl, Michelle M., Pietro, William J., Hehre, Warren J., Binkley, J.
+              Stephen, Gordon, Mark S., DeFrees, Douglas J., Pople, John A.
+      Self-consistent molecular orbital methods. XXIII. A polarization-type
+              basis set for second-row elements
+      J. Chem. Phys. 77, 3654-3665 (1982)
+      10.1063/1.444267
+
+  gaussian09e01
+      Frisch, M. J., Trucks, G. W., Schlegel, H. B., Scuseria, G. E., Robb,
+              M. A., Cheeseman, J. R., Scalmani, G., Barone, V., Mennucci,
+              B., Petersson, G. A., Nakatsuji, H., Caricato, M., Li, X.,
+              Hratchian, H. P., Izmaylov, A. F., Bloino, J., Zheng, G.,
+              Sonnenberg, J. L., Hada, M., Ehara, M., Toyota, K., Fukuda,
+              R., Hasegawa, J., Ishida, M., Nakajima, T., Honda, Y., Kitao,
+              O., Nakai, H., Vreven, T., Montgomery, J. A., Jr., Peralta, J.
+              E., Ogliaro, F., Bearpark, M., Heyd, J. J., Brothers, E.,
+              Kudin, K. N., Staroverov, V. N., Kobayashi, R., Normand, J.,
+              Raghavachari, K., Rendell, A., Burant, J. C., Iyengar, S. S.,
+              Tomasi, J., Cossi, M., Rega, N., Millam, M. J., Klene, M.,
+              Knox, J. E., Cross, J. B., Bakken, V., Adamo, C., Jaramillo,
+              J., Gomperts, R., Stratmann, R. E., Yazyev, O., Austin, A. J.,
+              Cammi, R., Pomelli, C., Ochterski, J. W., Martin, R. L.,
+              Morokuma, K., Zakrzewski, V. G., Voth, G. A., Salvador, P.,
+              Dannenberg, J. J., Dapprich, S., Daniels, A. D., Farkas, Ö.,
+              Foresman, J. B., Ortiz, J. V., Cioslowski, J., Fox, D. J.
+      Gaussian 09 Revision E.01
+      Gaussian, Inc., Wallingford, CT, 2009
+
+  glukhovstev1995a
+      Glukhovtsev, Mikhail N., Pross, Addy, McGrath, Mark P., Radom, Leo
+      Extension of Gaussian-2 (G2) theory to bromine- and iodine-containing
+              molecules: Use of effective core potentials
+      J. Chem. Phys. 103, 1878-1885 (1995)
+      10.1063/1.469712
+
+  krishnan1980a
+      Krishnan, R., Binkley, J. S., Seeger, R., Pople, J. A.
+      Self-consistent molecular orbital methods. XX. A basis set for
+              correlated wave functions
+      J. Chem. Phys. 72, 650-654 (1980)
+      10.1063/1.438955
+
+  mclean1980a
+      McLean, A. D., Chandler, G. S.
+      Contracted Gaussian basis sets for molecular calculations. I. Second
+              row atoms, Z=11-18
+      J. Chem. Phys. 72, 5639-5648 (1980)
+      10.1063/1.438980
+
+### 6-31G (data/6-31g.json)
+Description: 6-31G valence double-zeta
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H
+       31G Split-valence basis set for H,He
+           ditchfield1971a
+
+   He
+       31G Split-valence basis set for H,He
+           gaussian09e01
+
+   Li,B
+       6-31G Split-valence basis set
+           dill1975a
+
+   Be
+       6-31G Split-valence basis set
+           binkley1977a
+
+   C-F
+       6-31G Split-valence basis set
+           hehre1972a
+
+   Ne
+       6-31G Split-valence basis set
+           gaussian09e01
+
+   Na-Ar
+       6-21G Split-valence basis set
+           gordon1982a
+
+       31G Split-valence part
+           francl1982a
+
+   K,Ca,Ga-Kr
+       6-31G Split-valence basis set
+           rassolov2001a
+
+   Sc-Zn
+       6-31G Split-valence basis set
+           rassolov1998a
+
+
+
+  binkley1977a
+      Binkley, J. Stephen, Pople, John A.
+      Self-consistent molecular orbital methods. XIX. Split-valence
+              Gaussian-type basis sets for beryllium
+      J. Chem. Phys. 66, 879-880 (1977)
+      10.1063/1.433929
+
+  dill1975a
+      Dill, James D., Pople, John A.
+      Self-consistent molecular orbital methods. XV. Extended Gaussian-type
+              basis sets for lithium, beryllium, and boron
+      J. Chem. Phys. 62, 2921-2923 (1975)
+      10.1063/1.430801
+
+  ditchfield1971a
+      Ditchfield, R., Hehre, W. J., Pople, J. A.
+      Self-Consistent Molecular-Orbital Methods. IX. An Extended Gaussian-
+              Type Basis for Molecular-Orbital Studies of Organic Molecules
+      J. Chem. Phys. 54, 724-728 (1971)
+      10.1063/1.1674902
+
+  francl1982a
+      Francl, Michelle M., Pietro, William J., Hehre, Warren J., Binkley, J.
+              Stephen, Gordon, Mark S., DeFrees, Douglas J., Pople, John A.
+      Self-consistent molecular orbital methods. XXIII. A polarization-type
+              basis set for second-row elements
+      J. Chem. Phys. 77, 3654-3665 (1982)
+      10.1063/1.444267
+
+  gaussian09e01
+      Frisch, M. J., Trucks, G. W., Schlegel, H. B., Scuseria, G. E., Robb,
+              M. A., Cheeseman, J. R., Scalmani, G., Barone, V., Mennucci,
+              B., Petersson, G. A., Nakatsuji, H., Caricato, M., Li, X.,
+              Hratchian, H. P., Izmaylov, A. F., Bloino, J., Zheng, G.,
+              Sonnenberg, J. L., Hada, M., Ehara, M., Toyota, K., Fukuda,
+              R., Hasegawa, J., Ishida, M., Nakajima, T., Honda, Y., Kitao,
+              O., Nakai, H., Vreven, T., Montgomery, J. A., Jr., Peralta, J.
+              E., Ogliaro, F., Bearpark, M., Heyd, J. J., Brothers, E.,
+              Kudin, K. N., Staroverov, V. N., Kobayashi, R., Normand, J.,
+              Raghavachari, K., Rendell, A., Burant, J. C., Iyengar, S. S.,
+              Tomasi, J., Cossi, M., Rega, N., Millam, M. J., Klene, M.,
+              Knox, J. E., Cross, J. B., Bakken, V., Adamo, C., Jaramillo,
+              J., Gomperts, R., Stratmann, R. E., Yazyev, O., Austin, A. J.,
+              Cammi, R., Pomelli, C., Ochterski, J. W., Martin, R. L.,
+              Morokuma, K., Zakrzewski, V. G., Voth, G. A., Salvador, P.,
+              Dannenberg, J. J., Dapprich, S., Daniels, A. D., Farkas, Ö.,
+              Foresman, J. B., Ortiz, J. V., Cioslowski, J., Fox, D. J.
+      Gaussian 09 Revision E.01
+      Gaussian, Inc., Wallingford, CT, 2009
+
+  gordon1982a
+      Gordon, Mark S., Binkley, J. Stephen, Pople, John A., Pietro, William
+              J., Hehre, Warren J.
+      Self-consistent molecular-orbital methods. 22. Small split-valence
+              basis sets for second-row elements
+      J. Am. Chem. Soc. 104, 2797-2803 (1982)
+      10.1021/ja00374a017
+
+  hehre1972a
+      Hehre, W. J., Ditchfield, R., Pople, J. A.
+      Self-Consistent Molecular Orbital Methods. XII. Further Extensions of
+              Gaussian-Type Basis Sets for Use in Molecular Orbital Studies
+              of Organic Molecules
+      J. Chem. Phys. 56, 2257-2261 (1972)
+      10.1063/1.1677527
+
+  rassolov1998a
+      Rassolov, Vitaly A., Pople, John A., Ratner, Mark A., Windus, Theresa
+              L.
+      6-31G* basis set for atoms K through Zn
+      J. Chem. Phys. 109, 1223-1229 (1998)
+      10.1063/1.476673
+
+  rassolov2001a
+      Rassolov, Vitaly A., Ratner, Mark A., Pople, John A., Redfern, Paul
+              C., Curtiss, Larry A.
+      6-31G* basis set for third-row atoms
+      J. Comput. Chem. 22, 976-984 (2001)
+      10.1002/jcc.1058.abs
+
+### 6-31G* (data/6-31gd.json)
+Description: 6-31G + polarization on heavy atoms
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H
+       31G Split-valence basis set for H,He
+           ditchfield1971a
+
+   He
+       31G Split-valence basis set for H,He
+           gaussian09e01
+
+   Li,B
+       6-31G Split-valence basis set
+           dill1975a
+
+       Polarization for 6-31G split-valence basis set
+           gaussian09e01
+
+   Be
+       6-31G Split-valence basis set
+           binkley1977a
+
+       Polarization for 6-31G split-valence basis set
+           gaussian09e01
+
+   C-F
+       6-31G Split-valence basis set
+           hehre1972a
+
+       Polarization for 6-31G split-valence basis set
+           hariharan1973a
+
+   Ne
+       6-31G Split-valence basis set
+           gaussian09e01
+
+       Polarization for 6-31G split-valence basis set
+           gaussian09e01
+
+   Na-Ar
+       6-21G Split-valence basis set
+           gordon1982a
+
+       31G Split-valence part
+           francl1982a
+
+       Polarization for 6-31G split-valence basis set
+           francl1982a
+
+   K,Ca,Ga-Kr
+       6-31G Split-valence basis set
+           rassolov2001a
+
+       Polarization for 6-31G split-valence basis set
+           rassolov2001a
+
+   Sc-Zn
+       6-31G Split-valence basis set
+           rassolov1998a
+
+       Polarization for 6-31G split-valence basis set
+           rassolov1998a
+
+
+
+  binkley1977a
+      Binkley, J. Stephen, Pople, John A.
+      Self-consistent molecular orbital methods. XIX. Split-valence
+              Gaussian-type basis sets for beryllium
+      J. Chem. Phys. 66, 879-880 (1977)
+      10.1063/1.433929
+
+  dill1975a
+      Dill, James D., Pople, John A.
+      Self-consistent molecular orbital methods. XV. Extended Gaussian-type
+              basis sets for lithium, beryllium, and boron
+      J. Chem. Phys. 62, 2921-2923 (1975)
+      10.1063/1.430801
+
+  ditchfield1971a
+      Ditchfield, R., Hehre, W. J., Pople, J. A.
+      Self-Consistent Molecular-Orbital Methods. IX. An Extended Gaussian-
+              Type Basis for Molecular-Orbital Studies of Organic Molecules
+      J. Chem. Phys. 54, 724-728 (1971)
+      10.1063/1.1674902
+
+  francl1982a
+      Francl, Michelle M., Pietro, William J., Hehre, Warren J., Binkley, J.
+              Stephen, Gordon, Mark S., DeFrees, Douglas J., Pople, John A.
+      Self-consistent molecular orbital methods. XXIII. A polarization-type
+              basis set for second-row elements
+      J. Chem. Phys. 77, 3654-3665 (1982)
+      10.1063/1.444267
+
+  gaussian09e01
+      Frisch, M. J., Trucks, G. W., Schlegel, H. B., Scuseria, G. E., Robb,
+              M. A., Cheeseman, J. R., Scalmani, G., Barone, V., Mennucci,
+              B., Petersson, G. A., Nakatsuji, H., Caricato, M., Li, X.,
+              Hratchian, H. P., Izmaylov, A. F., Bloino, J., Zheng, G.,
+              Sonnenberg, J. L., Hada, M., Ehara, M., Toyota, K., Fukuda,
+              R., Hasegawa, J., Ishida, M., Nakajima, T., Honda, Y., Kitao,
+              O., Nakai, H., Vreven, T., Montgomery, J. A., Jr., Peralta, J.
+              E., Ogliaro, F., Bearpark, M., Heyd, J. J., Brothers, E.,
+              Kudin, K. N., Staroverov, V. N., Kobayashi, R., Normand, J.,
+              Raghavachari, K., Rendell, A., Burant, J. C., Iyengar, S. S.,
+              Tomasi, J., Cossi, M., Rega, N., Millam, M. J., Klene, M.,
+              Knox, J. E., Cross, J. B., Bakken, V., Adamo, C., Jaramillo,
+              J., Gomperts, R., Stratmann, R. E., Yazyev, O., Austin, A. J.,
+              Cammi, R., Pomelli, C., Ochterski, J. W., Martin, R. L.,
+              Morokuma, K., Zakrzewski, V. G., Voth, G. A., Salvador, P.,
+              Dannenberg, J. J., Dapprich, S., Daniels, A. D., Farkas, Ö.,
+              Foresman, J. B., Ortiz, J. V., Cioslowski, J., Fox, D. J.
+      Gaussian 09 Revision E.01
+      Gaussian, Inc., Wallingford, CT, 2009
+
+  gordon1982a
+      Gordon, Mark S., Binkley, J. Stephen, Pople, John A., Pietro, William
+              J., Hehre, Warren J.
+      Self-consistent molecular-orbital methods. 22. Small split-valence
+              basis sets for second-row elements
+      J. Am. Chem. Soc. 104, 2797-2803 (1982)
+      10.1021/ja00374a017
+
+  hariharan1973a
+      Hariharan, P. C., Pople, J. A.
+      The influence of polarization functions on molecular orbital
+              hydrogenation energies
+      Theor. Chim. Acta 28, 213-222 (1973)
+      10.1007/bf00533485
+
+  hehre1972a
+      Hehre, W. J., Ditchfield, R., Pople, J. A.
+      Self-Consistent Molecular Orbital Methods. XII. Further Extensions of
+              Gaussian-Type Basis Sets for Use in Molecular Orbital Studies
+              of Organic Molecules
+      J. Chem. Phys. 56, 2257-2261 (1972)
+      10.1063/1.1677527
+
+  rassolov1998a
+      Rassolov, Vitaly A., Pople, John A., Ratner, Mark A., Windus, Theresa
+              L.
+      6-31G* basis set for atoms K through Zn
+      J. Chem. Phys. 109, 1223-1229 (1998)
+      10.1063/1.476673
+
+  rassolov2001a
+      Rassolov, Vitaly A., Ratner, Mark A., Pople, John A., Redfern, Paul
+              C., Curtiss, Larry A.
+      6-31G* basis set for third-row atoms
+      J. Comput. Chem. 22, 976-984 (2001)
+      10.1002/jcc.1058.abs
+
+### 6-31G(d,p) (data/6-31gdp.json)
+Description: 6-31G + polarization on all atoms
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H
+       31G Split-valence basis set for H,He
+           ditchfield1971a
+
+       Polarization for 31G split-valence basis set for H,He
+           hariharan1973a
+
+   He
+       31G Split-valence basis set for H,He
+           gaussian09e01
+
+       Polarization for 31G split-valence basis set for H,He
+           gaussian09e01
+
+   Li,B
+       6-31G Split-valence basis set
+           dill1975a
+
+       Polarization for 6-31G split-valence basis set
+           gaussian09e01
+
+   Be
+       6-31G Split-valence basis set
+           binkley1977a
+
+       Polarization for 6-31G split-valence basis set
+           gaussian09e01
+
+   C-F
+       6-31G Split-valence basis set
+           hehre1972a
+
+       Polarization for 6-31G split-valence basis set
+           hariharan1973a
+
+   Ne
+       6-31G Split-valence basis set
+           gaussian09e01
+
+       Polarization for 6-31G split-valence basis set
+           gaussian09e01
+
+   Na-Ar
+       6-21G Split-valence basis set
+           gordon1982a
+
+       31G Split-valence part
+           francl1982a
+
+       Polarization for 6-31G split-valence basis set
+           francl1982a
+
+   K,Ca,Ga-Kr
+       6-31G Split-valence basis set
+           rassolov2001a
+
+       Polarization for 6-31G split-valence basis set
+           rassolov2001a
+
+   Sc-Zn
+       6-31G Split-valence basis set
+           rassolov1998a
+
+       Polarization for 6-31G split-valence basis set
+           rassolov1998a
+
+
+
+  binkley1977a
+      Binkley, J. Stephen, Pople, John A.
+      Self-consistent molecular orbital methods. XIX. Split-valence
+              Gaussian-type basis sets for beryllium
+      J. Chem. Phys. 66, 879-880 (1977)
+      10.1063/1.433929
+
+  dill1975a
+      Dill, James D., Pople, John A.
+      Self-consistent molecular orbital methods. XV. Extended Gaussian-type
+              basis sets for lithium, beryllium, and boron
+      J. Chem. Phys. 62, 2921-2923 (1975)
+      10.1063/1.430801
+
+  ditchfield1971a
+      Ditchfield, R., Hehre, W. J., Pople, J. A.
+      Self-Consistent Molecular-Orbital Methods. IX. An Extended Gaussian-
+              Type Basis for Molecular-Orbital Studies of Organic Molecules
+      J. Chem. Phys. 54, 724-728 (1971)
+      10.1063/1.1674902
+
+  francl1982a
+      Francl, Michelle M., Pietro, William J., Hehre, Warren J., Binkley, J.
+              Stephen, Gordon, Mark S., DeFrees, Douglas J., Pople, John A.
+      Self-consistent molecular orbital methods. XXIII. A polarization-type
+              basis set for second-row elements
+      J. Chem. Phys. 77, 3654-3665 (1982)
+      10.1063/1.444267
+
+  gaussian09e01
+      Frisch, M. J., Trucks, G. W., Schlegel, H. B., Scuseria, G. E., Robb,
+              M. A., Cheeseman, J. R., Scalmani, G., Barone, V., Mennucci,
+              B., Petersson, G. A., Nakatsuji, H., Caricato, M., Li, X.,
+              Hratchian, H. P., Izmaylov, A. F., Bloino, J., Zheng, G.,
+              Sonnenberg, J. L., Hada, M., Ehara, M., Toyota, K., Fukuda,
+              R., Hasegawa, J., Ishida, M., Nakajima, T., Honda, Y., Kitao,
+              O., Nakai, H., Vreven, T., Montgomery, J. A., Jr., Peralta, J.
+              E., Ogliaro, F., Bearpark, M., Heyd, J. J., Brothers, E.,
+              Kudin, K. N., Staroverov, V. N., Kobayashi, R., Normand, J.,
+              Raghavachari, K., Rendell, A., Burant, J. C., Iyengar, S. S.,
+              Tomasi, J., Cossi, M., Rega, N., Millam, M. J., Klene, M.,
+              Knox, J. E., Cross, J. B., Bakken, V., Adamo, C., Jaramillo,
+              J., Gomperts, R., Stratmann, R. E., Yazyev, O., Austin, A. J.,
+              Cammi, R., Pomelli, C., Ochterski, J. W., Martin, R. L.,
+              Morokuma, K., Zakrzewski, V. G., Voth, G. A., Salvador, P.,
+              Dannenberg, J. J., Dapprich, S., Daniels, A. D., Farkas, Ö.,
+              Foresman, J. B., Ortiz, J. V., Cioslowski, J., Fox, D. J.
+      Gaussian 09 Revision E.01
+      Gaussian, Inc., Wallingford, CT, 2009
+
+  gordon1982a
+      Gordon, Mark S., Binkley, J. Stephen, Pople, John A., Pietro, William
+              J., Hehre, Warren J.
+      Self-consistent molecular-orbital methods. 22. Small split-valence
+              basis sets for second-row elements
+      J. Am. Chem. Soc. 104, 2797-2803 (1982)
+      10.1021/ja00374a017
+
+  hariharan1973a
+      Hariharan, P. C., Pople, J. A.
+      The influence of polarization functions on molecular orbital
+              hydrogenation energies
+      Theor. Chim. Acta 28, 213-222 (1973)
+      10.1007/bf00533485
+
+  hehre1972a
+      Hehre, W. J., Ditchfield, R., Pople, J. A.
+      Self-Consistent Molecular Orbital Methods. XII. Further Extensions of
+              Gaussian-Type Basis Sets for Use in Molecular Orbital Studies
+              of Organic Molecules
+      J. Chem. Phys. 56, 2257-2261 (1972)
+      10.1063/1.1677527
+
+  rassolov1998a
+      Rassolov, Vitaly A., Pople, John A., Ratner, Mark A., Windus, Theresa
+              L.
+      6-31G* basis set for atoms K through Zn
+      J. Chem. Phys. 109, 1223-1229 (1998)
+      10.1063/1.476673
+
+  rassolov2001a
+      Rassolov, Vitaly A., Ratner, Mark A., Pople, John A., Redfern, Paul
+              C., Curtiss, Larry A.
+      6-31G* basis set for third-row atoms
+      J. Comput. Chem. 22, 976-984 (2001)
+      10.1002/jcc.1058.abs
+
+### aug-cc-pVDZ (data/aug-cc-pvdz.json)
+Description: aug-cc-pVDZ
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H,B-Ne
+       The cc-pVDZ basis set
+           dunning1989a
+
+       Augmenting functions for cc-pVDZ
+           kendall1992a
+
+   He
+       The cc-pVDZ basis set
+           woon1994a
+
+       Augmenting functions for cc-pVDZ
+           woon1994a
+
+   Li,Be
+       Common functions for cc-pVDZ and similar
+           prascher2011a
+
+       Augmenting functions for cc-pVDZ
+           prascher2011a
+
+   Na,Mg
+       Common functions for cc-pVDZ and similar
+           prascher2011a
+
+       Additional functions to form cc-pVDZ
+           prascher2011a
+
+       Augmenting functions for cc-pVDZ
+           prascher2011a
+
+   Al-Ar
+       Common functions for cc-pVDZ and similar
+           woon1993a
+
+       Additional functions to form cc-pVDZ
+           woon1993a
+
+       Augmenting functions for cc-pVDZ
+           woon1993a
+
+   Sc-Zn
+       The cc-pVDZ basis set
+           balabanov2005a balabanov2006a
+
+       Augmenting functions for cc-pVDZ
+           balabanov2005a balabanov2006a
+
+   Ga-Kr
+       The cc-pVDZ basis set
+           wilson1999a
+
+       Augmenting functions for cc-pVDZ
+           wilson1999a
+
+
+
+  balabanov2005a
+      Balabanov, Nikolai B., Peterson, Kirk A.
+      Systematically convergent basis sets for transition metals. I. All-
+              electron correlation consistent basis sets for the 3d elements
+              Sc-Zn
+      J. Chem. Phys. 123, 064107 (2005)
+      10.1063/1.1998907
+
+  balabanov2006a
+      Balabanov, Nikolai B., Peterson, Kirk A.
+      Basis set limit electronic excitation energies, ionization potentials,
+              and electron affinities for the 3d transition metal atoms:
+              Coupled cluster and multireference methods
+      J. Chem. Phys. 125, 074110 (2006)
+      10.1063/1.2335444
+
+  dunning1989a
+      Dunning, Thom H.
+      Gaussian basis sets for use in correlated molecular calculations. I.
+              The atoms boron through neon and hydrogen
+      J. Chem. Phys. 90, 1007-1023 (1989)
+      10.1063/1.456153
+
+  kendall1992a
+      Kendall, Rick A., Dunning, Thom H., Harrison, Robert J.
+      Electron affinities of the first-row atoms revisited. Systematic basis
+              sets and wave functions
+      J. Chem. Phys. 96, 6796-6806 (1992)
+      10.1063/1.462569
+
+  prascher2011a
+      Prascher, Brian P., Woon, David E., Peterson, Kirk A., Dunning, Thom
+              H., Wilson, Angela K.
+      Gaussian basis sets for use in correlated molecular calculations. VII.
+              Valence, core-valence, and scalar relativistic basis sets for
+              Li, Be, Na, and Mg
+      Theor. Chem. Acc. 128, 69-82 (2011)
+      10.1007/s00214-010-0764-0
+
+  wilson1999a
+      Wilson, Angela K., Woon, David E., Peterson, Kirk A., Dunning, Thom H.
+      Gaussian basis sets for use in correlated molecular calculations. IX.
+              The atoms gallium through krypton
+      J. Chem. Phys. 110, 7667-7676 (1999)
+      10.1063/1.478678
+
+  woon1993a
+      Woon, David E., Dunning, Thom H.
+      Gaussian basis sets for use in correlated molecular calculations. III.
+              The atoms aluminum through argon
+      J. Chem. Phys. 98, 1358-1371 (1993)
+      10.1063/1.464303
+
+  woon1994a
+      Woon, David E., Dunning, Thom H.
+      Gaussian basis sets for use in correlated molecular calculations. IV.
+              Calculation of static electrical response properties
+      J. Chem. Phys. 100, 2975-2988 (1994)
+      10.1063/1.466439
+
+### cc-pVDZ (data/cc-pvdz.json)
+Description: cc-pVDZ
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H,B-Ne
+       The cc-pVDZ basis set
+           dunning1989a
+
+   He
+       The cc-pVDZ basis set
+           woon1994a
+
+   Li,Be
+       Common functions for cc-pVDZ and similar
+           prascher2011a
+
+   Na,Mg
+       Common functions for cc-pVDZ and similar
+           prascher2011a
+
+       Additional functions to form cc-pVDZ
+           prascher2011a
+
+   Al-Ar
+       Common functions for cc-pVDZ and similar
+           woon1993a
+
+       Additional functions to form cc-pVDZ
+           woon1993a
+
+   Ca
+       The cc-pVDZ basis set
+           koput2002a
+
+   Sc-Zn
+       The cc-pVDZ basis set
+           balabanov2005a balabanov2006a
+
+   Ga-Kr
+       The cc-pVDZ basis set
+           wilson1999a
+
+
+
+  balabanov2005a
+      Balabanov, Nikolai B., Peterson, Kirk A.
+      Systematically convergent basis sets for transition metals. I. All-
+              electron correlation consistent basis sets for the 3d elements
+              Sc-Zn
+      J. Chem. Phys. 123, 064107 (2005)
+      10.1063/1.1998907
+
+  balabanov2006a
+      Balabanov, Nikolai B., Peterson, Kirk A.
+      Basis set limit electronic excitation energies, ionization potentials,
+              and electron affinities for the 3d transition metal atoms:
+              Coupled cluster and multireference methods
+      J. Chem. Phys. 125, 074110 (2006)
+      10.1063/1.2335444
+
+  dunning1989a
+      Dunning, Thom H.
+      Gaussian basis sets for use in correlated molecular calculations. I.
+              The atoms boron through neon and hydrogen
+      J. Chem. Phys. 90, 1007-1023 (1989)
+      10.1063/1.456153
+
+  koput2002a
+      Koput, Jacek, Peterson, Kirk A.
+      Ab Initio Potential Energy Surface and Vibrational-Rotational Energy
+              Levels of X2Σ+CaOH
+      J. Phys. Chem. A 106, 9595-9599 (2002)
+      10.1021/jp026283u
+
+  prascher2011a
+      Prascher, Brian P., Woon, David E., Peterson, Kirk A., Dunning, Thom
+              H., Wilson, Angela K.
+      Gaussian basis sets for use in correlated molecular calculations. VII.
+              Valence, core-valence, and scalar relativistic basis sets for
+              Li, Be, Na, and Mg
+      Theor. Chem. Acc. 128, 69-82 (2011)
+      10.1007/s00214-010-0764-0
+
+  wilson1999a
+      Wilson, Angela K., Woon, David E., Peterson, Kirk A., Dunning, Thom H.
+      Gaussian basis sets for use in correlated molecular calculations. IX.
+              The atoms gallium through krypton
+      J. Chem. Phys. 110, 7667-7676 (1999)
+      10.1063/1.478678
+
+  woon1993a
+      Woon, David E., Dunning, Thom H.
+      Gaussian basis sets for use in correlated molecular calculations. III.
+              The atoms aluminum through argon
+      J. Chem. Phys. 98, 1358-1371 (1993)
+      10.1063/1.464303
+
+  woon1994a
+      Woon, David E., Dunning, Thom H.
+      Gaussian basis sets for use in correlated molecular calculations. IV.
+              Calculation of static electrical response properties
+      J. Chem. Phys. 100, 2975-2988 (1994)
+      10.1063/1.466439
+
+### def2-SVP (data/def2-svp.json)
+Description: def2-SVP
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H,Sc-Zn
+       Common base shells for def2-SV* basis sets
+           weigend2005a
+
+       Additional functions to form def2-SVP
+           weigend2005a
+
+   He-Ca,Ga-Kr
+       Common base shells for def2-SV* basis sets
+           weigend2005a
+
+   Rb,Cs
+       Common base shells for def2-SV* basis sets
+           weigend2005a
+
+       ECP basis set for Ahlrichs def2
+           leininger1996a
+
+   Sr,Ba
+       Common base shells for def2-SV* basis sets
+           weigend2005a
+
+       ECP basis set for Ahlrichs def2
+           kaupp1991a
+
+   Y-Cd,Hf-W,Ir-Hg
+       Common base shells for def2-SV* basis sets
+           weigend2005a
+
+       Additional functions to form def2-SVP
+           weigend2005a
+
+       ECP basis set for Ahlrichs def2
+           andrae1990a
+
+   In-Sb,Pb,Bi
+       Common base shells for def2-SV* basis sets
+           weigend2005a
+
+       ECP basis set for Ahlrichs def2
+           metz2000a
+
+   Te-Xe,Po-Rn
+       Common base shells for def2-SV* basis sets
+           weigend2005a
+
+       ECP basis set for Ahlrichs def2
+           peterson2003b
+
+   La
+       Common base shells for def2-SV* basis sets
+           weigend2005a
+
+       Additional functions to form def2-SVP
+           weigend2005a
+
+       ECP basis set for Ahlrichs def2
+           dolg1989a dolg1993b
+
+   Ce-Yb
+       Common base shells for def2-SV* basis sets
+           gulde2012a
+
+       Additional functions to form def2-SVP
+           gulde2012a
+
+       ECP basis set for Ahlrichs def2
+           dolg1989b
+
+   Lu
+       Common base shells for def2-SV* basis sets
+           gulde2012a
+
+       Additional functions to form def2-SVP
+           gulde2012a
+
+       ECP basis set for Ahlrichs def2
+           cao2001a
+
+   Re,Os
+       Common base shells for def2-SV* basis sets
+           weigend2005a
+
+       Additional functions to form def2-SV(P)
+           weigend2005a
+
+       Additional functions to form def2-SVP
+           weigend2005a
+
+       ECP basis set for Ahlrichs def2
+           andrae1990a
+
+   Tl
+       Common base shells for def2-SV* basis sets
+           weigend2005a
+
+       ECP basis set for Ahlrichs def2
+           metz2000b
+
+
+
+  andrae1990a
+      Andrae, D., Häußermann, U., Dolg, M., Stoll, H., Preuß, H.
+      Energy-adjustedab initio pseudopotentials for the second and third row
+              transition elements
+      Theor. Chim. Acta 77, 123-141 (1990)
+      10.1007/bf01114537
+
+  cao2001a
+      Cao, Xiaoyan, Dolg, Michael
+      Valence basis sets for relativistic energy-consistent small-core
+              lanthanide pseudopotentials
+      J. Chem. Phys. 115, 7348 (2001)
+      10.1063/1.1406535
+
+  dolg1989a
+      Dolg, M., Stoll, H., Savin, A., Preuss, H.
+      Energy-adjusted pseudopotentials for the rare earth elements
+      Theor. Chim. Acta 75, 173-194 (1989)
+      10.1007/BF00528565
+
+  dolg1989b
+      Dolg, M., Stoll, H., Preuss, H.
+      Energy-adjusted ab initio pseudopotentials for the rare earth elements
+      J. Chem. Phys. 90, 1730-1734 (1989)
+      10.1063/1.456066
+
+  dolg1993b
+      Dolg, M., Stoll, H., Preuss, H.
+      A combination of quasirelativistic pseudopotential and ligand field
+              calculations for lanthanoid compounds
+      Theor. Chim. Acta 85, 441-450 (1993)
+      10.1007/BF01112983
+
+  gulde2012a
+      Gulde, Rebekka, Pollak, Patrik, Weigend, Florian
+      Error-Balanced Segmented Contracted Basis Sets of Double-ζ to
+              Quadruple-ζ Valence Quality for the Lanthanides
+      J. Chem. Theory Comput. 8, 4062-4068 (2012)
+      10.1021/ct300302u
+
+  kaupp1991a
+      Kaupp, M., Schleyer, P. v. R., Stoll, H., Preuss, H.
+      Pseudopotential approaches to Ca, Sr, and Ba hydrides. Why are some
+              alkaline earth MX2compounds bent?
+      J. Chem. Phys. 94, 1360-1366 (1991)
+      10.1063/1.459993
+
+  leininger1996a
+      Leininger, Thierry, Nicklass, Andreas, Küchle, Wolfgang, Stoll,
+              Hermann, Dolg, Michael, Bergner, Andreas
+      The accuracy of the pseudopotential approximation: non-frozen-core
+              effects for spectroscopic constants of alkali fluorides XF (X
+              = K, Rb, Cs)
+      Chem. Phys. Lett. 255, 274-280 (1996)
+      10.1016/0009-2614(96)00382-x
+
+  metz2000a
+      Metz, Bernhard, Stoll, Hermann, Dolg, Michael
+      Small-core multiconfiguration-Dirac-Hartree-Fock-adjusted
+              pseudopotentials for post-d main group elements: Application
+              to PbH and PbO
+      J. Chem. Phys. 113, 2563-2569 (2000)
+      10.1063/1.1305880
+
+  metz2000b
+      Metz, Bernhard, Schweizer, Marcus, Stoll, Hermann, Dolg, Michael, Liu,
+              Wenjian
+      A small-core multiconfiguration Dirac-Hartree-Fock-adjusted
+              pseudopotential for Tl - application to Tl X ( X = F, Cl, Br,
+              I)
+      Theor. Chim. Acta 104, 22-28 (2000)
+      10.1007/s002149900101
+
+  peterson2003b
+      Peterson, Kirk A., Figgen, Detlev, Goll, Erich, Stoll, Hermann, Dolg,
+              Michael
+      Systematically convergent basis sets with relativistic
+              pseudopotentials. II. Small-core pseudopotentials and
+              correlation consistent basis sets for the post-d group 16-18
+              elements
+      J. Chem. Phys. 119, 11113-11123 (2003)
+      10.1063/1.1622924
+
+  weigend2005a
+      Weigend, Florian, Ahlrichs, Reinhart
+      Balanced basis sets of split valence, triple zeta valence and
+              quadruple zeta valence quality for H to Rn: Design and
+              assessment of accuracy
+      Phys. Chem. Chem. Phys. 7, 3297 (2005)
+      10.1039/b508541a
+
+### LANL2DZ (data/lanl2dz.json)
+Description: LANL2DZ
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H,Li-Ne
+       LANL2DZ ECP
+           dunning1977b
+
+   Na-Ar,Ga-Kr,In-Xe,Tl-Bi
+       LANL2DZ ECP
+           wadt1985a
+
+       LANL2DZ ECP
+           wadt1985a
+
+   K-Cu,Rb-Ag,Cs-La,Hf-Au
+       LANL2DZ ECP
+           hay1985b
+
+       LANL2DZ ECP
+           hay1985b
+
+   Zn,Cd,Hg
+       LANL2DZ ECP
+           hay1985a
+
+       LANL2DZ ECP
+           hay1985a
+
+   U
+       LANL2DZ ECP
+           hay1983a
+
+       LANL2DZ ECP
+           hay1983a
+
+   Np,Pu
+       LANL2DZ ECP
+           ortiz1992a
+
+       LANL2DZ ECP
+           ortiz1992a
+
+
+
+  dunning1977b
+      Dunning, Thom H., Hay, P. Jeffrey
+      Gaussian basis sets for molecular calculations
+      in 'Methods of Electronic Structure Theory'
+      ed. Henry F. Schaefer
+      Modern Theoretical Chemistry 3, 1-27 (1977)
+      10.1007/978-1-4757-0887-5
+
+  hay1983a
+      Hay, P. Jeffrey
+      Ab initio studies of excited states of polyatomic molecules including
+              spin-orbit and multiplet effects: The electronic states of UF6
+      J. Chem. Phys. 79, 5469-5482 (1983)
+      10.1063/1.445665
+
+  hay1985a
+      Hay, P. Jeffrey, Wadt, Willard R.
+      Ab initio effective core potentials for molecular calculations.
+              Potentials for the transition metal atoms Sc to Hg
+      J. Chem. Phys. 82, 270-283 (1985)
+      10.1063/1.448799
+
+  hay1985b
+      Hay, P. Jeffrey, Wadt, Willard R.
+      Ab initio effective core potentials for molecular calculations.
+              Potentials for K to Au including the outermost core orbitals
+      J. Chem. Phys. 82, 299-310 (1985)
+      10.1063/1.448975
+
+  ortiz1992a
+      Ortiz, J. V., Hay, P. Jeffrey, Martin, Richard L.
+      Role of d and f orbitals in the geometries of low-valent actinide
+              compounds. Ab initio studies of U(CH3)3, Np(CH3)3, and
+              Pu(CH3)3
+      J. Am. Chem. Soc. 114, 2736-2737 (1992)
+      10.1021/ja00033a068
+
+  wadt1985a
+      Wadt, Willard R., Hay, P. Jeffrey
+      Ab initio effective core potentials for molecular calculations.
+              Potentials for main group elements Na to Bi
+      J. Chem. Phys. 82, 284-298 (1985)
+      10.1063/1.448800
+
+### STO-3G (data/sto-3g.json)
+Description: STO-3G Minimal Basis (3 functions/AO)
+References:
+  If you downloaded data from the basis set
+   exchange or used the basis set exchange python library, please cite:
+
+  pritchard2019a
+      Pritchard, Benjamin P., Altarawy, Doaa, Didier, Brett, Gibsom, Tara
+              D., Windus, Theresa L.
+      A New Basis Set Exchange: An Open, Up-to-date Resource for the
+              Molecular Sciences Community
+      J. Chem. Inf. Model. 59, 4814-4820 (2019)
+      10.1021/acs.jcim.9b00725
+
+  feller1996a
+      Feller, David
+      The role of databases in support of computational chemistry
+              calculations
+      J. Comput. Chem. 17, 1571-1586 (1996)
+      10.1002/(SICI)1096-987X(199610)17:13<1571::AID-JCC9>3.0.CO;2-P
+
+  schuchardt2007a
+      Schuchardt, Karen L., Didier, Brett T., Elsethagen, Todd, Sun, Lisong,
+              Gurumoorthi, Vidhya, Chase, Jared, Li, Jun, Windus, Theresa L.
+      Basis Set Exchange: A Community Database for Computational Sciences
+      J. Chem. Inf. Model. 47, 1045-1052 (2007)
+      10.1021/ci600510j
+
+
+   References for the basis set
+
+   H,C-F
+       STO-3G Minimal Basis (3 functions/AO)
+           hehre1969a
+
+   He-B,Ne
+       STO-3G Minimal Basis (3 functions/AO)
+           hehre1969a hehre1970a
+
+   Na-Ar
+       STO-3G Minimal Basis (3 functions/AO)
+           hehre1970a
+
+   K,Ca,Ga-Kr
+       STO-3G Minimal Basis (3 functions/AO)
+           pietro1980a
+
+   Sc-Zn,Y-Cd
+       STO-3G Minimal Basis (3 functions/AO)
+           pietro1983a
+
+   Rb,Sr,In-Xe
+       STO-3G Minimal Basis (3 functions/AO)
+           pietro1981a
+
+
+
+  hehre1969a
+      Hehre, W. J., Stewart, R. F., Pople, J. A.
+      Self-Consistent Molecular-Orbital Methods. I. Use of Gaussian
+              Expansions of Slater-Type Atomic Orbitals
+      J. Chem. Phys. 51, 2657-2664 (1969)
+      10.1063/1.1672392
+
+  hehre1970a
+      Hehre, W. J., Ditchfield, R., Stewart, R. F., Pople, J. A.
+      Self-Consistent Molecular Orbital Methods. IV. Use of Gaussian
+              Expansions of Slater-Type Orbitals. Extension to Second-Row
+              Molecules
+      J. Chem. Phys. 52, 2769-2773 (1970)
+      10.1063/1.1673374
+
+  pietro1980a
+      Pietro, William J., Levi, Beverly A., Hehre, Warren J., Stewart,
+              Robert F.
+      Molecular orbital theory of the properties of inorganic and
+              organometallic compounds. 1. STO-NG basis sets for third-row
+              main-group elements
+      Inorg. Chem. 19, 2225-2229 (1980)
+      10.1021/ic50210a005
+
+  pietro1981a
+      Pietro, William J., Blurock, Edward S., Hout, Robert F., Hehre, Warren
+              J., DeFrees, Douglas J., Stewart, Robert F.
+      Molecular orbital theory of the properties of inorganic and
+              organometallic compounds. 2. STO-NG basis sets for fourth-row
+              main-group elements
+      Inorg. Chem. 20, 3650-3654 (1981)
+      10.1021/ic50225a013
+
+  pietro1983a
+      Pietro, William J., Hehre, Warren J.
+      Molecular orbital theory of the properties of inorganic and
+              organometallic compounds. 3.STO-3G basis sets for first- and
+              second-row transition metals
+      J. Comput. Chem. 4, 241-251 (1983)
+      10.1002/jcc.540040215

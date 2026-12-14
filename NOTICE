@@ -1,0 +1,32 @@
+OpenQC
+Copyright (c) 2026 OpenQC Contributors
+Licensed under the MIT License or Apache License, Version 2.0 (see LICENSE-MIT and LICENSE-APACHE).
+
+Third-party Rust crate licenses are listed in THIRD_PARTY_LICENSES.
+
+================================================================================
+MolSSI Basis Set Exchange Data (crates/basis-sets/data/*.json)
+================================================================================
+
+The bundled JSON basis set parameter files in `crates/basis-sets/data/` are
+sourced from the MolSSI Basis Set Exchange (https://www.basissetexchange.org)
+and distributed under the BSD-3-Clause License.
+
+Basis Set Exchange primary citations:
+- Pritchard et al., J. Chem. Inf. Model. 2019, 59, 11, 4814-4820.
+- Feller, J. Comput. Chem. 1996, 17, 1571-1586.
+- Schuchardt et al., J. Chem. Inf. Model. 2007, 47, 1045-1052.
+
+Full per-basis descriptions and primary literature references fetched from the
+Basis Set Exchange REST API for all 14 bundled basis sets (`3-21g.json`,
+`4-31g.json`, `6-31+gd.json`, `6-311g.json`, `6-311gd.json`, `6-311gdp.json`,
+`6-31g.json`, `6-31gd.json`, `6-31gdp.json`, `aug-cc-pvdz.json`,
+`cc-pvdz.json`, `def2-svp.json`, `lanl2dz.json`, `sto-3g.json`) are recorded in
+`crates/basis-sets/NOTICE`.
+
+================================================================================
+PySCF Bragg-Slater Atomic Radii (crates/dft-core/NOTICE)
+================================================================================
+
+Bragg-Slater atomic radii in `crates/dft-core` are extracted from PySCF
+(`pyscf.dft`), distributed under the Apache-2.0 License.

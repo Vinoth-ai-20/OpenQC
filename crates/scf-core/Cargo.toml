@@ -1,0 +1,16 @@
+[package]
+name = "scf-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Self-consistent field (RHF), Pulay DIIS convergence acceleration, and property evaluation."
+
+[dependencies]
+basis-sets.workspace = true
+compute-backend.workspace = true
+linear-algebra.workspace = true
+molecular-integrals.workspace = true
+molecule-model.workspace = true
+quantum-types.workspace = true
+serde.workspace = true
+tracing.workspace = true
