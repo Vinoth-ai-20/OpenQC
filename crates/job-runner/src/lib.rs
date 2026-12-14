@@ -649,6 +649,16 @@ fn execute_deck_with_control(
     };
     wait_ctrl(true)?;
 
+    if !matches!(deck.job_kind, JobKind::SinglePoint) {
+        let basis = load_deck_basis(deck, &deck.molecule)?;
+        if !basis.ecps.is_empty() {
+            return Err(EngineError::UnsupportedFeature(
+                "ECP nuclear derivatives are not wired into gradients, Opt, Freq, Scan, TS, or IRC yet; only ECP single-point energies are supported"
+                    .to_string(),
+            ));
+        }
+    }
+
     let mut executed = match deck.job_kind {
         JobKind::SinglePoint | JobKind::Force => {
             let need_grad = matches!(deck.job_kind, JobKind::Force);
@@ -2492,6 +2502,24 @@ mod acceptance_tests {
                 1
             );
             let _ = std::fs::remove_file(&fail_log);
+        }
+    }
+
+    #[test]
+    fn ecp_gradients_opt_freq_irc_return_unsupported_feature() {
+        let backend = compute_backend::CpuReferenceBackend::detect();
+        let mut noop = |_: ProgressEvent<'_>| {};
+        for kw in ["Force", "Opt", "Freq", "IRC"] {
+            let gjf = format!(
+                "#P RHF/LANL2DZ {kw}\n\nHI ECP {kw}\n\n0 1\nI 0.0 0.0 0.0\nH 0.0 0.0 1.609\n\n"
+            );
+            let deck = input_parser::parse_gjf(&gjf).expect("parse HI LANL2DZ deck");
+            let res = execute_deck(&deck, &backend, None, &mut noop);
+            assert!(
+                matches!(res, Err(EngineError::UnsupportedFeature(_))),
+                "Expected UnsupportedFeature for HI/LANL2DZ {kw}, got {:?}",
+                res.err()
+            );
         }
     }
 }
