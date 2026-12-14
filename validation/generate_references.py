@@ -256,13 +256,21 @@ def evaluate_libxc_on_points(
     from pyscf.dft import libxc as pyscf_libxc
 
     n = len(ra)
+    xctype = pyscf_libxc.xc_type(xc_code)
+    if xctype == "LDA":
+        rho_in = (ra, rb)
+        exc, vxc, _, _ = pyscf_libxc.eval_xc(xc_code, rho_in, spin=1, deriv=1)
+        vrho = np.asarray(vxc[0], dtype=float)
+        vsigma = np.zeros((n, 3), dtype=float)
+        return np.asarray(exc, dtype=float), vrho, vsigma, None
+
     gx_a = np.sqrt(np.maximum(gaa, 0.0))
     gy_a = np.zeros(n)
     gz_a = np.zeros(n)
     gx_b = np.where(gx_a > 1e-18, gab / np.maximum(gx_a, 1e-18), 0.0)
     gy_b = np.sqrt(np.maximum(gbb - gx_b * gx_b, 0.0))
     gz_b = np.zeros(n)
-    if is_meta:
+    if xctype == "MGGA" or is_meta:
         lapl = np.zeros(n)
         rho_in = (
             np.vstack([ra, gx_a, gy_a, gz_a, lapl, ta]),
@@ -276,7 +284,7 @@ def evaluate_libxc_on_points(
     exc, vxc, _, _ = pyscf_libxc.eval_xc(xc_code, rho_in, spin=1, deriv=1)
     vrho = np.asarray(vxc[0], dtype=float)
     vsigma = np.asarray(vxc[1], dtype=float)
-    vtau = np.asarray(vxc[3], dtype=float) if (is_meta and vxc[3] is not None) else None
+    vtau = np.asarray(vxc[3], dtype=float) if (len(vxc) > 3 and vxc[3] is not None) else None
     return np.asarray(exc, dtype=float), vrho, vsigma, vtau
 
 
