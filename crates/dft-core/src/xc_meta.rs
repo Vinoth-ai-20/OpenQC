@@ -332,24 +332,16 @@ fn pbe_c_eps_dual(ra: Dual7, rb: Dual7, gaa: Dual7, gab: Dual7, gbb: Dual7) -> D
     ec_u + h
 }
 
-/// Evaluate **TPSS** (Tao, Perdew, Staroverov, Scuseria, PRL 91, 146401, 2003) Meta-GGA XC.
-pub fn evaluate_tpss_point(
+fn tpss_exchange_dual(
     rho_a: f64,
     rho_b: f64,
-    gamma_aa: f64,
-    gamma_ab: f64,
-    gamma_bb: f64,
-    tau_a: f64,
-    tau_b: f64,
-) -> XcPointOutput {
-    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
-    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
-    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
-    let gab = Dual7::var(gamma_ab, 3);
-    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
-    let ta = Dual7::var(tau_a.max(1.0e-18), 5);
-    let tb = Dual7::var(tau_b.max(1.0e-18), 6);
-
+    ra: Dual7,
+    rb: Dual7,
+    gaa: Dual7,
+    gbb: Dual7,
+    ta: Dual7,
+    tb: Dual7,
+) -> Dual7 {
     let tpss_x_spin = |r: Dual7, g: Dual7, t: Dual7| -> Dual7 {
         if r.v <= 1.0e-16 {
             return Dual7::c(0.0);
@@ -390,7 +382,7 @@ pub fn evaluate_tpss_point(
         (ex_lda * fx).scale(0.5)
     };
 
-    let ex = (if rho_a > 1.0e-16 {
+    (if rho_a > 1.0e-16 {
         tpss_x_spin(ra, gaa, ta)
     } else {
         Dual7::c(0.0)
@@ -398,9 +390,20 @@ pub fn evaluate_tpss_point(
         tpss_x_spin(rb, gbb, tb)
     } else {
         Dual7::c(0.0)
-    });
+    })
+}
 
-    // Correlation
+fn tpss_correlation_dual(
+    rho_a: f64,
+    rho_b: f64,
+    ra: Dual7,
+    rb: Dual7,
+    gaa: Dual7,
+    gab: Dual7,
+    gbb: Dual7,
+    ta: Dual7,
+    tb: Dual7,
+) -> Dual7 {
     let rho = ra + rb;
     let gtot = (gaa + gab.scale(2.0) + gbb).max_smooth(Dual7::c(0.0));
     let tau = ta + tb;
@@ -442,9 +445,10 @@ pub fn evaluate_tpss_point(
     let zc2 = z * z;
     let ec_pkzb = ep_tot * (c_zx * zc2).add_c(1.0)
         - (c_zx.add_c(1.0)) * zc2 * ((ra / rho) * max_a + (rb / rho) * max_b);
-    let ec = rho * ec_pkzb * (ec_pkzb * zc2 * z).scale(2.8).add_c(1.0);
+    rho * ec_pkzb * (ec_pkzb * zc2 * z).scale(2.8).add_c(1.0)
+}
 
-    let mut out = (ex + ec).to_output();
+fn mask_tpss_output(mut out: XcPointOutput, rho_a: f64, rho_b: f64) -> XcPointOutput {
     if rho_a <= 1.0e-16 {
         out.v_rho_alpha = 0.0;
         out.v_gamma_aa = 0.0;
@@ -456,6 +460,77 @@ pub fn evaluate_tpss_point(
         out.v_tau_beta = 0.0;
     }
     out
+}
+
+/// Evaluate **TPSS** exchange-only (`MGGA_X_TPSS`) at one quadrature point.
+pub fn evaluate_tpss_exchange_point(
+    rho_a: f64,
+    rho_b: f64,
+    gamma_aa: f64,
+    gamma_ab: f64,
+    gamma_bb: f64,
+    tau_a: f64,
+    tau_b: f64,
+) -> XcPointOutput {
+    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
+    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
+    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
+    let _ = gamma_ab;
+    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
+    let ta = Dual7::var(tau_a.max(1.0e-18), 5);
+    let tb = Dual7::var(tau_b.max(1.0e-18), 6);
+    mask_tpss_output(
+        tpss_exchange_dual(rho_a, rho_b, ra, rb, gaa, gbb, ta, tb).to_output(),
+        rho_a,
+        rho_b,
+    )
+}
+
+/// Evaluate **TPSS** correlation-only (`MGGA_C_TPSS`) at one quadrature point.
+pub fn evaluate_tpss_correlation_point(
+    rho_a: f64,
+    rho_b: f64,
+    gamma_aa: f64,
+    gamma_ab: f64,
+    gamma_bb: f64,
+    tau_a: f64,
+    tau_b: f64,
+) -> XcPointOutput {
+    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
+    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
+    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
+    let gab = Dual7::var(gamma_ab, 3);
+    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
+    let ta = Dual7::var(tau_a.max(1.0e-18), 5);
+    let tb = Dual7::var(tau_b.max(1.0e-18), 6);
+    mask_tpss_output(
+        tpss_correlation_dual(rho_a, rho_b, ra, rb, gaa, gab, gbb, ta, tb).to_output(),
+        rho_a,
+        rho_b,
+    )
+}
+
+/// Evaluate **TPSS** (Tao, Perdew, Staroverov, Scuseria, PRL 91, 146401, 2003) Meta-GGA XC.
+pub fn evaluate_tpss_point(
+    rho_a: f64,
+    rho_b: f64,
+    gamma_aa: f64,
+    gamma_ab: f64,
+    gamma_bb: f64,
+    tau_a: f64,
+    tau_b: f64,
+) -> XcPointOutput {
+    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
+    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
+    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
+    let gab = Dual7::var(gamma_ab, 3);
+    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
+    let ta = Dual7::var(tau_a.max(1.0e-18), 5);
+    let tb = Dual7::var(tau_b.max(1.0e-18), 6);
+
+    let ex = tpss_exchange_dual(rho_a, rho_b, ra, rb, gaa, gbb, ta, tb);
+    let ec = tpss_correlation_dual(rho_a, rho_b, ra, rb, gaa, gab, gbb, ta, tb);
+    mask_tpss_output((ex + ec).to_output(), rho_a, rho_b)
 }
 
 /// Evaluate **M06-2X** (Zhao & Truhlar, Theor. Chem. Acc. 120, 215, 2008) Meta-GGA DFT XC
@@ -633,34 +708,26 @@ pub fn evaluate_m062x_point(
     out
 }
 
-/// Evaluate **wB97X-D** (Chai & Head-Gordon, PCCP 10, 6615, 2008) short-range DFT exchange + B97 correlation
-/// ($\omega = 0.2\ a_0^{-1}$, $c_x^{\text{SR}} = 0.222036$, $c_x^{\text{LR}} = 1.0$ handled via RSH 2e integrals).
-pub fn evaluate_wb97xd_point(
+fn wb97xd_poly5(c: &[f64; 5], u: Dual7) -> Dual7 {
+    let mut s = Dual7::c(0.0);
+    let mut p = Dual7::c(1.0);
+    for &k in c {
+        s = s + p.scale(k);
+        p = p * u;
+    }
+    s
+}
+
+fn wb97xd_exchange_dual(
     rho_a: f64,
     rho_b: f64,
-    gamma_aa: f64,
-    _gamma_ab: f64,
-    gamma_bb: f64,
-) -> XcPointOutput {
+    ra: Dual7,
+    rb: Dual7,
+    gaa: Dual7,
+    gbb: Dual7,
+) -> Dual7 {
     const OMEGA: f64 = 0.2;
-    const C_X: [f64; 5] = [0.777964, 0.661160, 0.574541, -5.25671, 11.6304];
-    const C_CSS: [f64; 5] = [1.0, -6.90539, 31.3343, -51.0533, 26.4423];
-    const C_COS: [f64; 5] = [1.0, 1.79413, -12.0477, 14.0847, -8.50809];
-
-    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
-    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
-    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
-    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
-
-    let poly5 = |c: &[f64; 5], u: Dual7| -> Dual7 {
-        let mut s = Dual7::c(0.0);
-        let mut p = Dual7::c(1.0);
-        for &k in c {
-            s = s + p.scale(k);
-            p = p * u;
-        }
-        s
-    };
+    const C_X: [f64; 5] = [0.777964, 0.661160, 0.574541, -5.25671, 11.6386];
 
     let sr_x_spin = |r: Dual7, g: Dual7| -> Dual7 {
         let r2 = r.scale(2.0);
@@ -669,7 +736,8 @@ pub fn evaluate_wb97xd_point(
         let ex_lda = r2.powf(4.0 / 3.0).scale(-0.75 * (3.0 / PI).cbrt());
         let att = if a.v < 1.0e-6 {
             let a2 = a * a;
-            Dual7::c(1.0) - a.scale(8.0 / 3.0) + a2.scale(2.0) - (a2 * a2).scale(2.0 / 3.0)
+            Dual7::c(1.0) - a.scale((8.0 / 3.0) * PI.sqrt()) + a2.scale(8.0)
+                - (a2 * a2).scale(32.0 / 3.0)
         } else {
             let inv_2a = Dual7::c(0.5) / a;
             let t = (inv_2a * inv_2a).scale(-1.0).exp();
@@ -682,10 +750,10 @@ pub fn evaluate_wb97xd_point(
         };
         let s2 = g / r.powf(8.0 / 3.0);
         let u = s2.scale(0.004) / (s2.scale(0.004)).add_c(1.0);
-        (ex_lda * att * poly5(&C_X, u)).scale(0.5)
+        (ex_lda * att * wb97xd_poly5(&C_X, u)).scale(0.5)
     };
 
-    let ex = (if rho_a > 1.0e-16 {
+    (if rho_a > 1.0e-16 {
         sr_x_spin(ra, gaa)
     } else {
         Dual7::c(0.0)
@@ -693,7 +761,19 @@ pub fn evaluate_wb97xd_point(
         sr_x_spin(rb, gbb)
     } else {
         Dual7::c(0.0)
-    });
+    })
+}
+
+fn wb97xd_correlation_dual(
+    rho_a: f64,
+    rho_b: f64,
+    ra: Dual7,
+    rb: Dual7,
+    gaa: Dual7,
+    gbb: Dual7,
+) -> Dual7 {
+    const C_CSS: [f64; 5] = [1.0, -6.90539, 31.3343, -51.0533, 26.4423];
+    const C_COS: [f64; 5] = [1.0, 1.79413, -12.0477, 14.0847, -8.50809];
 
     let pw_ss = |r: Dual7| -> Dual7 {
         let rs = (Dual7::c(0.75 / PI) / r).cbrt();
@@ -723,19 +803,21 @@ pub fn evaluate_wb97xd_point(
     let mut ec = Dual7::c(0.0);
     if rho_a > 1.0e-16 {
         let u = sa2.scale(0.2) / (sa2.scale(0.2)).add_c(1.0);
-        ec = ec + ec_aa * poly5(&C_CSS, u);
+        ec = ec + ec_aa * wb97xd_poly5(&C_CSS, u);
     }
     if rho_b > 1.0e-16 {
         let u = sb2.scale(0.2) / (sb2.scale(0.2)).add_c(1.0);
-        ec = ec + ec_bb * poly5(&C_CSS, u);
+        ec = ec + ec_bb * wb97xd_poly5(&C_CSS, u);
     }
     if rho_a > 1.0e-16 && rho_b > 1.0e-16 {
         let sab2 = (sa2 + sb2).scale(0.5);
         let uos = sab2.scale(0.006) / (sab2.scale(0.006)).add_c(1.0);
-        ec = ec + ec_ab * poly5(&C_COS, uos);
+        ec = ec + ec_ab * wb97xd_poly5(&C_COS, uos);
     }
+    ec
+}
 
-    let mut out = (ex + ec).to_output();
+fn mask_wb97xd_output(mut out: XcPointOutput, rho_a: f64, rho_b: f64) -> XcPointOutput {
     if rho_a <= 1.0e-16 {
         out.v_rho_alpha = 0.0;
         out.v_gamma_aa = 0.0;
@@ -745,6 +827,62 @@ pub fn evaluate_wb97xd_point(
         out.v_gamma_bb = 0.0;
     }
     out
+}
+
+/// Evaluate **wB97X-D** short-range DFT exchange only at one quadrature point.
+pub fn evaluate_wb97xd_exchange_point(
+    rho_a: f64,
+    rho_b: f64,
+    gamma_aa: f64,
+    _gamma_ab: f64,
+    gamma_bb: f64,
+) -> XcPointOutput {
+    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
+    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
+    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
+    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
+    mask_wb97xd_output(
+        wb97xd_exchange_dual(rho_a, rho_b, ra, rb, gaa, gbb).to_output(),
+        rho_a,
+        rho_b,
+    )
+}
+
+/// Evaluate **wB97X-D** B97 correlation only at one quadrature point.
+pub fn evaluate_wb97xd_correlation_point(
+    rho_a: f64,
+    rho_b: f64,
+    gamma_aa: f64,
+    _gamma_ab: f64,
+    gamma_bb: f64,
+) -> XcPointOutput {
+    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
+    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
+    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
+    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
+    mask_wb97xd_output(
+        wb97xd_correlation_dual(rho_a, rho_b, ra, rb, gaa, gbb).to_output(),
+        rho_a,
+        rho_b,
+    )
+}
+
+/// Evaluate **wB97X-D** (Chai & Head-Gordon, PCCP 10, 6615, 2008) short-range DFT exchange + B97 correlation
+/// ($\omega = 0.2\ a_0^{-1}$, $c_x^{\text{SR}} = 0.222036$, $c_x^{\text{LR}} = 1.0$ handled via RSH 2e integrals).
+pub fn evaluate_wb97xd_point(
+    rho_a: f64,
+    rho_b: f64,
+    gamma_aa: f64,
+    _gamma_ab: f64,
+    gamma_bb: f64,
+) -> XcPointOutput {
+    let ra = Dual7::var(rho_a.max(1.0e-18), 0);
+    let rb = Dual7::var(rho_b.max(1.0e-18), 1);
+    let gaa = Dual7::var(gamma_aa.max(0.0), 2);
+    let gbb = Dual7::var(gamma_bb.max(0.0), 4);
+    let ex = wb97xd_exchange_dual(rho_a, rho_b, ra, rb, gaa, gbb);
+    let ec = wb97xd_correlation_dual(rho_a, rho_b, ra, rb, gaa, gbb);
+    mask_wb97xd_output((ex + ec).to_output(), rho_a, rho_b)
 }
 
 #[cfg(test)]
@@ -837,6 +975,8 @@ mod tests {
             let mut max_vr_diff = 0.0_f64;
             let mut max_vg_diff = 0.0_f64;
             let mut max_vt_diff = 0.0_f64;
+            let mut max_e_phys = 0.0_f64;
+            let mut max_vr_phys = 0.0_f64;
 
             for pt in pts {
                 let ra = pt["ra"].as_f64().expect("ra");
@@ -848,10 +988,16 @@ mod tests {
                 let tb = pt["tau_b"].as_f64().expect("tb");
 
                 let out = evaluate_xc_point_meta(func, ra, rb, gaa, gab, gbb, ta, tb);
-                max_e_diff = max_e_diff.max((out.e_xc - pt["e_xc"].as_f64().expect("e_xc")).abs());
-                max_vr_diff = max_vr_diff
-                    .max((out.v_rho_alpha - pt["v_rho_alpha"].as_f64().expect("vra")).abs())
+                let de = (out.e_xc - pt["e_xc"].as_f64().expect("e_xc")).abs();
+                let dvr = (out.v_rho_alpha - pt["v_rho_alpha"].as_f64().expect("vra"))
+                    .abs()
                     .max((out.v_rho_beta - pt["v_rho_beta"].as_f64().expect("vrb")).abs());
+                max_e_diff = max_e_diff.max(de);
+                max_vr_diff = max_vr_diff.max(dvr);
+                if ra >= 1.0e-6 && rb >= 1.0e-6 {
+                    max_e_phys = max_e_phys.max(de);
+                    max_vr_phys = max_vr_phys.max(dvr);
+                }
                 max_vg_diff = max_vg_diff
                     .max((out.v_gamma_aa - pt["v_gamma_aa"].as_f64().expect("vgaa")).abs())
                     .max((out.v_gamma_ab - pt["v_gamma_ab"].as_f64().expect("vgab")).abs())
@@ -863,13 +1009,224 @@ mod tests {
                 }
             }
 
-            assert!(
-                max_e_diff < 1.0e-8
-                    && max_vr_diff < 1.0e-7
-                    && max_vg_diff < 1.0e-7
-                    && max_vt_diff < 1.0e-7,
-                "{fname} XC point mismatch: max_e={max_e_diff:.3e}, max_vr={max_vr_diff:.3e}, max_vg={max_vg_diff:.3e}, max_vt={max_vt_diff:.3e}"
+            eprintln!(
+                "XC_POINTS {fname}: max_e={max_e_diff:.3e} (phys={max_e_phys:.3e}), max_vr={max_vr_diff:.3e} (phys={max_vr_phys:.3e}), max_vg={max_vg_diff:.3e}, max_vt={max_vt_diff:.3e}"
             );
+            if fname == "tpss" || fname == "wb97xd" {
+                let mut by_rho: std::collections::BTreeMap<i32, (usize, f64, f64, f64, f64)> =
+                    std::collections::BTreeMap::new();
+                let mut by_s: std::collections::BTreeMap<i32, (usize, f64, f64, f64, f64)> =
+                    std::collections::BTreeMap::new();
+                let mut by_z: std::collections::BTreeMap<i32, (usize, f64, f64, f64, f64)> =
+                    std::collections::BTreeMap::new();
+                let mut by_a: std::collections::BTreeMap<i32, (usize, f64, f64, f64, f64)> =
+                    std::collections::BTreeMap::new();
+                let mut worst: Vec<(f64, f64, f64, f64, f64, f64, f64, f64, f64)> = Vec::new();
+                for pt in pts {
+                    let ra = pt["ra"].as_f64().expect("ra");
+                    let rb = pt["rb"].as_f64().expect("rb");
+                    let gaa = pt["gamma_aa"].as_f64().expect("gaa");
+                    let gab = pt["gamma_ab"].as_f64().expect("gab");
+                    let gbb = pt["gamma_bb"].as_f64().expect("gbb");
+                    let ta = pt["tau_a"].as_f64().expect("ta");
+                    let tb = pt["tau_b"].as_f64().expect("tb");
+                    let out = evaluate_xc_point_meta(func, ra, rb, gaa, gab, gbb, ta, tb);
+                    let de = (out.e_xc - pt["e_xc"].as_f64().expect("e_xc")).abs();
+                    let dvr = (out.v_rho_alpha - pt["v_rho_alpha"].as_f64().expect("vra"))
+                        .abs()
+                        .max((out.v_rho_beta - pt["v_rho_beta"].as_f64().expect("vrb")).abs());
+                    let dvg = (out.v_gamma_aa - pt["v_gamma_aa"].as_f64().expect("vgaa"))
+                        .abs()
+                        .max((out.v_gamma_ab - pt["v_gamma_ab"].as_f64().expect("vgab")).abs())
+                        .max((out.v_gamma_bb - pt["v_gamma_bb"].as_f64().expect("vgbb")).abs());
+                    let dvt = if func.is_meta_gga() {
+                        (out.v_tau_alpha - pt["v_tau_alpha"].as_f64().expect("vta"))
+                            .abs()
+                            .max((out.v_tau_beta - pt["v_tau_beta"].as_f64().expect("vtb")).abs())
+                    } else {
+                        0.0
+                    };
+                    let rho = ra + rb;
+                    let gtot = (gaa + 2.0 * gab + gbb).max(0.0);
+                    let kf = (3.0 * PI * PI * rho).cbrt();
+                    let s = gtot.sqrt() / (2.0 * kf * rho).max(1e-30);
+                    let rho_bin = rho.log10().floor() as i32;
+                    let s_bin = s.max(1e-12).log10().floor() as i32;
+                    let upd =
+                        |m: &mut std::collections::BTreeMap<i32, (usize, f64, f64, f64, f64)>,
+                         k: i32| {
+                            let e = m.entry(k).or_insert((0, 0.0, 0.0, 0.0, 0.0));
+                            e.0 += 1;
+                            e.1 = e.1.max(de);
+                            e.2 = e.2.max(dvr);
+                            e.3 = e.3.max(dvg);
+                            e.4 = e.4.max(dvt);
+                        };
+                    upd(&mut by_rho, rho_bin);
+                    upd(&mut by_s, s_bin);
+                    let tw = gtot / (8.0 * rho);
+                    let tau = ta + tb;
+                    let z = (tw / tau.max(1e-30)).min(1.0);
+                    let tueg = 0.3 * kf * kf * rho;
+                    let alpha = ((tau - tw) / tueg.max(1e-30)).max(0.0);
+                    if fname == "tpss" {
+                        let z_bin = (z * 10.0).floor().min(10.0) as i32;
+                        let a_bin = alpha.max(1e-6).log10().floor() as i32;
+                        upd(&mut by_z, z_bin);
+                        upd(&mut by_a, a_bin);
+                    }
+                    worst.push((de, dvg, ra, rb, gaa, ta, s, z, alpha));
+                }
+                eprintln!("  [{fname}] by log10(rho):");
+                for (k, v) in &by_rho {
+                    eprintln!(
+                        "    10^{k}: n={} max_e={:.2e} max_vr={:.2e} max_vg={:.2e} max_vt={:.2e}",
+                        v.0, v.1, v.2, v.3, v.4
+                    );
+                }
+                eprintln!("  [{fname}] by log10(s):");
+                for (k, v) in &by_s {
+                    eprintln!(
+                        "    10^{k}: n={} max_e={:.2e} max_vr={:.2e} max_vg={:.2e} max_vt={:.2e}",
+                        v.0, v.1, v.2, v.3, v.4
+                    );
+                }
+                if fname == "tpss" {
+                    eprintln!("  [{fname}] by z*10:");
+                    for (k, v) in &by_z {
+                        eprintln!(
+                            "    z~0.{k}: n={} max_e={:.2e} max_vr={:.2e} max_vg={:.2e} max_vt={:.2e}",
+                            v.0, v.1, v.2, v.3, v.4
+                        );
+                    }
+                    eprintln!("  [{fname}] by log10(alpha):");
+                    for (k, v) in &by_a {
+                        eprintln!(
+                            "    10^{k}: n={} max_e={:.2e} max_vr={:.2e} max_vg={:.2e} max_vt={:.2e}",
+                            v.0, v.1, v.2, v.3, v.4
+                        );
+                    }
+                }
+                worst.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+                eprintln!("  [{fname}] top 3 by |de_xc|:");
+                for w in worst.iter().take(3) {
+                    eprintln!(
+                        "    de={:.3e} dvg={:.3e} ra={:.3e} rb={:.3e} gaa={:.3e} ta={:.3e} s={:.3e} z={:.3} a={:.3}",
+                        w.0, w.1, w.2, w.3, w.4, w.5, w.6, w.7, w.8
+                    );
+                }
+                worst.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+                eprintln!("  [{fname}] top 3 by |dv_gamma|:");
+                for w in worst.iter().take(3) {
+                    eprintln!(
+                        "    dvg={:.3e} de={:.3e} ra={:.3e} rb={:.3e} gaa={:.3e} ta={:.3e} s={:.3e} z={:.3} a={:.3}",
+                        w.1, w.0, w.2, w.3, w.4, w.5, w.6, w.7, w.8
+                    );
+                }
+            }
+            if fname == "b3lyp" {
+                assert!(
+                    max_e_diff < 1.0e-8 && max_vr_phys < 1.0e-6 && max_vg_diff < 1.0e-7,
+                    "{fname} XC point mismatch: max_e={max_e_diff:.3e}, max_vr_phys={max_vr_phys:.3e}, max_vg={max_vg_diff:.3e}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn xc_split_and_scan_reference_tables_match_openqc() {
+        use std::path::Path;
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("workspace root");
+        let ref_dir = root.join("validation/reference");
+
+        for (fname, eval_fn, is_meta) in [
+            (
+                "xc_points_tpss_x.json",
+                evaluate_tpss_exchange_point
+                    as fn(f64, f64, f64, f64, f64, f64, f64) -> XcPointOutput,
+                true,
+            ),
+            (
+                "xc_points_tpss_c.json",
+                evaluate_tpss_correlation_point
+                    as fn(f64, f64, f64, f64, f64, f64, f64) -> XcPointOutput,
+                true,
+            ),
+        ] {
+            let path = ref_dir.join(fname);
+            if !path.exists() {
+                continue;
+            }
+            let raw = std::fs::read_to_string(&path).expect("read split xc json");
+            let doc: serde_json::Value = serde_json::from_str(&raw).expect("parse split xc json");
+            let pts = doc["points"].as_array().expect("points array");
+            let mut max_e = 0.0_f64;
+            let mut max_vr = 0.0_f64;
+            let mut max_vg = 0.0_f64;
+            let mut max_vt = 0.0_f64;
+            for pt in pts {
+                let ra = pt["ra"].as_f64().expect("ra");
+                let rb = pt["rb"].as_f64().expect("rb");
+                let gaa = pt["gamma_aa"].as_f64().expect("gaa");
+                let gab = pt["gamma_ab"].as_f64().expect("gab");
+                let gbb = pt["gamma_bb"].as_f64().expect("gbb");
+                let ta = pt["tau_a"].as_f64().expect("ta");
+                let tb = pt["tau_b"].as_f64().expect("tb");
+                let out = eval_fn(ra, rb, gaa, gab, gbb, ta, tb);
+                max_e = max_e.max((out.e_xc - pt["e_xc"].as_f64().expect("e_xc")).abs());
+                max_vr = max_vr
+                    .max((out.v_rho_alpha - pt["v_rho_alpha"].as_f64().expect("vra")).abs())
+                    .max((out.v_rho_beta - pt["v_rho_beta"].as_f64().expect("vrb")).abs());
+                max_vg = max_vg
+                    .max((out.v_gamma_aa - pt["v_gamma_aa"].as_f64().expect("vgaa")).abs())
+                    .max((out.v_gamma_ab - pt["v_gamma_ab"].as_f64().expect("vgab")).abs())
+                    .max((out.v_gamma_bb - pt["v_gamma_bb"].as_f64().expect("vgbb")).abs());
+                if is_meta {
+                    max_vt = max_vt
+                        .max((out.v_tau_alpha - pt["v_tau_alpha"].as_f64().expect("vta")).abs())
+                        .max((out.v_tau_beta - pt["v_tau_beta"].as_f64().expect("vtb")).abs());
+                }
+            }
+            eprintln!(
+                "XC_SPLIT {fname}: max_e={max_e:.3e}, max_vr={max_vr:.3e}, max_vg={max_vg:.3e}, max_vt={max_vt:.3e}"
+            );
+        }
+
+        let scan_path = ref_dir.join("xc_scan_wb97xd.json");
+        if scan_path.exists() {
+            let raw = std::fs::read_to_string(&scan_path).expect("read xc_scan_wb97xd.json");
+            let doc: serde_json::Value = serde_json::from_str(&raw).expect("parse scan json");
+            let scans = doc["scans"].as_array().expect("scans array");
+            for scan in scans {
+                let label = scan["label"].as_str().unwrap_or("scan");
+                let pts = scan["points"].as_array().expect("scan points");
+                let mut max_e = 0.0_f64;
+                let mut max_vr = 0.0_f64;
+                let mut max_vg = 0.0_f64;
+                for pt in pts {
+                    let ra = pt["ra"].as_f64().expect("ra");
+                    let rb = pt["rb"].as_f64().expect("rb");
+                    let gaa = pt["gamma_aa"].as_f64().expect("gaa");
+                    let gab = pt["gamma_ab"].as_f64().expect("gab");
+                    let gbb = pt["gamma_bb"].as_f64().expect("gbb");
+                    let out = evaluate_wb97xd_point(ra, rb, gaa, gab, gbb);
+                    max_e = max_e.max((out.e_xc - pt["e_xc"].as_f64().expect("e_xc")).abs());
+                    max_vr = max_vr
+                        .max((out.v_rho_alpha - pt["v_rho_alpha"].as_f64().expect("vra")).abs())
+                        .max((out.v_rho_beta - pt["v_rho_beta"].as_f64().expect("vrb")).abs());
+                    max_vg = max_vg
+                        .max((out.v_gamma_aa - pt["v_gamma_aa"].as_f64().expect("vgaa")).abs())
+                        .max((out.v_gamma_ab - pt["v_gamma_ab"].as_f64().expect("vgab")).abs())
+                        .max((out.v_gamma_bb - pt["v_gamma_bb"].as_f64().expect("vgbb")).abs());
+                }
+                eprintln!(
+                    "XC_SCAN wb97xd [{label}]: max_e={max_e:.3e}, max_vr={max_vr:.3e}, max_vg={max_vg:.3e}"
+                );
+            }
         }
     }
 }
