@@ -35,10 +35,10 @@ jobs:
           python-version: "3.11"
           channels: conda-forge
           channel-priority: strict
-      - name: Install PySCF, Psi4, and NumPy via conda-forge
+      - name: Install PySCF, Psi4, NumPy, and PyBerny via conda-forge
         shell: bash -el {0}
         run: |
-          mamba install -y -c conda-forge pyscf psi4 numpy
+          mamba install -y -c conda-forge pyscf psi4 numpy pyberny
       - name: Build OpenQC release CLI
         run: cargo build --release --bin openqc --locked
       - name: Generate validation references
