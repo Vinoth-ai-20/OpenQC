@@ -259,8 +259,9 @@ def main(argv: list[str] | None = None) -> int:
             if opt_h2o_cache is None:
                 pmol0 = build_pyscf_mol(molecules["h2o"], row["basis"], row["convention"])
                 mf0 = scf.RHF(pmol0)
+                mf0.verbose = 0
                 mf0.conv_tol = 1e-12
-                opt_mol = berny_solver.optimize(mf0, verbose=0)
+                opt_mol = berny_solver.optimize(mf0)
                 coords_ang = opt_mol.atom_coords(unit="Angstrom")
                 opt_h2o_cache = {
                     "charge": 0,
