@@ -132,7 +132,9 @@ pub fn spawn_job_telemetry_sampler(
             sample_count += 1;
 
             #[cfg(target_os = "windows")]
-            let pdh = if sample_count == 1 || sample_count.is_multiple_of(5) {
+            let pdh = if !stop_worker.load(Ordering::Relaxed)
+                && (sample_count == 1 || sample_count.is_multiple_of(5))
+            {
                 sample_windows_pdh_counters()
             } else {
                 None

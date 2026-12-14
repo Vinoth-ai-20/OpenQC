@@ -565,7 +565,7 @@ pub fn execute_multi_step_deck_with_options(
         wall_secs,
         pid: Some(std::process::id()),
     });
-    let completed_telemetry = tel_rx.recv_timeout(Duration::from_secs(5)).ok();
+    let completed_telemetry = tel_rx.recv_timeout(Duration::from_secs(15)).ok();
 
     if let Err(err) = step_result {
         if let Some(lw) = log_writer {
@@ -2429,7 +2429,7 @@ mod acceptance_tests {
         .expect("execute");
         let txt = std::fs::read_to_string(&log_path).expect("read log");
         assert!(txt.contains(&format!("Threads: {expected_threads}")));
-        assert!(txt.contains(&format!("(job requested: {expected_threads})")));
+        assert!(txt.contains("(job requested: 6)"));
         assert_eq!(
             txt.matches("OPENQC EXECUTION TELEMETRY & BENCHMARK REPORT")
                 .count(),
