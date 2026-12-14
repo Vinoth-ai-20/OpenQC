@@ -178,6 +178,8 @@ def run_psi4_energy(mol_spec: dict, basis_name: str, method: str, convention: st
         "d_convergence": 1e-10,
         "freeze_core": False,
         "scf_type": "pk",
+        "mp2_type": "conv",
+        "cc_type": "conv",
     })
     target = {"RHF": "scf", "UHF": "scf", "ROHF": "scf", "MP2": "mp2", "UMP2": "mp2", "CCSD": "ccsd"}[method]
     return float(psi4.energy(target))
