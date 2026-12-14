@@ -1,6 +1,17 @@
+<p align="center">
+  <img src="icons/openqc-cli.png" alt="OpenQC Logo" width="128" />
+</p>
+
 # OpenQC
 
 **Independent, Open-Source, Pure-Rust Quantum Chemistry Computational Engine (`v0.1.1`, `MIT OR Apache-2.0`)**
+
+| Component | Icon |
+|---|---|
+| `openqc` (OpenQC Engine CLI) | <img src="icons/openqc-cli.png" alt="OpenQC CLI" width="36" /> |
+| `openqc-gui` (OpenQC Desktop Workbench) | <img src="icons/openqc-gui.png" alt="OpenQC GUI" width="36" /> |
+| `validation-runner` (Validation Matrix Runner) | <img src="icons/validation-runner.png" alt="Validation Runner" width="36" /> |
+| `OpenQB` (Companion Builder) | <img src="icons/openqb.png" alt="OpenQB" width="36" /> |
 
 OpenQC is an independent implementation based on published literature and open-source reference programs. It provides a modular Rust library suite, a headless CLI (`openqc`), a JSON-RPC 2.0 streaming daemon (`openqc --rpc`), a desktop control & batch GUI (`openqc-gui`), and integration with OpenQB.
 

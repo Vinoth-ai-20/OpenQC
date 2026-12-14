@@ -48,11 +48,17 @@ fn main() -> eframe::Result<()> {
         println!("openqc-gui {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("OpenQC: Quantum Chemistry Workbench")
+        .with_inner_size([1440.0, 900.0])
+        .with_min_inner_size([1080.0, 680.0]);
+    if let Ok(icon) =
+        eframe::icon_data::from_png_bytes(include_bytes!("../../../icons/openqc-gui.png"))
+    {
+        viewport = viewport.with_icon(Arc::new(icon));
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("OpenQC: Quantum Chemistry Workbench")
-            .with_inner_size([1440.0, 900.0])
-            .with_min_inner_size([1080.0, 680.0]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
