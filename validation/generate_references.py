@@ -314,6 +314,8 @@ def generate_xc_point_tables(script_sha256: str, psi4_ver: str) -> None:
     specs = [
         ("b3lyp", "b3lyp", False),
         ("tpss", "tpss", True),
+        ("tpss_x", "mgga_x_tpss", True),
+        ("tpss_c", "mgga_c_tpss", True),
         ("wb97xd", "wb97xd", False),
     ]
     for fname, xc_code, is_meta in specs:
@@ -357,6 +359,63 @@ def generate_xc_point_tables(script_sha256: str, psi4_ver: str) -> None:
             json.dumps(payload, indent=2) + "\n", encoding="utf-8"
         )
         print(f"Generated XC point table: xc_points_{fname}.json ({n} points)")
+
+    generate_wb97xd_1d_scans(script_sha256, psi4_ver)
+
+
+def generate_wb97xd_1d_scans(script_sha256: str, psi4_ver: str) -> None:
+    scans_spec: list[tuple[str, np.ndarray, np.ndarray]] = []
+    rho_grid = np.logspace(-6.0, 3.0, 50)
+    scans_spec.append(("gamma_0_rho_1e-6_1e3", rho_grid, np.zeros_like(rho_grid)))
+    gamma_grid = np.logspace(-8.0, 4.0, 40)
+    for rho_fixed in (1e-3, 1e-1, 1.0, 10.0):
+        scans_spec.append(
+            (f"rho_{rho_fixed:g}_gamma_1e-8_1e4", np.full_like(gamma_grid, rho_fixed), gamma_grid)
+        )
+
+    scans_out = []
+    for label, rho_arr, gam_arr in scans_spec:
+        ra = 0.5 * rho_arr
+        rb = 0.5 * rho_arr
+        gaa = 0.25 * gam_arr
+        gab = 0.25 * gam_arr
+        gbb = 0.25 * gam_arr
+        zeros = np.zeros_like(ra)
+        exc_pp, vrho, vsigma, _ = evaluate_libxc_on_points(
+            "wb97xd", ra, rb, gaa, gab, gbb, zeros, zeros, False
+        )
+        e_xc = rho_arr * exc_pp
+        pts = []
+        for i in range(len(rho_arr)):
+            pts.append({
+                "ra": float(ra[i]),
+                "rb": float(rb[i]),
+                "gamma_aa": float(gaa[i]),
+                "gamma_ab": float(gab[i]),
+                "gamma_bb": float(gbb[i]),
+                "exc_per_particle": float(exc_pp[i]),
+                "e_xc": float(e_xc[i]),
+                "v_rho_alpha": float(vrho[i, 0]),
+                "v_rho_beta": float(vrho[i, 1]),
+                "v_gamma_aa": float(vsigma[i, 0]),
+                "v_gamma_ab": float(vsigma[i, 1]),
+                "v_gamma_bb": float(vsigma[i, 2]),
+            })
+        scans_out.append({"label": label, "n_points": len(pts), "points": pts})
+
+    payload = {
+        "functional": "wb97xd",
+        "xc_code": "wb97xd",
+        "pyscf_version": pyscf.__version__,
+        "psi4_version": psi4_ver,
+        "host_os": platform.platform(),
+        "script_sha256": script_sha256,
+        "scans": scans_out,
+    }
+    (REF_DIR / "xc_scan_wb97xd.json").write_text(
+        json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+    )
+    print(f"Generated wB97X-D 1-D scans: xc_scan_wb97xd.json ({len(scans_out)} scans)")
 
 
 def list_rows(matrix: dict[str, Any]) -> int:
