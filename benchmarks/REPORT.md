@@ -5,7 +5,6 @@
 - **Host:** Windows 11 (`AMD64 Family 25 Model 80`, Ryzen 5 5600H, 6 physical cores / 12 logical threads, 31596.1 MiB RAM), `NVIDIA GeForce RTX 3050 Laptop GPU` (4096 MiB)
 - **OpenQC Version:** `openqc 0.1.1` (baseline `873d8f3` / after Step E `81d72ff`)
 - **Methodology:** 3 runs per case via release `openqc --timings-json`; median by `total_wall_secs` reported. Raw data: [vinoth-lenovo-ideapad-2026-12-15.json](results/vinoth-lenovo-ideapad-2026-12-15.json).
-- **Glycine cases:** Skipped (`benchmarks/molecules/glycine.xyz` not present).
 
 ---
 
@@ -91,6 +90,8 @@ Full details per commit are logged in [OPTIMIZATION_LOG.md](OPTIMIZATION_LOG.md)
 | `benzene_rhf_sp_t4` | CPU | 4 | `70.7746` | `6.2252` | `11.37×` | `246.16` | `139.95` |
 | `benzene_rhf_sp_t6` | CPU | 6 | `54.5647` | `4.6285` | `11.79×` | `247.40` | `139.95` |
 | `benzene_rhf_sp_t12` | CPU | 12 | `35.5702` | `3.5646` | `9.98×` | `250.07` | `139.95` |
+| `glycine_b3lyp_sp` | CPU | 12 | — *(added post-Step E)* | `12.7068` | — | `1694.50` | `67.30` |
+| `glycine_b3lyp_force` | CPU | 12 | — *(added post-Step E)* | `20.0200` | — | `1696.98` | `67.30` |
 
 - **Timer Overhead (After Step E):** `OPENQC_TIMERS=0` median `14.5944s` vs `OPENQC_TIMERS=1` median `14.3507s` (`-1.67%`, within run-to-run variance).
 - **Direct vs. In-Core ERI Cache:** Notice `benzene_rhf_sp` (12T) now spends `2.2309s` building the `139.95 MB` ERI cache once and only `~0.64s` total across all 10 SCF J/K contractions (`~0.064s/cycle`).
