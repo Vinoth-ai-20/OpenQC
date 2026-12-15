@@ -20,6 +20,9 @@ pub struct SchwarzMatrix {
 impl SchwarzMatrix {
     /// Compute exact Schwarz upper bounds for all shell pairs in parallel.
     pub fn compute(basis: &BasisSet) -> Result<Self> {
+        let _stage = quantum_types::stage_timers::parallel_scope(
+            quantum_types::stage_timers::Stage::SchwarzAndScreening,
+        );
         let ns = basis.shells.len();
         let pairs: Vec<(usize, usize)> =
             (0..ns).flat_map(|i| (0..=i).map(move |j| (i, j))).collect();
@@ -27,6 +30,9 @@ impl SchwarzMatrix {
         let pair_vals: Result<Vec<(usize, usize, f64)>> = pairs
             .into_par_iter()
             .map(|(i, j)| {
+                let _busy = quantum_types::stage_timers::thread_busy_scope(
+                    quantum_types::stage_timers::Stage::SchwarzAndScreening,
+                );
                 let sa = &basis.shells[i];
                 let sb = &basis.shells[j];
                 let eri = shell_quartet_eri(sa, sb, sa, sb)?;
@@ -490,8 +496,12 @@ fn build_jk_direct_omega(
     eri_threshold: f64,
     omega: Option<f64>,
 ) -> Result<(Matrix64, Matrix64)> {
+    let _stage =
+        quantum_types::stage_timers::parallel_scope(quantum_types::stage_timers::Stage::EriJkBuild);
     let n = basis.n_basis();
     let ns = basis.shells.len();
+    let n_pairs = ns * (ns + 1) / 2;
+    let total_8fold = (n_pairs * (n_pairs + 1) / 2) as u64;
     let mut quartets = Vec::new();
     for i in 0..ns {
         for j in 0..=i {
@@ -513,12 +523,23 @@ fn build_jk_direct_omega(
             }
         }
     }
+    let computed = quartets.len() as u64;
+    let screened = total_8fold.saturating_sub(computed);
+    quantum_types::stage_timers::inc_eri_quartets(total_8fold, screened, computed);
 
-    let (j_flat, k_flat) = quartets
+    let (j_flat, k_flat, _busy_guards) = quartets
         .into_par_iter()
         .try_fold(
-            || (vec![0.0; n * n], vec![0.0; n * n]),
-            |(mut j_acc, mut k_acc), (i, j, k, l)| -> Result<(Vec<f64>, Vec<f64>)> {
+            || {
+                (
+                    vec![0.0; n * n],
+                    vec![0.0; n * n],
+                    quantum_types::stage_timers::thread_busy_scope(
+                        quantum_types::stage_timers::Stage::EriJkBuild,
+                    ),
+                )
+            },
+            |(mut j_acc, mut k_acc, busy), (i, j, k, l)| -> Result<(Vec<f64>, Vec<f64>, _)> {
                 quantum_types::check_cancelled(None)?;
                 let si = &basis.shells[i];
                 let sj = &basis.shells[j];
@@ -569,17 +590,26 @@ fn build_jk_direct_omega(
                         }
                     }
                 }
-                Ok((j_acc, k_acc))
+                Ok((j_acc, k_acc, busy))
             },
         )
         .try_reduce(
-            || (vec![0.0; n * n], vec![0.0; n * n]),
-            |(mut ja, mut ka), (jb, kb)| {
+            || {
+                (
+                    vec![0.0; n * n],
+                    vec![0.0; n * n],
+                    quantum_types::stage_timers::thread_busy_scope(
+                        quantum_types::stage_timers::Stage::EriJkBuild,
+                    ),
+                )
+            },
+            |(mut ja, mut ka, ba), (jb, kb, bb)| {
                 for idx in 0..ja.len() {
                     ja[idx] += jb[idx];
                     ka[idx] += kb[idx];
                 }
-                Ok((ja, ka))
+                drop(bb);
+                Ok((ja, ka, ba))
             },
         )?;
 

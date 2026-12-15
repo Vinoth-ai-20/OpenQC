@@ -115,6 +115,7 @@ impl Matrix64 {
                 rhs.ncols()
             )));
         }
+        quantum_types::stage_timers::record_matmul(self.nrows(), self.ncols(), rhs.ncols());
         let mut out = Mat::zeros(self.nrows(), rhs.ncols());
         matmul(
             out.as_mut(),

@@ -117,15 +117,27 @@ where
     let n_occ = n_alpha;
     let n_basis = basis.n_basis();
     let one_e = compute_one_electron_integrals(molecule, basis)?;
-    let ortho = one_e
-        .overlap
-        .build_orthogonalizer(config.overlap_threshold)?;
+    let ortho = {
+        let _s =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::SetupAndBasis);
+        one_e
+            .overlap
+            .build_orthogonalizer(config.overlap_threshold)?
+    };
     let n_indep = ortho.n_independent;
     let schwarz = SchwarzMatrix::compute(basis)?;
-    let grid = MolecularGrid::build(molecule, config.grid);
-    let sph_mats = precompute_sph_mats(basis);
-    let pre_grid =
-        PrecomputedGridAo::build(basis, &sph_mats, &grid.points, config.functional.is_gga())?;
+    let grid = {
+        let _g =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::DftGridBuild);
+        MolecularGrid::build(molecule, config.grid)
+    };
+    let pre_grid = {
+        let _ao =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::AoValuesOnGrid);
+        let sph_mats = precompute_sph_mats(basis);
+        PrecomputedGridAo::build(basis, &sph_mats, &grid.points, config.functional.is_gga())?
+    };
+    quantum_types::stage_timers::inc_grid(grid.points.len() as u64, pre_grid.batches.len() as u64);
     let e_nn = molecule.nuclear_repulsion_energy();
 
     let mut density = build_sad_density(molecule, basis, backend)?;
@@ -147,6 +159,7 @@ where
                 "calculation cancelled by caller".into(),
             ));
         }
+        quantum_types::stage_timers::inc_scf_cycles(1);
 
         let (j_mat, k_mat) = build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?;
         let k_lr_mat = match rsh {
@@ -159,54 +172,71 @@ where
         let (e_xc, ne_grid, v_xc) =
             evaluate_vxc_restricted_pre(&pre_grid, &density, config.functional, backend)?;
 
-        let mut fock = Matrix64::zeros(n_basis, n_basis);
-        let mut h_plus_jk = Matrix64::zeros(n_basis, n_basis);
-        for r in 0..n_basis {
-            for c in 0..n_basis {
-                let k_lr_term = k_lr_mat
-                    .as_ref()
-                    .map_or(0.0, |(c_lr, m)| c_lr * m.get(r, c));
-                let k_eff = 0.5 * (c_hf * k_mat.get(r, c) + k_lr_term);
-                let h_jk = one_e.core_hamiltonian.get(r, c) + 0.5 * (j_mat.get(r, c) - k_eff);
-                h_plus_jk.set(r, c, h_jk);
-                fock.set(
-                    r,
-                    c,
-                    one_e.core_hamiltonian.get(r, c) + j_mat.get(r, c) - k_eff + v_xc.get(r, c),
-                );
-            }
-        }
-
-        let mut elec_energy = density.frobenius_dot(&h_plus_jk)? + e_xc;
-        if let Some(ext) = ext_pot {
-            let (e_ext, v_ext) = ext.evaluate(&to_row_major(&density), n_basis)?;
-            elec_energy += e_ext;
-            let v_mat = Matrix64::from_row_major(n_basis, n_basis, &v_ext)?;
+        let (f_orth, total_energy, elec_energy, delta_e, max_diis_err) = {
+            let _la = quantum_types::stage_timers::scope(
+                quantum_types::stage_timers::Stage::DiisAndLinearAlgebra,
+            );
+            let mut fock = Matrix64::zeros(n_basis, n_basis);
+            let mut h_plus_jk = Matrix64::zeros(n_basis, n_basis);
             for r in 0..n_basis {
                 for c in 0..n_basis {
-                    fock.set(r, c, fock.get(r, c) + v_mat.get(r, c));
+                    let k_lr_term = k_lr_mat
+                        .as_ref()
+                        .map_or(0.0, |(c_lr, m)| c_lr * m.get(r, c));
+                    let k_eff = 0.5 * (c_hf * k_mat.get(r, c) + k_lr_term);
+                    let h_jk = one_e.core_hamiltonian.get(r, c) + 0.5 * (j_mat.get(r, c) - k_eff);
+                    h_plus_jk.set(r, c, h_jk);
+                    fock.set(
+                        r,
+                        c,
+                        one_e.core_hamiltonian.get(r, c) + j_mat.get(r, c) - k_eff + v_xc.get(r, c),
+                    );
                 }
             }
-        }
-        let total_energy = elec_energy + e_nn;
-        let delta_e = if cycle == 1 {
-            elec_energy
-        } else {
-            total_energy - prev_energy
+
+            let mut elec_energy = density.frobenius_dot(&h_plus_jk)? + e_xc;
+            if let Some(ext) = ext_pot {
+                let (e_ext, v_ext) = ext.evaluate(&to_row_major(&density), n_basis)?;
+                elec_energy += e_ext;
+                let v_mat = Matrix64::from_row_major(n_basis, n_basis, &v_ext)?;
+                for r in 0..n_basis {
+                    for c in 0..n_basis {
+                        fock.set(r, c, fock.get(r, c) + v_mat.get(r, c));
+                    }
+                }
+            }
+            let total_energy = elec_energy + e_nn;
+            let delta_e = if cycle == 1 {
+                elec_energy
+            } else {
+                total_energy - prev_energy
+            };
+
+            let fps = backend.matmul(&fock, &density)?.matmul(&one_e.overlap)?;
+            let err_ao = sub_mats(&fps, &fps.transpose());
+            let err_orth = ortho.x.transpose().matmul(&err_ao)?.matmul(&ortho.x)?;
+            let (maybe_f, max_diis_err) = diis.push_and_extrapolate(fock.clone(), err_orth);
+            let f_step = maybe_f.unwrap_or(fock);
+
+            let f_orth = backend
+                .matmul(&ortho.x.transpose(), &f_step)?
+                .matmul(&ortho.x)?;
+            (f_orth, total_energy, elec_energy, delta_e, max_diis_err)
         };
-
-        let fps = backend.matmul(&fock, &density)?.matmul(&one_e.overlap)?;
-        let err_ao = sub_mats(&fps, &fps.transpose());
-        let err_orth = ortho.x.transpose().matmul(&err_ao)?.matmul(&ortho.x)?;
-        let (maybe_f, max_diis_err) = diis.push_and_extrapolate(fock.clone(), err_orth);
-        let f_step = maybe_f.unwrap_or(fock);
-
-        let f_orth = backend
-            .matmul(&ortho.x.transpose(), &f_step)?
-            .matmul(&ortho.x)?;
-        let eig = backend.symmetric_eigh(&f_orth)?;
-        let new_mo = backend.matmul(&ortho.x, &eig.eigenvectors)?;
-        let new_density = build_closed_density(&new_mo, n_occ, backend)?;
+        let eig = {
+            let _diag = quantum_types::stage_timers::scope(
+                quantum_types::stage_timers::Stage::Diagonalization,
+            );
+            backend.symmetric_eigh(&f_orth)?
+        };
+        let (new_mo, new_density) = {
+            let _dens = quantum_types::stage_timers::scope(
+                quantum_types::stage_timers::Stage::DensityBuild,
+            );
+            let new_mo = backend.matmul(&ortho.x, &eig.eigenvectors)?;
+            let new_density = build_closed_density(&new_mo, n_occ, backend)?;
+            (new_mo, new_density)
+        };
         let rms_dp = rms_diff(&new_density, &density);
 
         let rec = ScfCycleRecord {
@@ -315,15 +345,27 @@ where
     let n_elec = n_alpha + n_beta;
     let n_basis = basis.n_basis();
     let one_e = compute_one_electron_integrals(molecule, basis)?;
-    let ortho = one_e
-        .overlap
-        .build_orthogonalizer(config.overlap_threshold)?;
+    let ortho = {
+        let _s =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::SetupAndBasis);
+        one_e
+            .overlap
+            .build_orthogonalizer(config.overlap_threshold)?
+    };
     let n_indep = ortho.n_independent;
     let schwarz = SchwarzMatrix::compute(basis)?;
-    let grid = MolecularGrid::build(molecule, config.grid);
-    let sph_mats = precompute_sph_mats(basis);
-    let pre_grid =
-        PrecomputedGridAo::build(basis, &sph_mats, &grid.points, config.functional.is_gga())?;
+    let grid = {
+        let _g =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::DftGridBuild);
+        MolecularGrid::build(molecule, config.grid)
+    };
+    let pre_grid = {
+        let _ao =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::AoValuesOnGrid);
+        let sph_mats = precompute_sph_mats(basis);
+        PrecomputedGridAo::build(basis, &sph_mats, &grid.points, config.functional.is_gga())?
+    };
+    quantum_types::stage_timers::inc_grid(grid.points.len() as u64, pre_grid.batches.len() as u64);
     let e_nn = molecule.nuclear_repulsion_energy();
 
     let p_sad = build_sad_density(molecule, basis, backend)?;
@@ -349,6 +391,7 @@ where
                 "calculation cancelled by caller".into(),
             ));
         }
+        quantum_types::stage_timers::inc_scf_cycles(1);
 
         let (j_a, k_a) = build_jk_direct(basis, &schwarz, &pa, config.eri_threshold)?;
         let (j_b, k_b) = build_jk_direct(basis, &schwarz, &pb, config.eri_threshold)?;
@@ -878,12 +921,18 @@ fn evaluate_vxc_spin_pair_pre(
     polarized: bool,
     backend: &dyn ComputeBackend,
 ) -> Result<(f64, f64, Matrix64, Option<Matrix64>)> {
+    let _xc_stage = quantum_types::stage_timers::parallel_scope(
+        quantum_types::stage_timers::Stage::XcEvaluation,
+    );
     let n = pre.n_basis;
     let is_cpu = backend.capabilities().backend == compute_backend::BackendKind::CpuReference;
     let (e_tot, ne_tot, va_acc, vb_acc) = if is_cpu {
         pre.batches
             .par_iter()
             .map(|batch| {
+                let _busy = quantum_types::stage_timers::thread_busy_scope(
+                    quantum_types::stage_timers::Stage::XcEvaluation,
+                );
                 quantum_types::check_cancelled(None)?;
                 eval_batch_vxc(batch, n, da, db, func, polarized, backend)
             })

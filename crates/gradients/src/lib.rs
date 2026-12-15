@@ -78,33 +78,48 @@ pub fn rhf_gradient(
     rhf: &RhfResult,
     eri_threshold: f64,
 ) -> Result<NuclearGradient> {
+    quantum_types::stage_timers::inc_gradient_evaluations(1);
     let n = rhf.n_basis;
     let n_indep = rhf.n_independent;
     let n_occ = rhf.n_electrons / 2;
 
-    let p_tot = Matrix64::from_row_major(n, n, &rhf.density_matrix)?;
-    let p_half = scale_matrix(&p_tot, 0.5)?;
-    let w = build_energy_weighted_density(
-        n,
-        n_indep,
-        &rhf.mo_coefficients,
-        &rhf.orbital_energies_ha,
-        n_occ,
-        2.0,
-    )?;
+    let (p_tot, p_half, w) = {
+        let _g1 =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::Gradient1e);
+        let p_tot = Matrix64::from_row_major(n, n, &rhf.density_matrix)?;
+        let p_half = scale_matrix(&p_tot, 0.5)?;
+        let w = build_energy_weighted_density(
+            n,
+            n_indep,
+            &rhf.mo_coefficients,
+            &rhf.orbital_energies_ha,
+            n_occ,
+            2.0,
+        )?;
+        (p_tot, p_half, w)
+    };
 
     let schwarz = SchwarzMatrix::compute(basis)?;
     let g_nn = nuclear_repulsion_gradient(molecule);
-    let g_1e = one_electron_gradient_contraction(molecule, basis, &p_tot, &w)?;
-    let g_2e = two_electron_gradient_contraction(
-        molecule.atoms.len(),
-        basis,
-        &schwarz,
-        &p_half,
-        &p_half,
-        1.0,
-        eri_threshold,
-    )?;
+    let g_1e = {
+        let _g1 =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::Gradient1e);
+        one_electron_gradient_contraction(molecule, basis, &p_tot, &w)?
+    };
+    let g_2e = {
+        let _g2 = quantum_types::stage_timers::parallel_scope(
+            quantum_types::stage_timers::Stage::Gradient2e,
+        );
+        two_electron_gradient_contraction(
+            molecule.atoms.len(),
+            basis,
+            &schwarz,
+            &p_half,
+            &p_half,
+            1.0,
+            eri_threshold,
+        )?
+    };
 
     Ok(combine_grads(&[&g_nn, &g_1e, &g_2e]))
 }
@@ -213,13 +228,18 @@ pub fn dft_gradient(
     grid_level: GridLevel,
     eri_threshold: f64,
 ) -> Result<NuclearGradient> {
+    quantum_types::stage_timers::inc_gradient_evaluations(1);
     let n = dft.n_basis;
     let n_indep = dft.n_independent;
     let cx = dft.functional.hf_exchange_fraction();
 
     let g_nn = nuclear_repulsion_gradient(molecule);
     let schwarz = SchwarzMatrix::compute(basis)?;
-    let grid = MolecularGrid::build(molecule, grid_level);
+    let grid = {
+        let _g =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::DftGridBuild);
+        MolecularGrid::build(molecule, grid_level)
+    };
 
     if let (Some(beta_dens), Some(beta_mo), Some(beta_eps)) = (
         &dft.beta_density_matrix,
@@ -240,31 +260,45 @@ pub fn dft_gradient(
         let wb = build_energy_weighted_density(n, n_indep, beta_mo, beta_eps, dft.n_beta, 1.0)?;
         let w = add_matrices(&wa, &wb)?;
 
-        let g_1e = one_electron_gradient_contraction(molecule, basis, &p_tot, &w)?;
-        let g_2e = if let Some((omega, cx_sr, cx_lr)) = dft.functional.rsh_params() {
-            two_electron_gradient_contraction_rsh(
-                molecule.atoms.len(),
-                basis,
-                &schwarz,
-                &pa,
-                &pb,
-                cx_sr,
-                cx_lr,
-                omega,
-                eri_threshold,
-            )?
-        } else {
-            two_electron_gradient_contraction(
-                molecule.atoms.len(),
-                basis,
-                &schwarz,
-                &pa,
-                &pb,
-                cx,
-                eri_threshold,
-            )?
+        let g_1e = {
+            let _g1 =
+                quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::Gradient1e);
+            one_electron_gradient_contraction(molecule, basis, &p_tot, &w)?
         };
-        let g_xc = xc_gradient_contraction(molecule, basis, &grid, dft.functional, &pa, Some(&pb));
+        let g_2e = {
+            let _g2 = quantum_types::stage_timers::parallel_scope(
+                quantum_types::stage_timers::Stage::Gradient2e,
+            );
+            if let Some((omega, cx_sr, cx_lr)) = dft.functional.rsh_params() {
+                two_electron_gradient_contraction_rsh(
+                    molecule.atoms.len(),
+                    basis,
+                    &schwarz,
+                    &pa,
+                    &pb,
+                    cx_sr,
+                    cx_lr,
+                    omega,
+                    eri_threshold,
+                )?
+            } else {
+                two_electron_gradient_contraction(
+                    molecule.atoms.len(),
+                    basis,
+                    &schwarz,
+                    &pa,
+                    &pb,
+                    cx,
+                    eri_threshold,
+                )?
+            }
+        };
+        let g_xc = {
+            let _gxc = quantum_types::stage_timers::parallel_scope(
+                quantum_types::stage_timers::Stage::GradientXc,
+            );
+            xc_gradient_contraction(molecule, basis, &grid, dft.functional, &pa, Some(&pb))
+        };
         Ok(combine_grads(&[&g_nn, &g_1e, &g_2e, &g_xc]))
     } else {
         let p_tot = Matrix64::from_row_major(n, n, &dft.alpha_density_matrix)?;
@@ -278,31 +312,45 @@ pub fn dft_gradient(
             2.0,
         )?;
 
-        let g_1e = one_electron_gradient_contraction(molecule, basis, &p_tot, &w)?;
-        let g_2e = if let Some((omega, cx_sr, cx_lr)) = dft.functional.rsh_params() {
-            two_electron_gradient_contraction_rsh(
-                molecule.atoms.len(),
-                basis,
-                &schwarz,
-                &p_half,
-                &p_half,
-                cx_sr,
-                cx_lr,
-                omega,
-                eri_threshold,
-            )?
-        } else {
-            two_electron_gradient_contraction(
-                molecule.atoms.len(),
-                basis,
-                &schwarz,
-                &p_half,
-                &p_half,
-                cx,
-                eri_threshold,
-            )?
+        let g_1e = {
+            let _g1 =
+                quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::Gradient1e);
+            one_electron_gradient_contraction(molecule, basis, &p_tot, &w)?
         };
-        let g_xc = xc_gradient_contraction(molecule, basis, &grid, dft.functional, &p_half, None);
+        let g_2e = {
+            let _g2 = quantum_types::stage_timers::parallel_scope(
+                quantum_types::stage_timers::Stage::Gradient2e,
+            );
+            if let Some((omega, cx_sr, cx_lr)) = dft.functional.rsh_params() {
+                two_electron_gradient_contraction_rsh(
+                    molecule.atoms.len(),
+                    basis,
+                    &schwarz,
+                    &p_half,
+                    &p_half,
+                    cx_sr,
+                    cx_lr,
+                    omega,
+                    eri_threshold,
+                )?
+            } else {
+                two_electron_gradient_contraction(
+                    molecule.atoms.len(),
+                    basis,
+                    &schwarz,
+                    &p_half,
+                    &p_half,
+                    cx,
+                    eri_threshold,
+                )?
+            }
+        };
+        let g_xc = {
+            let _gxc = quantum_types::stage_timers::parallel_scope(
+                quantum_types::stage_timers::Stage::GradientXc,
+            );
+            xc_gradient_contraction(molecule, basis, &grid, dft.functional, &p_half, None)
+        };
         Ok(combine_grads(&[&g_nn, &g_1e, &g_2e, &g_xc]))
     }
 }

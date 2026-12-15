@@ -215,6 +215,7 @@ fn cmd_run(args: &[String]) -> Result<()> {
     let mut export_xc_grid_path: Option<PathBuf> = None;
     let mut export_ecp_diag_path: Option<PathBuf> = None;
     let mut ecp_channels_mode: Option<String> = None;
+    let mut timings_json_path: Option<PathBuf> = None;
     let mut json_out = false;
     let mut backend_req = BackendRequest::Auto;
 
@@ -254,6 +255,10 @@ fn cmd_run(args: &[String]) -> Result<()> {
             "--ecp-channels" => {
                 i += 1;
                 ecp_channels_mode = Some(require_arg(args, i, "--ecp-channels")?.to_string());
+            }
+            "--timings-json" => {
+                i += 1;
+                timings_json_path = Some(PathBuf::from(require_arg(args, i, "--timings-json")?));
             }
             "--json" => json_out = true,
             flag if flag.starts_with('-') => {
@@ -351,6 +356,16 @@ fn cmd_run(args: &[String]) -> Result<()> {
         ochk_path.as_deref(),
         &executed,
     )?;
+
+    if let Some(tpath) = timings_json_path {
+        let snap = job_runner::latest_stage_timings()
+            .ok_or_else(|| EngineError::Io("no stage timings recorded".into()))?;
+        let tjson =
+            serde_json::to_string_pretty(&snap).map_err(|e| EngineError::Io(e.to_string()))?;
+        fs::write(&tpath, tjson).map_err(|e| {
+            EngineError::Io(format!("failed to write timings {}: {e}", tpath.display()))
+        })?;
+    }
 
     if json_out {
         println!(

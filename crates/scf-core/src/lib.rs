@@ -164,9 +164,13 @@ where
     }
 
     let one_e = compute_one_electron_integrals(molecule, basis)?;
-    let ortho = one_e
-        .overlap
-        .build_orthogonalizer(config.overlap_threshold)?;
+    let ortho = {
+        let _s =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::SetupAndBasis);
+        one_e
+            .overlap
+            .build_orthogonalizer(config.overlap_threshold)?
+    };
     let n_indep = ortho.n_independent;
     let schwarz = SchwarzMatrix::compute(basis)?;
     let e_nn = molecule.nuclear_repulsion_energy();
@@ -196,57 +200,98 @@ where
                 "calculation cancelled by caller".into(),
             ));
         }
+        quantum_types::stage_timers::inc_scf_cycles(1);
 
         let (j_mat, k_mat) = build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?;
-        let fock_vac = build_rhf_fock(&one_e.core_hamiltonian, &j_mat, &k_mat);
+        let (fock_for_step, total_energy, elec_energy, delta_e, max_diis_err, active_shift) = {
+            let _la = quantum_types::stage_timers::scope(
+                quantum_types::stage_timers::Stage::DiisAndLinearAlgebra,
+            );
+            let fock_vac = build_rhf_fock(&one_e.core_hamiltonian, &j_mat, &k_mat);
 
-        // E_elec(vac) = 0.5 * Tr(P * (H_core + F_vac)), then add external PCM interaction if present
-        let h_plus_f = add_matrices(&one_e.core_hamiltonian, &fock_vac);
-        let mut elec_energy = 0.5 * density.frobenius_dot(&h_plus_f)?;
-        let fock = if let Some(ext) = ext_pot {
-            let p_vec = matrix_to_row_major(&density);
-            let (e_ext, v_ext) = ext.evaluate(&p_vec, n_basis)?;
-            elec_energy += e_ext;
-            add_matrices(
-                &fock_vac,
-                &Matrix64::from_row_major(n_basis, n_basis, &v_ext)?,
+            // E_elec(vac) = 0.5 * Tr(P * (H_core + F_vac)), then add external PCM interaction if present
+            let h_plus_f = add_matrices(&one_e.core_hamiltonian, &fock_vac);
+            let mut elec_energy = 0.5 * density.frobenius_dot(&h_plus_f)?;
+            let fock = if let Some(ext) = ext_pot {
+                let p_vec = matrix_to_row_major(&density);
+                let (e_ext, v_ext) = ext.evaluate(&p_vec, n_basis)?;
+                elec_energy += e_ext;
+                add_matrices(
+                    &fock_vac,
+                    &Matrix64::from_row_major(n_basis, n_basis, &v_ext)?,
+                )
+            } else {
+                fock_vac
+            };
+            let total_energy = elec_energy + e_nn;
+            let delta_e = if cycle == 1 {
+                elec_energy
+            } else {
+                total_energy - prev_energy
+            };
+
+            // DIIS commutator residual in orthonormal frame: X^T (F P S - S P F) X
+            let fps = backend.matmul(&fock, &density)?.matmul(&one_e.overlap)?;
+            let spf = fps.transpose();
+            let err_ao = sub_matrices(&fps, &spf);
+            let err_orth = ortho.x.transpose().matmul(&err_ao)?.matmul(&ortho.x)?;
+
+            let (maybe_f_diis, max_diis_err) = diis.push_and_extrapolate(fock.clone(), err_orth);
+            let fock_for_step = maybe_f_diis.unwrap_or(fock);
+
+            let active_shift = if let Some(s) = config.level_shift_ha {
+                if max_diis_err > 1.0e-3 { s } else { 0.0 }
+            } else if config.adaptive_stabilization
+                && cycle > 6
+                && (delta_e > 1.0e-3 || (cycle > 10 && max_diis_err > 0.1))
+            {
+                0.25
+            } else {
+                0.0
+            };
+            (
+                fock_for_step,
+                total_energy,
+                elec_energy,
+                delta_e,
+                max_diis_err,
+                active_shift,
             )
-        } else {
-            fock_vac
-        };
-        let total_energy = elec_energy + e_nn;
-        let delta_e = if cycle == 1 {
-            elec_energy
-        } else {
-            total_energy - prev_energy
-        };
-
-        // DIIS commutator residual in orthonormal frame: X^T (F P S - S P F) X
-        let fps = backend.matmul(&fock, &density)?.matmul(&one_e.overlap)?;
-        let spf = fps.transpose();
-        let err_ao = sub_matrices(&fps, &spf);
-        let err_orth = ortho.x.transpose().matmul(&err_ao)?.matmul(&ortho.x)?;
-
-        let (maybe_f_diis, max_diis_err) = diis.push_and_extrapolate(fock.clone(), err_orth);
-        let fock_for_step = maybe_f_diis.unwrap_or(fock);
-
-        let active_shift = if let Some(s) = config.level_shift_ha {
-            if max_diis_err > 1.0e-3 { s } else { 0.0 }
-        } else if config.adaptive_stabilization
-            && cycle > 6
-            && (delta_e > 1.0e-3 || (cycle > 10 && max_diis_err > 0.1))
-        {
-            0.25
-        } else {
-            0.0
         };
 
         let (new_eps, new_c) = if active_shift > 0.0 {
+            let _diag = quantum_types::stage_timers::scope(
+                quantum_types::stage_timers::Stage::Diagonalization,
+            );
             solve_roothaan_level_shifted(&fock_for_step, &mo_coeffs, n_occ, active_shift, backend)?
         } else {
-            solve_roothaan(&fock_for_step, &ortho.x, backend)?
+            let f_orth = {
+                let _la = quantum_types::stage_timers::scope(
+                    quantum_types::stage_timers::Stage::DiisAndLinearAlgebra,
+                );
+                let xt = ortho.x.transpose();
+                backend.matmul(&xt, &fock_for_step)?.matmul(&ortho.x)?
+            };
+            let eig = {
+                let _diag = quantum_types::stage_timers::scope(
+                    quantum_types::stage_timers::Stage::Diagonalization,
+                );
+                backend.symmetric_eigh(&f_orth)?
+            };
+            let c = {
+                let _dens = quantum_types::stage_timers::scope(
+                    quantum_types::stage_timers::Stage::DensityBuild,
+                );
+                backend.matmul(&ortho.x, &eig.eigenvectors)?
+            };
+            (eig.eigenvalues, c)
         };
-        let mut new_density = build_closed_shell_density(&new_c, n_occ, backend)?;
+        let mut new_density = {
+            let _dens = quantum_types::stage_timers::scope(
+                quantum_types::stage_timers::Stage::DensityBuild,
+            );
+            build_closed_shell_density(&new_c, n_occ, backend)?
+        };
         let effective_damp = if let Some(damp) = config.damping_factor {
             Some(damp)
         } else if active_shift > 0.0 {

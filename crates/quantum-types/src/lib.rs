@@ -3,6 +3,7 @@
 pub mod constants;
 pub mod element;
 pub mod error;
+pub mod stage_timers;
 pub mod units;
 
 pub use constants::{ANGSTROM_TO_BOHR, BOHR_TO_ANGSTROM, HARTREE_TO_EV, HARTREE_TO_KCAL_MOL};

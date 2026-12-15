@@ -28,6 +28,9 @@ pub fn compute_one_electron_integrals(
     molecule: &Molecule,
     basis: &BasisSet,
 ) -> Result<OneElectronIntegrals> {
+    let _stage = quantum_types::stage_timers::scope(
+        quantum_types::stage_timers::Stage::OneElectronIntegrals,
+    );
     let n = basis.n_basis();
     let mut s = Matrix64::zeros(n, n);
     let mut t = Matrix64::zeros(n, n);

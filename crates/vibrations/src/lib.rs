@@ -128,16 +128,29 @@ where
 
     for col in 0..n_dim {
         quantum_types::check_cancelled(None)?;
-        let mut cp = base_coords.clone();
-        cp[col] += h;
-        let mp = molecule_with_coords(molecule, &cp)?;
+        let mp = {
+            let _hd = quantum_types::stage_timers::scope(
+                quantum_types::stage_timers::Stage::HessianDisplacements,
+            );
+            let mut cp = base_coords.clone();
+            cp[col] += h;
+            molecule_with_coords(molecule, &cp)?
+        };
         let (gp, dp) = eval_grad_dipole(&mp)?;
 
-        let mut cm = base_coords.clone();
-        cm[col] -= h;
-        let mm = molecule_with_coords(molecule, &cm)?;
+        let mm = {
+            let _hd = quantum_types::stage_timers::scope(
+                quantum_types::stage_timers::Stage::HessianDisplacements,
+            );
+            let mut cm = base_coords.clone();
+            cm[col] -= h;
+            molecule_with_coords(molecule, &cm)?
+        };
         let (gm, dm) = eval_grad_dipole(&mm)?;
 
+        let _hd = quantum_types::stage_timers::scope(
+            quantum_types::stage_timers::Stage::HessianDisplacements,
+        );
         let inv_2h = 1.0 / (2.0 * h);
         for atom in 0..n_atoms {
             for q in 0..3 {
@@ -151,6 +164,9 @@ where
         }
     }
 
+    let _hd = quantum_types::stage_timers::scope(
+        quantum_types::stage_timers::Stage::HessianDisplacements,
+    );
     // Enforce exact Hessian symmetry
     for i in 0..n_dim {
         for j in (i + 1)..n_dim {

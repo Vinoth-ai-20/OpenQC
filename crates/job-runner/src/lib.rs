@@ -323,6 +323,21 @@ impl ExecutionControl {
     }
 }
 
+static LATEST_STAGE_TIMINGS: std::sync::Mutex<
+    Option<quantum_types::stage_timers::StageTimingsSnapshot>,
+> = std::sync::Mutex::new(None);
+
+fn set_latest_stage_timings(snap: quantum_types::stage_timers::StageTimingsSnapshot) {
+    if let Ok(mut guard) = LATEST_STAGE_TIMINGS.lock() {
+        *guard = Some(snap);
+    }
+}
+
+/// Return the [`StageTimingsSnapshot`] recorded for the most recently completed multi-step job.
+pub fn latest_stage_timings() -> Option<quantum_types::stage_timers::StageTimingsSnapshot> {
+    LATEST_STAGE_TIMINGS.lock().ok().and_then(|g| g.clone())
+}
+
 /// Complete artifact bundle produced by executing a parsed input deck.
 pub struct ExecutedJob {
     pub total_energy_ha: f64,
@@ -385,6 +400,7 @@ pub fn execute_multi_step_deck_with_options(
         ));
     }
     quantum_types::clear_global_cancel();
+    quantum_types::stage_timers::reset();
     let cancel_flag = ctrl.map(|c| &c.cancel);
     let exec_t0 = std::time::Instant::now();
     let job_id = opts.job_id.unwrap_or(1);
@@ -402,46 +418,50 @@ pub fn execute_multi_step_deck_with_options(
         tel_tx,
     );
 
-    let log_writer = match &opts.log_path {
-        Some(lp) => {
-            let lw = StreamingLogWriter::create(lp, opts.echo_stdout)?;
-            let caps = backend.capabilities();
-            lw.write_line(
-                "========================================================================",
-            );
-            lw.write_line(format!(
-                " OpenQC v{} -- Independent Open-Source Quantum Chemistry Engine",
-                env!("CARGO_PKG_VERSION")
-            ));
-            lw.write_line(format!(
-                " Backend: {:?} ({}) | Threads: {} | MemBudget: {:.1} MB | FP64: {}",
-                caps.backend,
-                caps.device_name,
-                budget.effective_threads,
-                budget.effective_ram_bytes as f64 / (1024.0 * 1024.0),
-                caps.supports_fp64
-            ));
-            lw.write_line(
-                "========================================================================",
-            );
-            lw.write_line(format!(" # {}", steps[start_step].route_line));
-            lw.write_line(format!("Title:      {}", steps[start_step].title));
-            lw.write_line(format!("Route:      # {}", steps[start_step].route_line));
-            if let Some(banner) = input_parser::format_experimental_banner(&steps[start_step]) {
-                lw.write_line(format!(" {banner}"));
-            }
-            if steps[start_step].nmr {
-                lw.write_line(" Note: NMR shielding uses a common gauge origin, not GIAO.");
-                if steps[start_step].nmr_giao_requested {
-                    lw.write_line(
+    let log_writer = {
+        let _io =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::IoAndLogging);
+        match &opts.log_path {
+            Some(lp) => {
+                let lw = StreamingLogWriter::create(lp, opts.echo_stdout)?;
+                let caps = backend.capabilities();
+                lw.write_line(
+                    "========================================================================",
+                );
+                lw.write_line(format!(
+                    " OpenQC v{} -- Independent Open-Source Quantum Chemistry Engine",
+                    env!("CARGO_PKG_VERSION")
+                ));
+                lw.write_line(format!(
+                    " Backend: {:?} ({}) | Threads: {} | MemBudget: {:.1} MB | FP64: {}",
+                    caps.backend,
+                    caps.device_name,
+                    budget.effective_threads,
+                    budget.effective_ram_bytes as f64 / (1024.0 * 1024.0),
+                    caps.supports_fp64
+                ));
+                lw.write_line(
+                    "========================================================================",
+                );
+                lw.write_line(format!(" # {}", steps[start_step].route_line));
+                lw.write_line(format!("Title:      {}", steps[start_step].title));
+                lw.write_line(format!("Route:      # {}", steps[start_step].route_line));
+                if let Some(banner) = input_parser::format_experimental_banner(&steps[start_step]) {
+                    lw.write_line(format!(" {banner}"));
+                }
+                if steps[start_step].nmr {
+                    lw.write_line(" Note: NMR shielding uses a common gauge origin, not GIAO.");
+                    if steps[start_step].nmr_giao_requested {
+                        lw.write_line(
                         " Note: NMR=GIAO was requested, but GIAO is not implemented; using common gauge origin.",
                     );
+                    }
                 }
+                lw.flush();
+                Some(lw)
             }
-            lw.flush();
-            Some(lw)
+            None => None,
         }
-        None => None,
     };
 
     let mut counters = LiveCounters {
@@ -565,7 +585,19 @@ pub fn execute_multi_step_deck_with_options(
         wall_secs,
         pid: Some(std::process::id()),
     });
-    let completed_telemetry = tel_rx.recv_timeout(Duration::from_secs(15)).ok();
+    let completed_telemetry = {
+        let _io =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::IoAndLogging);
+        tel_rx.recv_timeout(Duration::from_secs(15)).ok()
+    };
+    if let Some(tel) = &completed_telemetry
+        && let Some(mb) = tel.report.peak_process_ram_mb
+    {
+        quantum_types::stage_timers::record_peak_memory_bytes((mb * 1_048_576.0) as u64);
+    }
+    let stage_snap = quantum_types::stage_timers::snapshot(exec_t0.elapsed().as_nanos() as u64);
+    let stage_lines = quantum_types::stage_timers::format_stage_timings_lines(&stage_snap);
+    set_latest_stage_timings(stage_snap);
 
     if let Err(err) = step_result {
         if let Some(lw) = log_writer {
@@ -587,6 +619,9 @@ pub fn execute_multi_step_deck_with_options(
                     lw.write_line(line);
                 }
             }
+            for line in &stage_lines {
+                lw.write_line(line);
+            }
             lw.finish();
         }
         return Err(err);
@@ -605,14 +640,16 @@ pub fn execute_multi_step_deck_with_options(
         if !combined_log.ends_with('\n') {
             combined_log.push('\n');
         }
-        for line in &tel.lines {
+        let mut all_tel_lines = tel.lines;
+        all_tel_lines.extend(stage_lines);
+        for line in &all_tel_lines {
             combined_log.push_str(line);
             combined_log.push('\n');
             if let Some(lw) = &log_writer {
                 lw.write_line(line);
             }
         }
-        final_job.telemetry_lines = tel.lines;
+        final_job.telemetry_lines = all_tel_lines;
     }
     if let Some(lw) = log_writer {
         lw.finish();
@@ -1546,11 +1583,16 @@ fn evaluate_single_point(
             "NMR shielding is only supported for RHF in this release; DFT NMR is not yet implemented".into(),
         ));
     }
-    let basis = load_deck_basis(deck, molecule)?;
-    let mol_eff = molecule_with_ecps(&basis, molecule)?;
-    let basis_name = basis.name.clone();
-    let deck_mol = deck_with_molecule(deck, &mol_eff);
-    let pcm_solver = build_pcm_solver(&mol_eff, &basis, deck)?;
+    let (basis, mol_eff, basis_name, deck_mol, pcm_solver) = {
+        let _setup =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::SetupAndBasis);
+        let basis = load_deck_basis(deck, molecule)?;
+        let mol_eff = molecule_with_ecps(&basis, molecule)?;
+        let basis_name = basis.name.clone();
+        let deck_mol = deck_with_molecule(deck, &mol_eff);
+        let pcm_solver = build_pcm_solver(&mol_eff, &basis, deck)?;
+        (basis, mol_eff, basis_name, deck_mol, pcm_solver)
+    };
     let ext_pot: Option<&dyn ExternalPotential> =
         pcm_solver.as_ref().map(|p| p as &dyn ExternalPotential);
 
@@ -1932,7 +1974,11 @@ fn evaluate_single_point(
                 cancel,
                 |c| on_progress(ProgressEvent::ScfCycle(c)),
             )?;
-            let mp2 = run_rmp2(&basis, &rhf)?;
+            let mp2 = {
+                let _ps =
+                    quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::PostScf);
+                run_rmp2(&basis, &rhf)?
+            };
             let mut energy_ha = mp2.total_energy_ha;
             let mut gradient = if need_grad {
                 Some(rmp2_gradient(
@@ -2017,7 +2063,11 @@ fn evaluate_single_point(
                 run_uhf_with_ext(&mol_eff, &basis, backend, &uhf_cfg, ext_pot, cancel, |c| {
                     on_progress(ProgressEvent::ScfCycle(c))
                 })?;
-            let mp2 = run_ump2(&basis, &uhf)?;
+            let mp2 = {
+                let _ps =
+                    quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::PostScf);
+                run_ump2(&basis, &uhf)?
+            };
             let mut energy_ha = mp2.total_energy_ha;
             let mut dummy_grad = None;
             let p_tot: Vec<f64> = uhf
@@ -2097,7 +2147,12 @@ fn evaluate_single_point(
                     run_uhf_with_ext(&mol_eff, &basis, backend, &uhf_cfg, ext_pot, cancel, |c| {
                         on_progress(ProgressEvent::ScfCycle(c))
                     })?;
-                let cc = run_uhf_ccsd(&basis, &uhf, triples, 100, 1.0e-8)?;
+                let cc = {
+                    let _ps = quantum_types::stage_timers::scope(
+                        quantum_types::stage_timers::Stage::PostScf,
+                    );
+                    run_uhf_ccsd(&basis, &uhf, triples, 100, 1.0e-8)?
+                };
                 let mut log_text = format_log_uhf(&deck_mol, &basis, backend.capabilities(), &uhf);
                 append_ccsd_section(&mut log_text, &cc);
                 let json_payload = json!({
@@ -2136,7 +2191,12 @@ fn evaluate_single_point(
                     cancel,
                     |c| on_progress(ProgressEvent::ScfCycle(c)),
                 )?;
-                let cc = run_rhf_ccsd(&basis, &rhf, triples, 100, 1.0e-8)?;
+                let cc = {
+                    let _ps = quantum_types::stage_timers::scope(
+                        quantum_types::stage_timers::Stage::PostScf,
+                    );
+                    run_rhf_ccsd(&basis, &rhf, triples, 100, 1.0e-8)?
+                };
                 let mut log_text = format_log(&deck_mol, &basis, backend.capabilities(), &rhf);
                 append_ccsd_section(&mut log_text, &cc);
                 let json_payload = json!({
@@ -2521,5 +2581,50 @@ mod acceptance_tests {
                 res.err()
             );
         }
+    }
+
+    #[test]
+    fn stage_timings_block_and_sum_within_five_percent() {
+        let gjf = "#P RHF/6-31G(d)\n\nH2O Timings\n\n0 1\nO 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n\n";
+        let steps = input_parser::parse_multi_step_gjf(gjf).expect("parse gjf");
+        let backend =
+            compute_backend::create_compute_backend(BackendRequest::Cpu).expect("cpu backend");
+        let log_path = std::env::temp_dir().join("openqc_stage_timings_test.log");
+        let opts = ExecutionOptions {
+            log_path: Some(log_path.clone()),
+            ..Default::default()
+        };
+        let mut noop = |_: ProgressEvent<'_>| {};
+        let executed = execute_multi_step_deck_with_options(
+            &steps,
+            0,
+            backend.as_ref(),
+            None,
+            &opts,
+            &mut noop,
+        )
+        .expect("execute");
+        let txt = std::fs::read_to_string(&log_path).expect("read log");
+        let _ = std::fs::remove_file(&log_path);
+        assert!(txt.contains("STAGE TIMINGS"), "missing STAGE TIMINGS block");
+        assert!(
+            executed
+                .telemetry_lines
+                .iter()
+                .any(|l| l.contains("STAGE TIMINGS")),
+            "telemetry_lines missing STAGE TIMINGS"
+        );
+        let snap = latest_stage_timings().expect("latest_stage_timings");
+        assert!(snap.enabled);
+        assert!(snap.total_wall_secs > 0.0);
+        let rel_gap =
+            (snap.total_wall_secs - snap.summed_stage_wall_secs).abs() / snap.total_wall_secs;
+        assert!(
+            rel_gap <= 0.05,
+            "stage times sum ({:.6} s) differs from total ({:.6} s) by {:.2}% (> 5%)",
+            snap.summed_stage_wall_secs,
+            snap.total_wall_secs,
+            rel_gap * 100.0
+        );
     }
 }

@@ -730,6 +730,7 @@ impl CudaComputeBackend {
             self.ensure_buf(&mut d_a, &mut cap_a, bytes_a, "cuMemAlloc A")?;
             self.ensure_buf(&mut d_b, &mut cap_b, bytes_b, "cuMemAlloc B")?;
             self.ensure_buf(&mut d_c, &mut cap_c, bytes_c, "cuMemAlloc C")?;
+            let t_h2d = quantum_types::stage_timers::timers_enabled().then(Instant::now);
             check_cu(
                 unsafe { (self.api.cu_memcpy_htod)(d_a, a.as_ptr().cast(), bytes_a) },
                 "cuMemcpyHtoD A",
@@ -738,6 +739,12 @@ impl CudaComputeBackend {
                 unsafe { (self.api.cu_memcpy_htod)(d_b, b.as_ptr().cast(), bytes_b) },
                 "cuMemcpyHtoD B",
             )?;
+            if let Some(t) = t_h2d {
+                quantum_types::stage_timers::record_cuda_h2d(
+                    (bytes_a + bytes_b) as u64,
+                    t.elapsed().as_nanos() as u64,
+                );
+            }
             Ok(())
         })();
         st.d_a = d_a;
@@ -786,10 +793,17 @@ impl CudaComputeBackend {
             unsafe { (self.api.cu_ctx_synchronize)() },
             "cuCtxSynchronize",
         )?;
+        let t_d2h = quantum_types::stage_timers::timers_enabled().then(Instant::now);
         check_cu(
             unsafe { (self.api.cu_memcpy_dtoh)(c_out.as_mut_ptr().cast(), d_c, bytes_c) },
             "cuMemcpyDtoH C",
         )?;
+        if let Some(t) = t_d2h {
+            quantum_types::stage_timers::record_cuda_d2h(
+                bytes_c as u64,
+                t.elapsed().as_nanos() as u64,
+            );
+        }
 
         st.kernel_launches += 1;
         st.dgemm_calls += 1;
@@ -879,6 +893,7 @@ impl CudaComputeBackend {
             self.ensure_buf(&mut d_a, &mut cap_a, bytes_ab, "cuMemAlloc row_dot A")?;
             self.ensure_buf(&mut d_b, &mut cap_b, bytes_ab, "cuMemAlloc row_dot B")?;
             self.ensure_buf(&mut d_c, &mut cap_c, bytes_out, "cuMemAlloc row_dot out")?;
+            let t_h2d = quantum_types::stage_timers::timers_enabled().then(Instant::now);
             check_cu(
                 unsafe { (self.api.cu_memcpy_htod)(d_a, a.as_ptr().cast(), bytes_ab) },
                 "cuMemcpyHtoD A",
@@ -887,6 +902,12 @@ impl CudaComputeBackend {
                 unsafe { (self.api.cu_memcpy_htod)(d_b, b.as_ptr().cast(), bytes_ab) },
                 "cuMemcpyHtoD B",
             )?;
+            if let Some(t) = t_h2d {
+                quantum_types::stage_timers::record_cuda_h2d(
+                    (2 * bytes_ab) as u64,
+                    t.elapsed().as_nanos() as u64,
+                );
+            }
             Ok(())
         })();
         st.d_a = d_a;
@@ -930,10 +951,17 @@ impl CudaComputeBackend {
             unsafe { (self.api.cu_ctx_synchronize)() },
             "cuCtxSynchronize",
         )?;
+        let t_d2h = quantum_types::stage_timers::timers_enabled().then(Instant::now);
         check_cu(
             unsafe { (self.api.cu_memcpy_dtoh)(out.as_mut_ptr().cast(), d_c, bytes_out) },
             "cuMemcpyDtoH row_dot",
         )?;
+        if let Some(t) = t_d2h {
+            quantum_types::stage_timers::record_cuda_d2h(
+                bytes_out as u64,
+                t.elapsed().as_nanos() as u64,
+            );
+        }
 
         st.kernel_launches += 1;
         st.bytes_htod += (2 * bytes_ab) as u64;

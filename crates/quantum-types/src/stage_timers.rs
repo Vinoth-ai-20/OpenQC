@@ -1,0 +1,537 @@
+//! Thread-safe, low-overhead stage timers and execution counters.
+//!
+//! Honors `OPENQC_TIMERS=0` to disable timing/counter instrumentation at zero timer cost.
+
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(usize)]
+pub enum Stage {
+    SetupAndBasis = 0,
+    OneElectronIntegrals = 1,
+    SchwarzAndScreening = 2,
+    EriJkBuild = 3,
+    DftGridBuild = 4,
+    AoValuesOnGrid = 5,
+    XcEvaluation = 6,
+    Diagonalization = 7,
+    DiisAndLinearAlgebra = 8,
+    DensityBuild = 9,
+    Gradient1e = 10,
+    Gradient2e = 11,
+    GradientXc = 12,
+    HessianDisplacements = 13,
+    PostScf = 14,
+    IoAndLogging = 15,
+}
+
+impl Stage {
+    pub const COUNT: usize = 16;
+
+    pub const ALL: [Stage; Self::COUNT] = [
+        Stage::SetupAndBasis,
+        Stage::OneElectronIntegrals,
+        Stage::SchwarzAndScreening,
+        Stage::EriJkBuild,
+        Stage::DftGridBuild,
+        Stage::AoValuesOnGrid,
+        Stage::XcEvaluation,
+        Stage::Diagonalization,
+        Stage::DiisAndLinearAlgebra,
+        Stage::DensityBuild,
+        Stage::Gradient1e,
+        Stage::Gradient2e,
+        Stage::GradientXc,
+        Stage::HessianDisplacements,
+        Stage::PostScf,
+        Stage::IoAndLogging,
+    ];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Stage::SetupAndBasis => "setup_and_basis",
+            Stage::OneElectronIntegrals => "one_electron_integrals",
+            Stage::SchwarzAndScreening => "schwarz_and_screening",
+            Stage::EriJkBuild => "eri_jk_build",
+            Stage::DftGridBuild => "dft_grid_build",
+            Stage::AoValuesOnGrid => "ao_values_on_grid",
+            Stage::XcEvaluation => "xc_evaluation",
+            Stage::Diagonalization => "diagonalization",
+            Stage::DiisAndLinearAlgebra => "diis_and_linear_algebra",
+            Stage::DensityBuild => "density_build",
+            Stage::Gradient1e => "gradient_1e",
+            Stage::Gradient2e => "gradient_2e",
+            Stage::GradientXc => "gradient_xc",
+            Stage::HessianDisplacements => "hessian_displacements",
+            Stage::PostScf => "post_scf",
+            Stage::IoAndLogging => "io_and_logging",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Stage::SetupAndBasis => "Setup & basis",
+            Stage::OneElectronIntegrals => "One-electron integrals",
+            Stage::SchwarzAndScreening => "Schwarz & screening",
+            Stage::EriJkBuild => "ERI / J-K build",
+            Stage::DftGridBuild => "DFT grid build",
+            Stage::AoValuesOnGrid => "AO values on grid",
+            Stage::XcEvaluation => "XC evaluation (rho, Vxc)",
+            Stage::Diagonalization => "Diagonalization",
+            Stage::DiisAndLinearAlgebra => "DIIS & linear algebra",
+            Stage::DensityBuild => "Density build",
+            Stage::Gradient1e => "Gradient 1e",
+            Stage::Gradient2e => "Gradient 2e",
+            Stage::GradientXc => "Gradient XC",
+            Stage::HessianDisplacements => "Hessian displacements",
+            Stage::PostScf => "Post-SCF",
+            Stage::IoAndLogging => "I/O & logging",
+        }
+    }
+}
+
+struct StageSlot {
+    wall_ns: AtomicU64,
+    busy_ns: AtomicU64,
+    calls: AtomicU64,
+}
+
+impl StageSlot {
+    const fn new() -> Self {
+        Self {
+            wall_ns: AtomicU64::new(0),
+            busy_ns: AtomicU64::new(0),
+            calls: AtomicU64::new(0),
+        }
+    }
+
+    fn reset(&self) {
+        self.wall_ns.store(0, Ordering::Relaxed);
+        self.busy_ns.store(0, Ordering::Relaxed);
+        self.calls.store(0, Ordering::Relaxed);
+    }
+}
+
+pub struct StageTimers {
+    stages: [StageSlot; Stage::COUNT],
+    scf_cycles: AtomicU64,
+    eri_quartets_total: AtomicU64,
+    eri_quartets_screened: AtomicU64,
+    eri_quartets_computed: AtomicU64,
+    grid_points: AtomicU64,
+    grid_batches: AtomicU64,
+    gradient_evaluations: AtomicU64,
+    matmul_count: AtomicU64,
+    matmul_flops: AtomicU64,
+    matmul_max_dim: AtomicU64,
+    cuda_h2d_bytes: AtomicU64,
+    cuda_h2d_ns: AtomicU64,
+    cuda_d2h_bytes: AtomicU64,
+    cuda_d2h_ns: AtomicU64,
+    peak_memory_bytes: AtomicU64,
+}
+
+impl StageTimers {
+    const fn new() -> Self {
+        Self {
+            stages: [
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+                StageSlot::new(),
+            ],
+            scf_cycles: AtomicU64::new(0),
+            eri_quartets_total: AtomicU64::new(0),
+            eri_quartets_screened: AtomicU64::new(0),
+            eri_quartets_computed: AtomicU64::new(0),
+            grid_points: AtomicU64::new(0),
+            grid_batches: AtomicU64::new(0),
+            gradient_evaluations: AtomicU64::new(0),
+            matmul_count: AtomicU64::new(0),
+            matmul_flops: AtomicU64::new(0),
+            matmul_max_dim: AtomicU64::new(0),
+            cuda_h2d_bytes: AtomicU64::new(0),
+            cuda_h2d_ns: AtomicU64::new(0),
+            cuda_d2h_bytes: AtomicU64::new(0),
+            cuda_d2h_ns: AtomicU64::new(0),
+            peak_memory_bytes: AtomicU64::new(0),
+        }
+    }
+
+    fn reset(&self) {
+        for slot in &self.stages {
+            slot.reset();
+        }
+        self.scf_cycles.store(0, Ordering::Relaxed);
+        self.eri_quartets_total.store(0, Ordering::Relaxed);
+        self.eri_quartets_screened.store(0, Ordering::Relaxed);
+        self.eri_quartets_computed.store(0, Ordering::Relaxed);
+        self.grid_points.store(0, Ordering::Relaxed);
+        self.grid_batches.store(0, Ordering::Relaxed);
+        self.gradient_evaluations.store(0, Ordering::Relaxed);
+        self.matmul_count.store(0, Ordering::Relaxed);
+        self.matmul_flops.store(0, Ordering::Relaxed);
+        self.matmul_max_dim.store(0, Ordering::Relaxed);
+        self.cuda_h2d_bytes.store(0, Ordering::Relaxed);
+        self.cuda_h2d_ns.store(0, Ordering::Relaxed);
+        self.cuda_d2h_bytes.store(0, Ordering::Relaxed);
+        self.cuda_d2h_ns.store(0, Ordering::Relaxed);
+        self.peak_memory_bytes.store(0, Ordering::Relaxed);
+    }
+}
+
+static GLOBAL_TIMERS: StageTimers = StageTimers::new();
+
+/// Returns `true` unless `OPENQC_TIMERS=0` is set in the process environment.
+#[inline]
+pub fn timers_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("OPENQC_TIMERS").ok().as_deref() != Some("0"))
+}
+
+/// Reset all stage timers and counters (called at the start of a job).
+pub fn reset() {
+    if timers_enabled() {
+        GLOBAL_TIMERS.reset();
+    }
+}
+
+/// RAII guard timing a stage on the calling thread.
+///
+/// When `record_caller_busy` is `true`, elapsed nanoseconds are also added to `busy_ns`.
+/// For `rayon` parallel regions, use [`parallel_scope`] + [`thread_busy_scope`] so `wall_ns`
+/// reflects caller wall time and `busy_ns` reflects summed thread busy time.
+pub struct StageGuard {
+    stage: Stage,
+    start: Option<Instant>,
+    record_caller_busy: bool,
+}
+
+impl Drop for StageGuard {
+    fn drop(&mut self) {
+        if let Some(t0) = self.start {
+            let ns = t0.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
+            let slot = &GLOBAL_TIMERS.stages[self.stage as usize];
+            slot.wall_ns.fetch_add(ns, Ordering::Relaxed);
+            slot.calls.fetch_add(1, Ordering::Relaxed);
+            if self.record_caller_busy {
+                slot.busy_ns.fetch_add(ns, Ordering::Relaxed);
+            }
+        }
+    }
+}
+
+/// Time a sequential stage (`wall_ns`, `busy_ns`, and `calls`).
+#[inline]
+pub fn scope(stage: Stage) -> StageGuard {
+    StageGuard {
+        stage,
+        start: if timers_enabled() {
+            Some(Instant::now())
+        } else {
+            None
+        },
+        record_caller_busy: true,
+    }
+}
+
+/// Time the caller wall time of a parallel stage (`wall_ns` and `calls` only; worker busy time
+/// is accumulated separately via [`thread_busy_scope`] or [`add_busy_ns`]).
+#[inline]
+pub fn parallel_scope(stage: Stage) -> StageGuard {
+    StageGuard {
+        stage,
+        start: if timers_enabled() {
+            Some(Instant::now())
+        } else {
+            None
+        },
+        record_caller_busy: false,
+    }
+}
+
+/// RAII guard summing per-thread busy time in a parallel region into `busy_ns`.
+pub struct ThreadBusyGuard {
+    stage: Stage,
+    start: Option<Instant>,
+}
+
+impl Drop for ThreadBusyGuard {
+    fn drop(&mut self) {
+        if let Some(t0) = self.start {
+            let ns = t0.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
+            GLOBAL_TIMERS.stages[self.stage as usize]
+                .busy_ns
+                .fetch_add(ns, Ordering::Relaxed);
+        }
+    }
+}
+
+#[inline]
+pub fn thread_busy_scope(stage: Stage) -> ThreadBusyGuard {
+    ThreadBusyGuard {
+        stage,
+        start: if timers_enabled() {
+            Some(Instant::now())
+        } else {
+            None
+        },
+    }
+}
+
+#[inline]
+pub fn add_busy_ns(stage: Stage, ns: u64) {
+    if timers_enabled() {
+        GLOBAL_TIMERS.stages[stage as usize]
+            .busy_ns
+            .fetch_add(ns, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub fn inc_scf_cycles(n: u64) {
+    if timers_enabled() {
+        GLOBAL_TIMERS.scf_cycles.fetch_add(n, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub fn inc_eri_quartets(total: u64, screened: u64, computed: u64) {
+    if timers_enabled() {
+        GLOBAL_TIMERS
+            .eri_quartets_total
+            .fetch_add(total, Ordering::Relaxed);
+        GLOBAL_TIMERS
+            .eri_quartets_screened
+            .fetch_add(screened, Ordering::Relaxed);
+        GLOBAL_TIMERS
+            .eri_quartets_computed
+            .fetch_add(computed, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub fn inc_grid(points: u64, batches: u64) {
+    if timers_enabled() {
+        GLOBAL_TIMERS
+            .grid_points
+            .fetch_add(points, Ordering::Relaxed);
+        GLOBAL_TIMERS
+            .grid_batches
+            .fetch_add(batches, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub fn inc_gradient_evaluations(n: u64) {
+    if timers_enabled() {
+        GLOBAL_TIMERS
+            .gradient_evaluations
+            .fetch_add(n, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub fn record_matmul(m: usize, k: usize, n: usize) {
+    if timers_enabled() {
+        GLOBAL_TIMERS.matmul_count.fetch_add(1, Ordering::Relaxed);
+        let flops = 2u64
+            .saturating_mul(m as u64)
+            .saturating_mul(k as u64)
+            .saturating_mul(n as u64);
+        GLOBAL_TIMERS
+            .matmul_flops
+            .fetch_add(flops, Ordering::Relaxed);
+        let max_d = m.max(k).max(n) as u64;
+        GLOBAL_TIMERS
+            .matmul_max_dim
+            .fetch_max(max_d, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub fn record_cuda_h2d(bytes: u64, ns: u64) {
+    if timers_enabled() {
+        GLOBAL_TIMERS
+            .cuda_h2d_bytes
+            .fetch_add(bytes, Ordering::Relaxed);
+        GLOBAL_TIMERS.cuda_h2d_ns.fetch_add(ns, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub fn record_cuda_d2h(bytes: u64, ns: u64) {
+    if timers_enabled() {
+        GLOBAL_TIMERS
+            .cuda_d2h_bytes
+            .fetch_add(bytes, Ordering::Relaxed);
+        GLOBAL_TIMERS.cuda_d2h_ns.fetch_add(ns, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub fn record_peak_memory_bytes(bytes: u64) {
+    if timers_enabled() {
+        GLOBAL_TIMERS
+            .peak_memory_bytes
+            .fetch_max(bytes, Ordering::Relaxed);
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StageTimingEntry {
+    pub key: String,
+    pub label: String,
+    pub wall_secs: f64,
+    pub busy_secs: f64,
+    pub percent_of_total: f64,
+    pub calls: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExecutionCounters {
+    pub scf_cycles: u64,
+    pub eri_quartets_total: u64,
+    pub eri_quartets_screened: u64,
+    pub eri_quartets_computed: u64,
+    pub grid_points: u64,
+    pub grid_batches: u64,
+    pub gradient_evaluations: u64,
+    pub matmul_count: u64,
+    pub matmul_flops: u64,
+    pub matmul_max_dim: u64,
+    pub cuda_h2d_bytes: u64,
+    pub cuda_h2d_secs: f64,
+    pub cuda_d2h_bytes: u64,
+    pub cuda_d2h_secs: f64,
+    pub peak_memory_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StageTimingsSnapshot {
+    pub enabled: bool,
+    pub total_wall_secs: f64,
+    pub summed_stage_wall_secs: f64,
+    pub stages: Vec<StageTimingEntry>,
+    pub counters: ExecutionCounters,
+}
+
+pub fn snapshot(total_wall_ns: u64) -> StageTimingsSnapshot {
+    let enabled = timers_enabled();
+    let total_wall_secs = total_wall_ns as f64 / 1.0e9;
+    let mut summed_ns = 0_u64;
+    let mut stages = Vec::with_capacity(Stage::COUNT);
+    for stage in Stage::ALL {
+        let slot = &GLOBAL_TIMERS.stages[stage as usize];
+        let w_ns = slot.wall_ns.load(Ordering::Relaxed);
+        let b_ns = slot.busy_ns.load(Ordering::Relaxed);
+        let calls = slot.calls.load(Ordering::Relaxed);
+        summed_ns = summed_ns.saturating_add(w_ns);
+        let w_s = w_ns as f64 / 1.0e9;
+        let b_s = b_ns as f64 / 1.0e9;
+        let pct = if total_wall_ns > 0 {
+            100.0 * (w_ns as f64) / (total_wall_ns as f64)
+        } else {
+            0.0
+        };
+        stages.push(StageTimingEntry {
+            key: stage.key().to_string(),
+            label: stage.label().to_string(),
+            wall_secs: w_s,
+            busy_secs: b_s,
+            percent_of_total: pct,
+            calls,
+        });
+    }
+    StageTimingsSnapshot {
+        enabled,
+        total_wall_secs,
+        summed_stage_wall_secs: summed_ns as f64 / 1.0e9,
+        stages,
+        counters: ExecutionCounters {
+            scf_cycles: GLOBAL_TIMERS.scf_cycles.load(Ordering::Relaxed),
+            eri_quartets_total: GLOBAL_TIMERS.eri_quartets_total.load(Ordering::Relaxed),
+            eri_quartets_screened: GLOBAL_TIMERS.eri_quartets_screened.load(Ordering::Relaxed),
+            eri_quartets_computed: GLOBAL_TIMERS.eri_quartets_computed.load(Ordering::Relaxed),
+            grid_points: GLOBAL_TIMERS.grid_points.load(Ordering::Relaxed),
+            grid_batches: GLOBAL_TIMERS.grid_batches.load(Ordering::Relaxed),
+            gradient_evaluations: GLOBAL_TIMERS.gradient_evaluations.load(Ordering::Relaxed),
+            matmul_count: GLOBAL_TIMERS.matmul_count.load(Ordering::Relaxed),
+            matmul_flops: GLOBAL_TIMERS.matmul_flops.load(Ordering::Relaxed),
+            matmul_max_dim: GLOBAL_TIMERS.matmul_max_dim.load(Ordering::Relaxed),
+            cuda_h2d_bytes: GLOBAL_TIMERS.cuda_h2d_bytes.load(Ordering::Relaxed),
+            cuda_h2d_secs: GLOBAL_TIMERS.cuda_h2d_ns.load(Ordering::Relaxed) as f64 / 1.0e9,
+            cuda_d2h_bytes: GLOBAL_TIMERS.cuda_d2h_bytes.load(Ordering::Relaxed),
+            cuda_d2h_secs: GLOBAL_TIMERS.cuda_d2h_ns.load(Ordering::Relaxed) as f64 / 1.0e9,
+            peak_memory_bytes: GLOBAL_TIMERS.peak_memory_bytes.load(Ordering::Relaxed),
+        },
+    }
+}
+
+pub fn format_stage_timings_lines(snap: &StageTimingsSnapshot) -> Vec<String> {
+    let mut lines = Vec::new();
+    lines.push(" STAGE TIMINGS".to_string());
+    lines.push(
+        "------------------------------------------------------------------------------"
+            .to_string(),
+    );
+    if !snap.enabled {
+        lines.push(" Stage timers disabled (OPENQC_TIMERS=0)".to_string());
+        return lines;
+    }
+    lines.push(format!(
+        " {:<26} | {:>9} | {:>9} | {:>7} | {:>8}",
+        "Stage", "Wall (s)", "Busy (s)", "%Total", "Calls"
+    ));
+    for st in &snap.stages {
+        if st.calls == 0 && st.wall_secs == 0.0 {
+            continue;
+        }
+        lines.push(format!(
+            " {:<26} | {:>9.4} | {:>9.4} | {:>6.2}% | {:>8}",
+            st.label, st.wall_secs, st.busy_secs, st.percent_of_total, st.calls
+        ));
+    }
+    let unattributed = (snap.total_wall_secs - snap.summed_stage_wall_secs).max(0.0);
+    let pct_sum = if snap.total_wall_secs > 0.0 {
+        100.0 * snap.summed_stage_wall_secs / snap.total_wall_secs
+    } else {
+        0.0
+    };
+    lines.push(format!(
+        " Summed stages: {:.4} s ({:.2}%) | Total wall: {:.4} s | Unattributed: {:.4} s",
+        snap.summed_stage_wall_secs, pct_sum, snap.total_wall_secs, unattributed
+    ));
+    let c = &snap.counters;
+    lines.push(format!(
+        " Counters: SCF cycles={} | ERI quartets total={} screened={} computed={}",
+        c.scf_cycles, c.eri_quartets_total, c.eri_quartets_screened, c.eri_quartets_computed
+    ));
+    lines.push(format!(
+        "           Grid pts={} batches={} | Grad evals={} | Matmuls={} (max_dim={})",
+        c.grid_points, c.grid_batches, c.gradient_evaluations, c.matmul_count, c.matmul_max_dim
+    ));
+    if c.cuda_h2d_bytes > 0 || c.cuda_d2h_bytes > 0 {
+        lines.push(format!(
+            "           CUDA H2D={} B ({:.4} s) | D2H={} B ({:.4} s)",
+            c.cuda_h2d_bytes, c.cuda_h2d_secs, c.cuda_d2h_bytes, c.cuda_d2h_secs
+        ));
+    }
+    lines
+}
