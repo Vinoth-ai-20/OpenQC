@@ -6,8 +6,23 @@ use linear_algebra::Matrix64;
 use quantum_types::Result;
 use rayon::prelude::*;
 
-use crate::hermite::{HermiteCoulombTable, hermite_e_1d};
+use crate::hermite::{HermiteCoulombTable, HermiteRScratch, hermite_e_1d_into};
 use crate::spherical::cartesian_to_spherical_matrix;
+
+/// Reusable per-thread scratch buffers for zero-allocation ERI shell-quartet evaluation.
+#[derive(Debug, Default, Clone)]
+pub struct EriScratch {
+    cart: Vec<f64>,
+    cd_terms: Vec<f64>,
+    ex_ab: Vec<f64>,
+    ey_ab: Vec<f64>,
+    ez_ab: Vec<f64>,
+    ex_cd: Vec<f64>,
+    ey_cd: Vec<f64>,
+    ez_cd: Vec<f64>,
+    r_scratch: HermiteRScratch,
+    sph_out: Vec<f64>,
+}
 
 /// Shell-pair Schwarz screening matrix $Q_{IJ} = \max_{\mu \in I, \nu \in J} \sqrt{(\mu\nu|\mu\nu)}$.
 #[derive(Debug, Clone)]
@@ -91,6 +106,20 @@ pub fn shell_quartet_eri_omega(
     sd: &ContractedShell,
     omega: Option<f64>,
 ) -> Result<Vec<f64>> {
+    let mut scratch = EriScratch::default();
+    let out = shell_quartet_eri_omega_into(sa, sb, sc, sd, omega, &mut scratch)?;
+    Ok(out.to_vec())
+}
+
+/// Evaluate shell quartet $(AB|CD)$ into `scratch` without per-quartet heap allocations.
+pub fn shell_quartet_eri_omega_into<'a>(
+    sa: &ContractedShell,
+    sb: &ContractedShell,
+    sc: &ContractedShell,
+    sd: &ContractedShell,
+    omega: Option<f64>,
+    scratch: &'a mut EriScratch,
+) -> Result<&'a [f64]> {
     let tuples_a = cartesian_tuples(sa.angular_momentum.0);
     let tuples_b = cartesian_tuples(sb.angular_momentum.0);
     let tuples_c = cartesian_tuples(sc.angular_momentum.0);
@@ -101,7 +130,9 @@ pub fn shell_quartet_eri_omega(
     let ncc = tuples_c.len();
     let ncd = tuples_d.len();
 
-    let mut cart = vec![0.0; nca * ncb * ncc * ncd];
+    let n_cart = nca * ncb * ncc * ncd;
+    scratch.cart.clear();
+    scratch.cart.resize(n_cart, 0.0);
 
     let a_pos = sa.center_bohr.0;
     let b_pos = sb.center_bohr.0;
@@ -117,6 +148,9 @@ pub fn shell_quartet_eri_omega(
     let lc = sc.angular_momentum.0 as usize;
     let ld = sd.angular_momentum.0 as usize;
 
+    let dim_ab = l_ab + 1;
+    let cd_len = ncc * ncd * dim_ab * dim_ab * dim_ab;
+
     for pa in &sa.primitives {
         for pb in &sb.primitives {
             let p = pa.exponent + pb.exponent;
@@ -124,9 +158,33 @@ pub fn shell_quartet_eri_omega(
             let py = (pa.exponent * a_pos[1] + pb.exponent * b_pos[1]) / p;
             let pz = (pa.exponent * a_pos[2] + pb.exponent * b_pos[2]) / p;
 
-            let ex_ab = hermite_e_1d(la, lb, pa.exponent, pb.exponent, a_pos[0], b_pos[0]);
-            let ey_ab = hermite_e_1d(la, lb, pa.exponent, pb.exponent, a_pos[1], b_pos[1]);
-            let ez_ab = hermite_e_1d(la, lb, pa.exponent, pb.exponent, a_pos[2], b_pos[2]);
+            let (jab, tab) = hermite_e_1d_into(
+                la,
+                lb,
+                pa.exponent,
+                pb.exponent,
+                a_pos[0],
+                b_pos[0],
+                &mut scratch.ex_ab,
+            );
+            hermite_e_1d_into(
+                la,
+                lb,
+                pa.exponent,
+                pb.exponent,
+                a_pos[1],
+                b_pos[1],
+                &mut scratch.ey_ab,
+            );
+            hermite_e_1d_into(
+                la,
+                lb,
+                pa.exponent,
+                pb.exponent,
+                a_pos[2],
+                b_pos[2],
+                &mut scratch.ez_ab,
+            );
             let wab = pa.coefficient * pb.coefficient;
 
             for pc in &sc.primitives {
@@ -136,29 +194,57 @@ pub fn shell_quartet_eri_omega(
                     let qy = (pc.exponent * c_pos[1] + pd.exponent * d_pos[1]) / q;
                     let qz = (pc.exponent * c_pos[2] + pd.exponent * d_pos[2]) / q;
 
-                    let ex_cd = hermite_e_1d(lc, ld, pc.exponent, pd.exponent, c_pos[0], d_pos[0]);
-                    let ey_cd = hermite_e_1d(lc, ld, pc.exponent, pd.exponent, c_pos[1], d_pos[1]);
-                    let ez_cd = hermite_e_1d(lc, ld, pc.exponent, pd.exponent, c_pos[2], d_pos[2]);
+                    let (jcd, tcd) = hermite_e_1d_into(
+                        lc,
+                        ld,
+                        pc.exponent,
+                        pd.exponent,
+                        c_pos[0],
+                        d_pos[0],
+                        &mut scratch.ex_cd,
+                    );
+                    hermite_e_1d_into(
+                        lc,
+                        ld,
+                        pc.exponent,
+                        pd.exponent,
+                        c_pos[1],
+                        d_pos[1],
+                        &mut scratch.ey_cd,
+                    );
+                    hermite_e_1d_into(
+                        lc,
+                        ld,
+                        pc.exponent,
+                        pd.exponent,
+                        c_pos[2],
+                        d_pos[2],
+                        &mut scratch.ez_cd,
+                    );
 
                     let rho = p * q / (p + q);
                     let prefactor = 2.0 * std::f64::consts::PI.powf(2.5) / (p * q * (p + q).sqrt());
-                    let r_tab = match omega {
-                        Some(w) => HermiteCoulombTable::compute_erf_attenuated(
+                    let r_dim = match omega {
+                        Some(w) => HermiteCoulombTable::compute_erf_attenuated_into(
                             l_tot,
                             rho,
                             [px - qx, py - qy, pz - qz],
                             w,
+                            &mut scratch.r_scratch,
                         ),
-                        None => {
-                            HermiteCoulombTable::compute(l_tot, rho, [px - qx, py - qy, pz - qz])
-                        }
+                        None => HermiteCoulombTable::compute_into(
+                            l_tot,
+                            rho,
+                            [px - qx, py - qy, pz - qz],
+                            &mut scratch.r_scratch,
+                        ),
                     };
 
                     let wabcd = wab * pc.coefficient * pd.coefficient * prefactor;
 
-                    // Pre-contract CD Hermite factors into intermediate array per (t, u, v, ic, id)
-                    let dim_ab = l_ab + 1;
-                    let mut cd_terms = vec![0.0; ncc * ncd * dim_ab * dim_ab * dim_ab];
+                    scratch.cd_terms.clear();
+                    scratch.cd_terms.resize(cd_len, 0.0);
+                    let r_data = &scratch.r_scratch.r0;
                     for (ic, &[cx, cy, cz]) in tuples_c.iter().enumerate() {
                         let nc_norm = cartesian_normalization(pc.exponent, cx, cy, cz);
                         let cx = cx as usize;
@@ -175,14 +261,17 @@ pub fn shell_quartet_eri_omega(
 
                             for tau in 0..=(cx + dx) {
                                 let sign_t = if tau % 2 == 0 { 1.0 } else { -1.0 };
-                                let etau = sign_t * ex_cd.get(cx, dx, tau);
+                                let etau = sign_t * scratch.ex_cd[(cx * jcd + dx) * tcd + tau];
                                 for nu in 0..=(cy + dy) {
                                     let sign_u = if nu % 2 == 0 { 1.0 } else { -1.0 };
-                                    let enu = sign_u * ey_cd.get(cy, dy, nu);
+                                    let enu = sign_u * scratch.ey_cd[(cy * jcd + dy) * tcd + nu];
                                     for phi in 0..=(cz + dz) {
                                         let sign_v = if phi % 2 == 0 { 1.0 } else { -1.0 };
-                                        let w_herm =
-                                            wcd_norm * etau * enu * sign_v * ez_cd.get(cz, dz, phi);
+                                        let w_herm = wcd_norm
+                                            * etau
+                                            * enu
+                                            * sign_v
+                                            * scratch.ez_cd[(cz * jcd + dz) * tcd + phi];
                                         if w_herm.abs() < 1.0e-20 {
                                             continue;
                                         }
@@ -191,8 +280,10 @@ pub fn shell_quartet_eri_omega(
                                                 for v in 0..=(l_ab - t - u) {
                                                     let idx =
                                                         base_cd + (t * dim_ab + u) * dim_ab + v;
-                                                    cd_terms[idx] += w_herm
-                                                        * r_tab.get(t + tau, u + nu, v + phi);
+                                                    scratch.cd_terms[idx] += w_herm
+                                                        * r_data[((t + tau) * r_dim + (u + nu))
+                                                            * r_dim
+                                                            + (v + phi)];
                                                 }
                                             }
                                         }
@@ -217,18 +308,19 @@ pub fn shell_quartet_eri_omega(
                             let bz = bz as usize;
 
                             for t in 0..=(ax + bx) {
-                                let et = wab_norm * ex_ab.get(ax, bx, t);
+                                let et = wab_norm * scratch.ex_ab[(ax * jab + bx) * tab + t];
                                 for u in 0..=(ay + by) {
-                                    let etu = et * ey_ab.get(ay, by, u);
+                                    let etu = et * scratch.ey_ab[(ay * jab + by) * tab + u];
                                     for v in 0..=(az + bz) {
-                                        let etuv = etu * ez_ab.get(az, bz, v);
+                                        let etuv = etu * scratch.ez_ab[(az * jab + bz) * tab + v];
                                         if etuv.abs() < 1.0e-20 {
                                             continue;
                                         }
                                         let tuv_off = (t * dim_ab + u) * dim_ab + v;
                                         for icd in 0..(ncc * ncd) {
                                             let c_off = icd * dim_ab * dim_ab * dim_ab + tuv_off;
-                                            cart[ab_stride + icd] += etuv * cd_terms[c_off];
+                                            scratch.cart[ab_stride + icd] +=
+                                                etuv * scratch.cd_terms[c_off];
                                         }
                                     }
                                 }
@@ -240,7 +332,27 @@ pub fn shell_quartet_eri_omega(
         }
     }
 
-    transform_quartet_if_spherical(sa, sb, sc, sd, nca, ncb, ncc, ncd, cart)
+    let needs = [
+        sa.is_spherical && sa.angular_momentum.0 >= 2,
+        sb.is_spherical && sb.angular_momentum.0 >= 2,
+        sc.is_spherical && sc.angular_momentum.0 >= 2,
+        sd.is_spherical && sd.angular_momentum.0 >= 2,
+    ];
+    if !needs[0] && !needs[1] && !needs[2] && !needs[3] {
+        return Ok(&scratch.cart);
+    }
+    scratch.sph_out = transform_quartet_if_spherical(
+        sa,
+        sb,
+        sc,
+        sd,
+        nca,
+        ncb,
+        ncc,
+        ncd,
+        std::mem::take(&mut scratch.cart),
+    )?;
+    Ok(&scratch.sph_out)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -527,11 +639,44 @@ fn build_jk_direct_omega(
     let screened = total_8fold.saturating_sub(computed);
     quantum_types::stage_timers::inc_eri_quartets(total_8fold, screened, computed);
 
-    let (j_flat, k_flat) = quartets
-        .par_chunks(128)
+    // Partition quartets into cost-balanced chunks (weighted by primitive * angular quartet size)
+    let quartet_cost = |&(i, j, k, l): &(usize, usize, usize, usize)| -> u64 {
+        let sa = &basis.shells[i];
+        let sb = &basis.shells[j];
+        let sc = &basis.shells[k];
+        let sd = &basis.shells[l];
+        let prims =
+            (sa.primitives.len() * sb.primitives.len() * sc.primitives.len() * sd.primitives.len())
+                as u64;
+        let funcs =
+            (sa.n_cartesian() * sb.n_cartesian() * sc.n_cartesian() * sd.n_cartesian()) as u64;
+        prims.saturating_mul(funcs).max(1)
+    };
+    let total_cost: u64 = quartets.iter().map(quartet_cost).sum();
+    let n_chunks_target = (rayon::current_num_threads() * 16).max(1) as u64;
+    let target_cost = (total_cost / n_chunks_target).max(1);
+    let mut chunks: Vec<&[(usize, usize, usize, usize)]> = Vec::new();
+    let mut start = 0usize;
+    let mut acc_cost = 0u64;
+    for (idx, q) in quartets.iter().enumerate() {
+        acc_cost = acc_cost.saturating_add(quartet_cost(q));
+        if acc_cost >= target_cost || idx - start + 1 >= 512 {
+            chunks.push(&quartets[start..=idx]);
+            start = idx + 1;
+            acc_cost = 0;
+        }
+    }
+    if start < quartets.len() {
+        chunks.push(&quartets[start..]);
+    }
+
+    let (j_flat, k_flat, _scratch_final) = chunks
+        .into_par_iter()
         .try_fold(
-            || (vec![0.0; n * n], vec![0.0; n * n]),
-            |(mut j_acc, mut k_acc), chunk| -> Result<(Vec<f64>, Vec<f64>)> {
+            || (vec![0.0; n * n], vec![0.0; n * n], EriScratch::default()),
+            |(mut j_acc, mut k_acc, mut scratch),
+             chunk|
+             -> Result<(Vec<f64>, Vec<f64>, EriScratch)> {
                 let _busy = quantum_types::stage_timers::thread_busy_scope(
                     quantum_types::stage_timers::Stage::EriJkBuild,
                 );
@@ -541,7 +686,7 @@ fn build_jk_direct_omega(
                     let sj = &basis.shells[j];
                     let sk = &basis.shells[k];
                     let sl = &basis.shells[l];
-                    let block = shell_quartet_eri_omega(si, sj, sk, sl, omega)?;
+                    let block = shell_quartet_eri_omega_into(si, sj, sk, sl, omega, &mut scratch)?;
 
                     let oi = basis.shell_ao_offsets[i];
                     let oj = basis.shell_ao_offsets[j];
@@ -587,17 +732,17 @@ fn build_jk_direct_omega(
                         }
                     }
                 }
-                Ok((j_acc, k_acc))
+                Ok((j_acc, k_acc, scratch))
             },
         )
         .try_reduce(
-            || (vec![0.0; n * n], vec![0.0; n * n]),
-            |(mut ja, mut ka), (jb, kb)| {
+            || (vec![0.0; n * n], vec![0.0; n * n], EriScratch::default()),
+            |(mut ja, mut ka, sa), (jb, kb, _sb)| {
                 for idx in 0..ja.len() {
                     ja[idx] += jb[idx];
                     ka[idx] += kb[idx];
                 }
-                Ok((ja, ka))
+                Ok((ja, ka, sa))
             },
         )?;
 

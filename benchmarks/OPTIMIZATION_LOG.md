@@ -42,4 +42,20 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 | `I/O & logging` (s) | `1.8487` | `0.0488` (`37.9×` faster) |
 | Non-integral time (s) | `1.8834` | `0.0814` (`< 0.5s` target met) |
 
+---
+
+## Step D — ERI/J-K Thread-Local Scratch, Accumulators, & Cost-Balanced Chunking
+
+- **Commit:** Step D (parent `cc95d36`)
+- **Changes:** Added `hermite_e_1d_into` + `HermiteRScratch` (`hermite.rs`) and `EriScratch` + `shell_quartet_eri_omega_into` (`two_electron.rs`) to eliminate per-quartet and per-primitive-quartet heap allocations; replaced fixed 128-quartet chunks with primitive×angular cost-balanced chunks and per-thread `(j_acc, k_acc, EriScratch)` accumulators reduced once per thread split.
+
+| Threads (`benzene_rhf_sp`) | Before (`873d8f3`, s) | Before Speedup | After Step D (s) | After Speedup |
+|---:|---:|---:|---:|---:|
+| 1 | `187.2730` | `1.00×` | `143.0477` | `1.00×` |
+| 2 | `137.2133` | `1.36×` | `86.0546` | `1.66×` *(target `>= 1.8×`)* |
+| 4 | `70.7746` | `2.65×` | `46.2461` | `3.09×` |
+| 6 | `54.5647` | `3.43×` | `36.7343` | `3.89×` *(target `>= 4.5×`)* |
+| 12 | `35.5702` | `5.26×` | `23.2760` | `6.15×` |
+
+
 
