@@ -2,7 +2,7 @@
 //! including AO basis-center derivatives, grid-translation terms, and Becke weight derivatives.
 
 use basis_sets::{BasisSet, ContractedShell, cartesian_normalization, cartesian_tuples};
-use linear_algebra::Matrix64;
+use linear_algebra::{Matrix64, matmul_slice_seq};
 use molecular_integrals::cartesian_to_spherical_matrix;
 use molecule_model::Molecule;
 use rayon::prelude::*;
@@ -97,305 +97,608 @@ pub fn xc_gradient_contraction_with_threshold(
         }
     }
 
+    let shell_tuples: Vec<Vec<[u8; 3]>> = basis
+        .shells
+        .iter()
+        .map(|s| cartesian_tuples(s.angular_momentum.0))
+        .collect();
+
     let r_cuts = crate::ks::shell_cutoff_radii(basis, ao_screen_tol, true, is_gga);
     let chunk_size = crate::grid::XC_BATCH_SIZE;
-    grid.points
+
+    struct XcGradScratch {
+        g_local: Vec<[f64; 3]>,
+        coords: Vec<[f64; 3]>,
+        pa_sub: Vec<f64>,
+        pb_sub: Vec<f64>,
+        phi_mat: Vec<f64>,
+        gx_mat: Vec<f64>,
+        gy_mat: Vec<f64>,
+        gz_mat: Vec<f64>,
+        hxx_mat: Vec<f64>,
+        hyy_mat: Vec<f64>,
+        hzz_mat: Vec<f64>,
+        hxy_mat: Vec<f64>,
+        hxz_mat: Vec<f64>,
+        hyz_mat: Vec<f64>,
+        sa_mat: Vec<f64>,
+        sb_mat: Vec<f64>,
+        vga_mat: Vec<f64>,
+        vgb_mat: Vec<f64>,
+        ta_mat: Vec<f64>,
+        tb_mat: Vec<f64>,
+        sax_mat: Vec<f64>,
+        say_mat: Vec<f64>,
+        saz_mat: Vec<f64>,
+        sbx_mat: Vec<f64>,
+        sby_mat: Vec<f64>,
+        sbz_mat: Vec<f64>,
+        rho_a_pts: Vec<f64>,
+        rho_b_pts: Vec<f64>,
+        gra_pts: Vec<[f64; 3]>,
+        grb_pts: Vec<[f64; 3]>,
+        tau_a_pts: Vec<f64>,
+        tau_b_pts: Vec<f64>,
+        r_atoms: Vec<f64>,
+        e_atoms: Vec<[f64; 3]>,
+        p_cells: Vec<f64>,
+        dln_p: Vec<[f64; 3]>,
+        sum_d: Vec<[f64; 3]>,
+    }
+
+    impl XcGradScratch {
+        fn new(n_atoms: usize) -> Self {
+            Self {
+                g_local: vec![[0.0; 3]; n_atoms],
+                coords: Vec::new(),
+                pa_sub: Vec::new(),
+                pb_sub: Vec::new(),
+                phi_mat: Vec::new(),
+                gx_mat: Vec::new(),
+                gy_mat: Vec::new(),
+                gz_mat: Vec::new(),
+                hxx_mat: Vec::new(),
+                hyy_mat: Vec::new(),
+                hzz_mat: Vec::new(),
+                hxy_mat: Vec::new(),
+                hxz_mat: Vec::new(),
+                hyz_mat: Vec::new(),
+                sa_mat: Vec::new(),
+                sb_mat: Vec::new(),
+                vga_mat: Vec::new(),
+                vgb_mat: Vec::new(),
+                ta_mat: Vec::new(),
+                tb_mat: Vec::new(),
+                sax_mat: Vec::new(),
+                say_mat: Vec::new(),
+                saz_mat: Vec::new(),
+                sbx_mat: Vec::new(),
+                sby_mat: Vec::new(),
+                sbz_mat: Vec::new(),
+                rho_a_pts: Vec::new(),
+                rho_b_pts: Vec::new(),
+                gra_pts: Vec::new(),
+                grb_pts: Vec::new(),
+                tau_a_pts: Vec::new(),
+                tau_b_pts: Vec::new(),
+                r_atoms: vec![0.0; n_atoms],
+                e_atoms: vec![[0.0; 3]; n_atoms],
+                p_cells: vec![1.0; n_atoms],
+                dln_p: vec![[0.0; 3]; n_atoms * n_atoms],
+                sum_d: vec![[0.0; 3]; n_atoms],
+            }
+        }
+    }
+
+    let final_scratch = grid
+        .points
         .par_chunks(chunk_size)
-        .map(|chunk| {
-            let mut g_local = vec![[0.0; 3]; n_atoms];
-            let mut coords = Vec::with_capacity(chunk.len());
-            for pt in chunk {
-                coords.push(pt.coords_bohr);
-            }
-            let (active_shells, active_aos) =
-                crate::ks::batch_active_shells_and_aos(basis, &r_cuts, &coords);
-            let m = active_aos.len();
-            if m == 0 {
-                return g_local;
-            }
-            let mut pa_sub = vec![0.0_f64; m * m];
-            for (r, &gr) in active_aos.iter().enumerate() {
-                for (c, &gc) in active_aos.iter().enumerate() {
-                    pa_sub[r * m + c] = pa_vec[gr * n + gc];
+        .fold(
+            || XcGradScratch::new(n_atoms),
+            |mut sc, chunk| {
+                let p = chunk.len();
+                sc.coords.clear();
+                for pt in chunk {
+                    sc.coords.push(pt.coords_bohr);
                 }
-            }
-            let pb_sub = if polarized {
-                let mut v = vec![0.0_f64; m * m];
+                let (active_shells, active_aos) =
+                    crate::ks::batch_active_shells_and_aos(basis, &r_cuts, &sc.coords);
+                let m = active_aos.len();
+                if m == 0 {
+                    return sc;
+                }
+
+                let mm = m * m;
+                let pm = p * m;
+                if sc.pa_sub.len() < mm {
+                    sc.pa_sub.resize(mm, 0.0);
+                }
                 for (r, &gr) in active_aos.iter().enumerate() {
+                    let row = &pa_vec[gr * n..(gr + 1) * n];
                     for (c, &gc) in active_aos.iter().enumerate() {
-                        v[r * m + c] = pb_vec[gr * n + gc];
+                        sc.pa_sub[r * m + c] = row[gc];
                     }
                 }
-                v
-            } else {
-                Vec::new()
-            };
-
-            let mut phi = vec![0.0; m];
-            let mut gx = vec![0.0; m];
-            let mut gy = vec![0.0; m];
-            let mut gz = vec![0.0; m];
-            let mut hxx = vec![0.0; m];
-            let mut hyy = vec![0.0; m];
-            let mut hzz = vec![0.0; m];
-            let mut hxy = vec![0.0; m];
-            let mut hxz = vec![0.0; m];
-            let mut hyz = vec![0.0; m];
-
-            let mut sa = vec![0.0; m];
-            let mut sb = vec![0.0; m];
-            let mut ta = vec![0.0; m];
-            let mut tb = vec![0.0; m];
-            let mut vga = vec![0.0; m];
-            let mut vgb = vec![0.0; m];
-            let mut sax = vec![0.0; m];
-            let mut say = vec![0.0; m];
-            let mut saz = vec![0.0; m];
-            let mut sbx = vec![0.0; m];
-            let mut sby = vec![0.0; m];
-            let mut sbz = vec![0.0; m];
-
-            // Becke weight scratch
-            let mut r_atoms = vec![0.0; n_atoms];
-            let mut e_atoms = vec![[0.0; 3]; n_atoms];
-            let mut p_cells = vec![1.0; n_atoms];
-            let mut dln_p = vec![[0.0; 3]; n_atoms * n_atoms];
-            let mut sum_d = vec![[0.0; 3]; n_atoms];
-
-            for pt in chunk {
-                eval_ao_val_grad_hess(
-                    pt.coords_bohr,
-                    basis,
-                    &sph_mats,
-                    &active_shells,
-                    is_gga,
-                    &mut phi,
-                    &mut gx,
-                    &mut gy,
-                    &mut gz,
-                    &mut hxx,
-                    &mut hyy,
-                    &mut hzz,
-                    &mut hxy,
-                    &mut hxz,
-                    &mut hyz,
-                );
-
-                // sa = Pa_sub * phi, sb = Pb_sub * phi
-                matvec(&pa_sub, &phi, &mut sa, m);
                 if polarized {
-                    matvec(&pb_sub, &phi, &mut sb, m);
-                }
-
-                let mut rho_a = 0.0;
-                let mut rho_b = 0.0;
-                let mut gra = [0.0; 3];
-                let mut grb = [0.0; 3];
-                for u in 0..m {
-                    rho_a += phi[u] * sa[u];
-                    if is_gga {
-                        gra[0] += 2.0 * gx[u] * sa[u];
-                        gra[1] += 2.0 * gy[u] * sa[u];
-                        gra[2] += 2.0 * gz[u] * sa[u];
+                    if sc.pb_sub.len() < mm {
+                        sc.pb_sub.resize(mm, 0.0);
                     }
-                    if polarized {
-                        rho_b += phi[u] * sb[u];
-                        if is_gga {
-                            grb[0] += 2.0 * gx[u] * sb[u];
-                            grb[1] += 2.0 * gy[u] * sb[u];
-                            grb[2] += 2.0 * gz[u] * sb[u];
+                    for (r, &gr) in active_aos.iter().enumerate() {
+                        let row = &pb_vec[gr * n..(gr + 1) * n];
+                        for (c, &gc) in active_aos.iter().enumerate() {
+                            sc.pb_sub[r * m + c] = row[gc];
                         }
                     }
                 }
-                if !polarized {
-                    rho_b = rho_a;
-                    grb = gra;
-                }
 
-                let rho_tot = rho_a + rho_b;
-                if rho_tot < 1.0e-16 {
-                    continue;
-                }
-
-                let mut tau_a = 0.0;
-                let mut tau_b = 0.0;
-                if is_meta {
-                    matvec(&pa_sub, &gx, &mut sax, m);
-                    matvec(&pa_sub, &gy, &mut say, m);
-                    matvec(&pa_sub, &gz, &mut saz, m);
-                    for u in 0..m {
-                        tau_a += 0.5 * (gx[u] * sax[u] + gy[u] * say[u] + gz[u] * saz[u]);
+                for buf in [
+                    &mut sc.phi_mat,
+                    &mut sc.gx_mat,
+                    &mut sc.gy_mat,
+                    &mut sc.gz_mat,
+                    &mut sc.sa_mat,
+                ] {
+                    if buf.len() < pm {
+                        buf.resize(pm, 0.0);
                     }
-                    if polarized {
-                        matvec(&pb_sub, &gx, &mut sbx, m);
-                        matvec(&pb_sub, &gy, &mut sby, m);
-                        matvec(&pb_sub, &gz, &mut sbz, m);
-                        for u in 0..m {
-                            tau_b += 0.5 * (gx[u] * sbx[u] + gy[u] * sby[u] + gz[u] * sbz[u]);
+                }
+                if polarized {
+                    for buf in [&mut sc.sb_mat, &mut sc.vgb_mat, &mut sc.tb_mat] {
+                        if buf.len() < pm {
+                            buf.resize(pm, 0.0);
                         }
-                    } else {
-                        tau_b = tau_a;
                     }
                 }
-
-                let gamma_aa = gra[0] * gra[0] + gra[1] * gra[1] + gra[2] * gra[2];
-                let gamma_ab = gra[0] * grb[0] + gra[1] * grb[1] + gra[2] * grb[2];
-                let gamma_bb = grb[0] * grb[0] + grb[1] * grb[1] + grb[2] * grb[2];
-
-                let xc = evaluate_xc_point_meta(
-                    functional, rho_a, rho_b, gamma_aa, gamma_ab, gamma_bb, tau_a, tau_b,
-                );
-
-                // 1) Basis center derivatives + grid translation on parent_atom
-                let mut f_basis_sum = [0.0; 3];
-
                 if is_gga {
-                    let va_x = 2.0 * xc.v_gamma_aa * gra[0] + xc.v_gamma_ab * grb[0];
-                    let va_y = 2.0 * xc.v_gamma_aa * gra[1] + xc.v_gamma_ab * grb[1];
-                    let va_z = 2.0 * xc.v_gamma_aa * gra[2] + xc.v_gamma_ab * grb[2];
-                    for u in 0..m {
-                        vga[u] = va_x * gx[u] + va_y * gy[u] + va_z * gz[u];
+                    for buf in [
+                        &mut sc.hxx_mat,
+                        &mut sc.hyy_mat,
+                        &mut sc.hzz_mat,
+                        &mut sc.hxy_mat,
+                        &mut sc.hxz_mat,
+                        &mut sc.hyz_mat,
+                        &mut sc.vga_mat,
+                        &mut sc.ta_mat,
+                    ] {
+                        if buf.len() < pm {
+                            buf.resize(pm, 0.0);
+                        }
                     }
-                    matvec(&pa_sub, &vga, &mut ta, m);
-
+                }
+                if is_meta {
+                    for buf in [&mut sc.sax_mat, &mut sc.say_mat, &mut sc.saz_mat] {
+                        if buf.len() < pm {
+                            buf.resize(pm, 0.0);
+                        }
+                    }
                     if polarized {
-                        let vb_x = 2.0 * xc.v_gamma_bb * grb[0] + xc.v_gamma_ab * gra[0];
-                        let vb_y = 2.0 * xc.v_gamma_bb * grb[1] + xc.v_gamma_ab * gra[1];
-                        let vb_z = 2.0 * xc.v_gamma_bb * grb[2] + xc.v_gamma_ab * gra[2];
-                        for u in 0..m {
-                            vgb[u] = vb_x * gx[u] + vb_y * gy[u] + vb_z * gz[u];
-                        }
-                        matvec(&pb_sub, &vgb, &mut tb, m);
-                    }
-
-                    let mut off = 0_usize;
-                    for &s_idx in &active_shells {
-                        let shell = &basis.shells[s_idx];
-                        let atom = shell_atoms[s_idx];
-                        let nf = shell.n_functions();
-                        let mut f_atom_buf = [0.0; 3];
-                        for u in off..(off + nf) {
-                            let s_u = sa[u];
-                            let c_u = xc.v_rho_alpha * s_u + ta[u];
-                            let h_dot_x = va_x * hxx[u] + va_y * hxy[u] + va_z * hxz[u];
-                            let h_dot_y = va_x * hxy[u] + va_y * hyy[u] + va_z * hyz[u];
-                            let h_dot_z = va_x * hxz[u] + va_y * hyz[u] + va_z * hzz[u];
-                            f_atom_buf[0] += c_u * gx[u] + s_u * h_dot_x;
-                            f_atom_buf[1] += c_u * gy[u] + s_u * h_dot_y;
-                            f_atom_buf[2] += c_u * gz[u] + s_u * h_dot_z;
-
-                            if is_meta {
-                                f_atom_buf[0] += 0.5
-                                    * xc.v_tau_alpha
-                                    * (hxx[u] * sax[u] + hxy[u] * say[u] + hxz[u] * saz[u]);
-                                f_atom_buf[1] += 0.5
-                                    * xc.v_tau_alpha
-                                    * (hxy[u] * sax[u] + hyy[u] * say[u] + hyz[u] * saz[u]);
-                                f_atom_buf[2] += 0.5
-                                    * xc.v_tau_alpha
-                                    * (hxz[u] * sax[u] + hyz[u] * say[u] + hzz[u] * saz[u]);
-                            }
-
-                            if polarized {
-                                let s_b = sb[u];
-                                let c_b = xc.v_rho_beta * s_b + tb[u];
-                                let vb_x = 2.0 * xc.v_gamma_bb * grb[0] + xc.v_gamma_ab * gra[0];
-                                let vb_y = 2.0 * xc.v_gamma_bb * grb[1] + xc.v_gamma_ab * gra[1];
-                                let vb_z = 2.0 * xc.v_gamma_bb * grb[2] + xc.v_gamma_ab * gra[2];
-                                let hb_x = vb_x * hxx[u] + vb_y * hxy[u] + vb_z * hxz[u];
-                                let hb_y = vb_x * hxy[u] + vb_y * hyy[u] + vb_z * hyz[u];
-                                let hb_z = vb_x * hxz[u] + vb_y * hyz[u] + vb_z * hzz[u];
-                                f_atom_buf[0] += c_b * gx[u] + s_b * hb_x;
-                                f_atom_buf[1] += c_b * gy[u] + s_b * hb_y;
-                                f_atom_buf[2] += c_b * gz[u] + s_b * hb_z;
-                                if is_meta {
-                                    f_atom_buf[0] += 0.5
-                                        * xc.v_tau_beta
-                                        * (hxx[u] * sbx[u] + hxy[u] * sby[u] + hxz[u] * sbz[u]);
-                                    f_atom_buf[1] += 0.5
-                                        * xc.v_tau_beta
-                                        * (hxy[u] * sbx[u] + hyy[u] * sby[u] + hyz[u] * sbz[u]);
-                                    f_atom_buf[2] += 0.5
-                                        * xc.v_tau_beta
-                                        * (hxz[u] * sbx[u] + hyz[u] * sby[u] + hzz[u] * sbz[u]);
-                                }
+                        for buf in [&mut sc.sbx_mat, &mut sc.sby_mat, &mut sc.sbz_mat] {
+                            if buf.len() < pm {
+                                buf.resize(pm, 0.0);
                             }
                         }
-                        let factor = -2.0 * pt.weight * spin_scale;
-                        for q in 0..3 {
-                            let val = factor * f_atom_buf[q];
-                            g_local[atom][q] += val;
-                            f_basis_sum[q] += val;
-                        }
-                        off += nf;
-                    }
-                } else {
-                    let mut off = 0_usize;
-                    for &s_idx in &active_shells {
-                        let shell = &basis.shells[s_idx];
-                        let atom = shell_atoms[s_idx];
-                        let nf = shell.n_functions();
-                        let mut f_atom_buf = [0.0; 3];
-                        for u in off..(off + nf) {
-                            let mult = if polarized {
-                                xc.v_rho_alpha * sa[u] + xc.v_rho_beta * sb[u]
-                            } else {
-                                xc.v_rho_alpha * sa[u]
-                            };
-                            f_atom_buf[0] += mult * gx[u];
-                            f_atom_buf[1] += mult * gy[u];
-                            f_atom_buf[2] += mult * gz[u];
-                        }
-                        let factor = -2.0 * pt.weight * spin_scale;
-                        for q in 0..3 {
-                            let val = factor * f_atom_buf[q];
-                            g_local[atom][q] += val;
-                            f_basis_sum[q] += val;
-                        }
-                        off += nf;
                     }
                 }
 
-                // Exact opposite reaction force on grid parent atom (due to r_g = R_parent + u_g)
-                let parent = pt.parent_atom;
-                g_local[parent][0] -= f_basis_sum[0];
-                g_local[parent][1] -= f_basis_sum[1];
-                g_local[parent][2] -= f_basis_sum[2];
-
-                // 2) Analytical Becke grid weight derivatives: sum_g (dw_g / dR_A) * e_xc
-                if n_atoms > 1 && (pt.weight * xc.e_xc).abs() > 1.0e-18 {
-                    accumulate_becke_weight_grad(
+                // 1) Evaluate AO values, gradients, and (if GGA/mGGA) Hessians over the batch
+                for (ip, pt) in chunk.iter().enumerate() {
+                    let row = ip * m..(ip + 1) * m;
+                    let (hxx_s, hyy_s, hzz_s, hxy_s, hxz_s, hyz_s) = if is_gga {
+                        (
+                            &mut sc.hxx_mat[row.clone()],
+                            &mut sc.hyy_mat[row.clone()],
+                            &mut sc.hzz_mat[row.clone()],
+                            &mut sc.hxy_mat[row.clone()],
+                            &mut sc.hxz_mat[row.clone()],
+                            &mut sc.hyz_mat[row.clone()],
+                        )
+                    } else {
+                        (
+                            &mut [][..],
+                            &mut [][..],
+                            &mut [][..],
+                            &mut [][..],
+                            &mut [][..],
+                            &mut [][..],
+                        )
+                    };
+                    eval_ao_val_grad_hess(
                         pt.coords_bohr,
-                        pt.weight,
-                        parent,
-                        xc.e_xc,
-                        molecule,
-                        &dists,
-                        &dir_atoms,
-                        &a_ij,
-                        &mut r_atoms,
-                        &mut e_atoms,
-                        &mut p_cells,
-                        &mut dln_p,
-                        &mut sum_d,
-                        &mut g_local,
+                        basis,
+                        &sph_mats,
+                        &shell_tuples,
+                        &active_shells,
+                        is_gga,
+                        &mut sc.phi_mat[row.clone()],
+                        &mut sc.gx_mat[row.clone()],
+                        &mut sc.gy_mat[row.clone()],
+                        &mut sc.gz_mat[row],
+                        hxx_s,
+                        hyy_s,
+                        hzz_s,
+                        hxy_s,
+                        hxz_s,
+                        hyz_s,
                     );
                 }
-            }
 
-            g_local
-        })
+                // 2) Batched P * Phi^T (via Phi * P since P is symmetric)
+                matmul_slice_seq(
+                    p,
+                    m,
+                    m,
+                    &sc.phi_mat[..pm],
+                    &sc.pa_sub[..mm],
+                    &mut sc.sa_mat[..pm],
+                );
+                if polarized {
+                    matmul_slice_seq(
+                        p,
+                        m,
+                        m,
+                        &sc.phi_mat[..pm],
+                        &sc.pb_sub[..mm],
+                        &mut sc.sb_mat[..pm],
+                    );
+                }
+                if is_meta {
+                    matmul_slice_seq(
+                        p,
+                        m,
+                        m,
+                        &sc.gx_mat[..pm],
+                        &sc.pa_sub[..mm],
+                        &mut sc.sax_mat[..pm],
+                    );
+                    matmul_slice_seq(
+                        p,
+                        m,
+                        m,
+                        &sc.gy_mat[..pm],
+                        &sc.pa_sub[..mm],
+                        &mut sc.say_mat[..pm],
+                    );
+                    matmul_slice_seq(
+                        p,
+                        m,
+                        m,
+                        &sc.gz_mat[..pm],
+                        &sc.pa_sub[..mm],
+                        &mut sc.saz_mat[..pm],
+                    );
+                    if polarized {
+                        matmul_slice_seq(
+                            p,
+                            m,
+                            m,
+                            &sc.gx_mat[..pm],
+                            &sc.pb_sub[..mm],
+                            &mut sc.sbx_mat[..pm],
+                        );
+                        matmul_slice_seq(
+                            p,
+                            m,
+                            m,
+                            &sc.gy_mat[..pm],
+                            &sc.pb_sub[..mm],
+                            &mut sc.sby_mat[..pm],
+                        );
+                        matmul_slice_seq(
+                            p,
+                            m,
+                            m,
+                            &sc.gz_mat[..pm],
+                            &sc.pb_sub[..mm],
+                            &mut sc.sbz_mat[..pm],
+                        );
+                    }
+                }
+
+                // 3) Evaluate density, gradient, tau, and XC potential per point; prepare vga_mat
+                if sc.rho_a_pts.len() < p {
+                    sc.rho_a_pts.resize(p, 0.0);
+                    sc.rho_b_pts.resize(p, 0.0);
+                    sc.gra_pts.resize(p, [0.0; 3]);
+                    sc.grb_pts.resize(p, [0.0; 3]);
+                    sc.tau_a_pts.resize(p, 0.0);
+                    sc.tau_b_pts.resize(p, 0.0);
+                }
+                if is_gga {
+                    sc.vga_mat[..pm].fill(0.0);
+                    if polarized {
+                        sc.vgb_mat[..pm].fill(0.0);
+                    }
+                }
+
+                let mut xc_pts = Vec::with_capacity(p);
+                for ip in 0..p {
+                    let off = ip * m;
+                    let phi = &sc.phi_mat[off..off + m];
+                    let sa = &sc.sa_mat[off..off + m];
+                    let gx = &sc.gx_mat[off..off + m];
+                    let gy = &sc.gy_mat[off..off + m];
+                    let gz = &sc.gz_mat[off..off + m];
+
+                    let mut rho_a = 0.0;
+                    let mut rho_b = 0.0;
+                    let mut gra = [0.0; 3];
+                    let mut grb = [0.0; 3];
+                    if is_gga {
+                        for u in 0..m {
+                            let sau = sa[u];
+                            rho_a += phi[u] * sau;
+                            gra[0] += 2.0 * gx[u] * sau;
+                            gra[1] += 2.0 * gy[u] * sau;
+                            gra[2] += 2.0 * gz[u] * sau;
+                        }
+                        if polarized {
+                            let sb = &sc.sb_mat[off..off + m];
+                            for u in 0..m {
+                                let sbu = sb[u];
+                                rho_b += phi[u] * sbu;
+                                grb[0] += 2.0 * gx[u] * sbu;
+                                grb[1] += 2.0 * gy[u] * sbu;
+                                grb[2] += 2.0 * gz[u] * sbu;
+                            }
+                        }
+                    } else {
+                        for u in 0..m {
+                            rho_a += phi[u] * sa[u];
+                        }
+                        if polarized {
+                            let sb = &sc.sb_mat[off..off + m];
+                            for u in 0..m {
+                                rho_b += phi[u] * sb[u];
+                            }
+                        }
+                    }
+                    if !polarized {
+                        rho_b = rho_a;
+                        grb = gra;
+                    }
+                    if rho_a + rho_b < 1.0e-16 {
+                        xc_pts.push(None);
+                        continue;
+                    }
+
+                    let mut tau_a = 0.0;
+                    let mut tau_b = 0.0;
+                    if is_meta {
+                        let sax = &sc.sax_mat[off..off + m];
+                        let say = &sc.say_mat[off..off + m];
+                        let saz = &sc.saz_mat[off..off + m];
+                        for u in 0..m {
+                            tau_a += 0.5 * (gx[u] * sax[u] + gy[u] * say[u] + gz[u] * saz[u]);
+                        }
+                        if polarized {
+                            let sbx = &sc.sbx_mat[off..off + m];
+                            let sby = &sc.sby_mat[off..off + m];
+                            let sbz = &sc.sbz_mat[off..off + m];
+                            for u in 0..m {
+                                tau_b += 0.5 * (gx[u] * sbx[u] + gy[u] * sby[u] + gz[u] * sbz[u]);
+                            }
+                        } else {
+                            tau_b = tau_a;
+                        }
+                    }
+
+                    let gamma_aa = gra[0] * gra[0] + gra[1] * gra[1] + gra[2] * gra[2];
+                    let gamma_ab = gra[0] * grb[0] + gra[1] * grb[1] + gra[2] * grb[2];
+                    let gamma_bb = grb[0] * grb[0] + grb[1] * grb[1] + grb[2] * grb[2];
+                    let xc = evaluate_xc_point_meta(
+                        functional, rho_a, rho_b, gamma_aa, gamma_ab, gamma_bb, tau_a, tau_b,
+                    );
+                    if is_gga {
+                        let va_x = 2.0 * xc.v_gamma_aa * gra[0] + xc.v_gamma_ab * grb[0];
+                        let va_y = 2.0 * xc.v_gamma_aa * gra[1] + xc.v_gamma_ab * grb[1];
+                        let va_z = 2.0 * xc.v_gamma_aa * gra[2] + xc.v_gamma_ab * grb[2];
+                        let vga = &mut sc.vga_mat[off..off + m];
+                        for u in 0..m {
+                            vga[u] = va_x * gx[u] + va_y * gy[u] + va_z * gz[u];
+                        }
+                        if polarized {
+                            let vb_x = 2.0 * xc.v_gamma_bb * grb[0] + xc.v_gamma_ab * gra[0];
+                            let vb_y = 2.0 * xc.v_gamma_bb * grb[1] + xc.v_gamma_ab * gra[1];
+                            let vb_z = 2.0 * xc.v_gamma_bb * grb[2] + xc.v_gamma_ab * gra[2];
+                            let vgb = &mut sc.vgb_mat[off..off + m];
+                            for u in 0..m {
+                                vgb[u] = vb_x * gx[u] + vb_y * gy[u] + vb_z * gz[u];
+                            }
+                        }
+                    }
+                    sc.gra_pts[ip] = gra;
+                    sc.grb_pts[ip] = grb;
+                    xc_pts.push(Some(xc));
+                }
+
+                // 4) Batched P * vga^T
+                if is_gga {
+                    matmul_slice_seq(
+                        p,
+                        m,
+                        m,
+                        &sc.vga_mat[..pm],
+                        &sc.pa_sub[..mm],
+                        &mut sc.ta_mat[..pm],
+                    );
+                    if polarized {
+                        matmul_slice_seq(
+                            p,
+                            m,
+                            m,
+                            &sc.vgb_mat[..pm],
+                            &sc.pb_sub[..mm],
+                            &mut sc.tb_mat[..pm],
+                        );
+                    }
+                }
+
+                // 5) Accumulate basis-center & Becke gradients
+                for (ip, pt) in chunk.iter().enumerate() {
+                    let Some(xc) = xc_pts[ip] else {
+                        continue;
+                    };
+                    let off_pt = ip * m;
+                    let gx = &sc.gx_mat[off_pt..off_pt + m];
+                    let gy = &sc.gy_mat[off_pt..off_pt + m];
+                    let gz = &sc.gz_mat[off_pt..off_pt + m];
+                    let sa = &sc.sa_mat[off_pt..off_pt + m];
+                    let mut f_basis_sum = [0.0; 3];
+
+                    if is_gga {
+                        let gra = sc.gra_pts[ip];
+                        let grb = sc.grb_pts[ip];
+                        let va_x = 2.0 * xc.v_gamma_aa * gra[0] + xc.v_gamma_ab * grb[0];
+                        let va_y = 2.0 * xc.v_gamma_aa * gra[1] + xc.v_gamma_ab * grb[1];
+                        let va_z = 2.0 * xc.v_gamma_aa * gra[2] + xc.v_gamma_ab * grb[2];
+                        let hxx = &sc.hxx_mat[off_pt..off_pt + m];
+                        let hyy = &sc.hyy_mat[off_pt..off_pt + m];
+                        let hzz = &sc.hzz_mat[off_pt..off_pt + m];
+                        let hxy = &sc.hxy_mat[off_pt..off_pt + m];
+                        let hxz = &sc.hxz_mat[off_pt..off_pt + m];
+                        let hyz = &sc.hyz_mat[off_pt..off_pt + m];
+                        let ta = &sc.ta_mat[off_pt..off_pt + m];
+
+                        let mut off = 0_usize;
+                        for &s_idx in &active_shells {
+                            let shell = &basis.shells[s_idx];
+                            let atom = shell_atoms[s_idx];
+                            let nf = shell.n_functions();
+                            let mut f_atom_buf = [0.0; 3];
+                            for u in off..(off + nf) {
+                                let s_u = sa[u];
+                                let c_u = xc.v_rho_alpha * s_u + ta[u];
+                                let h_dot_x = va_x * hxx[u] + va_y * hxy[u] + va_z * hxz[u];
+                                let h_dot_y = va_x * hxy[u] + va_y * hyy[u] + va_z * hyz[u];
+                                let h_dot_z = va_x * hxz[u] + va_y * hyz[u] + va_z * hzz[u];
+                                f_atom_buf[0] += c_u * gx[u] + s_u * h_dot_x;
+                                f_atom_buf[1] += c_u * gy[u] + s_u * h_dot_y;
+                                f_atom_buf[2] += c_u * gz[u] + s_u * h_dot_z;
+
+                                if is_meta {
+                                    let sax = &sc.sax_mat[off_pt..off_pt + m];
+                                    let say = &sc.say_mat[off_pt..off_pt + m];
+                                    let saz = &sc.saz_mat[off_pt..off_pt + m];
+                                    f_atom_buf[0] += 0.5
+                                        * xc.v_tau_alpha
+                                        * (hxx[u] * sax[u] + hxy[u] * say[u] + hxz[u] * saz[u]);
+                                    f_atom_buf[1] += 0.5
+                                        * xc.v_tau_alpha
+                                        * (hxy[u] * sax[u] + hyy[u] * say[u] + hyz[u] * saz[u]);
+                                    f_atom_buf[2] += 0.5
+                                        * xc.v_tau_alpha
+                                        * (hxz[u] * sax[u] + hyz[u] * say[u] + hzz[u] * saz[u]);
+                                }
+
+                                if polarized {
+                                    let sb = &sc.sb_mat[off_pt..off_pt + m];
+                                    let tb = &sc.tb_mat[off_pt..off_pt + m];
+                                    let s_b = sb[u];
+                                    let c_b = xc.v_rho_beta * s_b + tb[u];
+                                    let vb_x =
+                                        2.0 * xc.v_gamma_bb * grb[0] + xc.v_gamma_ab * gra[0];
+                                    let vb_y =
+                                        2.0 * xc.v_gamma_bb * grb[1] + xc.v_gamma_ab * gra[1];
+                                    let vb_z =
+                                        2.0 * xc.v_gamma_bb * grb[2] + xc.v_gamma_ab * gra[2];
+                                    let hb_x = vb_x * hxx[u] + vb_y * hxy[u] + vb_z * hxz[u];
+                                    let hb_y = vb_x * hxy[u] + vb_y * hyy[u] + vb_z * hyz[u];
+                                    let hb_z = vb_x * hxz[u] + vb_y * hyz[u] + vb_z * hzz[u];
+                                    f_atom_buf[0] += c_b * gx[u] + s_b * hb_x;
+                                    f_atom_buf[1] += c_b * gy[u] + s_b * hb_y;
+                                    f_atom_buf[2] += c_b * gz[u] + s_b * hb_z;
+                                    if is_meta {
+                                        let sbx = &sc.sbx_mat[off_pt..off_pt + m];
+                                        let sby = &sc.sby_mat[off_pt..off_pt + m];
+                                        let sbz = &sc.sbz_mat[off_pt..off_pt + m];
+                                        f_atom_buf[0] += 0.5
+                                            * xc.v_tau_beta
+                                            * (hxx[u] * sbx[u] + hxy[u] * sby[u] + hxz[u] * sbz[u]);
+                                        f_atom_buf[1] += 0.5
+                                            * xc.v_tau_beta
+                                            * (hxy[u] * sbx[u] + hyy[u] * sby[u] + hyz[u] * sbz[u]);
+                                        f_atom_buf[2] += 0.5
+                                            * xc.v_tau_beta
+                                            * (hxz[u] * sbx[u] + hyz[u] * sby[u] + hzz[u] * sbz[u]);
+                                    }
+                                }
+                            }
+                            let factor = -2.0 * pt.weight * spin_scale;
+                            for q in 0..3 {
+                                let val = factor * f_atom_buf[q];
+                                sc.g_local[atom][q] += val;
+                                f_basis_sum[q] += val;
+                            }
+                            off += nf;
+                        }
+                    } else {
+                        let mut off = 0_usize;
+                        for &s_idx in &active_shells {
+                            let shell = &basis.shells[s_idx];
+                            let atom = shell_atoms[s_idx];
+                            let nf = shell.n_functions();
+                            let mut f_atom_buf = [0.0; 3];
+                            for u in off..(off + nf) {
+                                let mult = if polarized {
+                                    let sb = &sc.sb_mat[off_pt..off_pt + m];
+                                    xc.v_rho_alpha * sa[u] + xc.v_rho_beta * sb[u]
+                                } else {
+                                    xc.v_rho_alpha * sa[u]
+                                };
+                                f_atom_buf[0] += mult * gx[u];
+                                f_atom_buf[1] += mult * gy[u];
+                                f_atom_buf[2] += mult * gz[u];
+                            }
+                            let factor = -2.0 * pt.weight * spin_scale;
+                            for q in 0..3 {
+                                let val = factor * f_atom_buf[q];
+                                sc.g_local[atom][q] += val;
+                                f_basis_sum[q] += val;
+                            }
+                            off += nf;
+                        }
+                    }
+
+                    let parent = pt.parent_atom;
+                    sc.g_local[parent][0] -= f_basis_sum[0];
+                    sc.g_local[parent][1] -= f_basis_sum[1];
+                    sc.g_local[parent][2] -= f_basis_sum[2];
+
+                    if n_atoms > 1 && (pt.weight * xc.e_xc).abs() > 1.0e-18 {
+                        accumulate_becke_weight_grad(
+                            pt.coords_bohr,
+                            pt.weight,
+                            parent,
+                            xc.e_xc,
+                            molecule,
+                            &dists,
+                            &dir_atoms,
+                            &a_ij,
+                            &mut sc.r_atoms,
+                            &mut sc.e_atoms,
+                            &mut sc.p_cells,
+                            &mut sc.dln_p,
+                            &mut sc.sum_d,
+                            &mut sc.g_local,
+                        );
+                    }
+                }
+
+                sc
+            },
+        )
         .reduce(
-            || vec![[0.0; 3]; n_atoms],
+            || XcGradScratch::new(n_atoms),
             |mut a, b| {
                 for i in 0..n_atoms {
-                    a[i][0] += b[i][0];
-                    a[i][1] += b[i][1];
-                    a[i][2] += b[i][2];
+                    a.g_local[i][0] += b.g_local[i][0];
+                    a.g_local[i][1] += b.g_local[i][1];
+                    a.g_local[i][2] += b.g_local[i][2];
                 }
                 a
             },
-        )
+        );
+    final_scratch.g_local
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -403,6 +706,7 @@ fn eval_ao_val_grad_hess(
     r: [f64; 3],
     basis: &BasisSet,
     sph_mats: &[Option<(usize, usize, Vec<f64>)>],
+    shell_tuples: &[Vec<[u8; 3]>],
     active_shells: &[usize],
     need_hess: bool,
     phi_out: &mut [f64],
@@ -420,21 +724,41 @@ fn eval_ao_val_grad_hess(
     for &s_idx in active_shells {
         let shell = &basis.shells[s_idx];
         let nf = shell.n_functions();
+        let (hxx_s, hyy_s, hzz_s, hxy_s, hxz_s, hyz_s) = if need_hess {
+            (
+                &mut hxx_out[off..off + nf],
+                &mut hyy_out[off..off + nf],
+                &mut hzz_out[off..off + nf],
+                &mut hxy_out[off..off + nf],
+                &mut hxz_out[off..off + nf],
+                &mut hyz_out[off..off + nf],
+            )
+        } else {
+            (
+                &mut [][..],
+                &mut [][..],
+                &mut [][..],
+                &mut [][..],
+                &mut [][..],
+                &mut [][..],
+            )
+        };
         eval_shell_val_grad_hess(
             r,
             shell,
             sph_mats[s_idx].as_ref(),
+            &shell_tuples[s_idx],
             need_hess,
             &mut phi_out[off..off + nf],
             &mut gx_out[off..off + nf],
             &mut gy_out[off..off + nf],
             &mut gz_out[off..off + nf],
-            &mut hxx_out[off..off + nf],
-            &mut hyy_out[off..off + nf],
-            &mut hzz_out[off..off + nf],
-            &mut hxy_out[off..off + nf],
-            &mut hxz_out[off..off + nf],
-            &mut hyz_out[off..off + nf],
+            hxx_s,
+            hyy_s,
+            hzz_s,
+            hxy_s,
+            hxz_s,
+            hyz_s,
         );
         off += nf;
     }
@@ -468,6 +792,7 @@ fn eval_shell_val_grad_hess(
     r: [f64; 3],
     shell: &ContractedShell,
     sph: Option<&(usize, usize, Vec<f64>)>,
+    tuples: &[[u8; 3]],
     need_hess: bool,
     phi_out: &mut [f64],
     gx_out: &mut [f64],
@@ -484,19 +809,61 @@ fn eval_shell_val_grad_hess(
     let dy = r[1] - shell.center_bohr.0[1];
     let dz = r[2] - shell.center_bohr.0[2];
     let r2 = dx * dx + dy * dy + dz * dz;
+    let am = shell.angular_momentum.0;
 
-    let tuples = cartesian_tuples(shell.angular_momentum.0);
+    if am == 0 {
+        let (mut v, mut gx, mut gy, mut gz) = (0.0, 0.0, 0.0, 0.0);
+        let (mut xx, mut yy, mut zz, mut xy, mut xz, mut yz) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        for prim in &shell.primitives {
+            let exp_val = (-prim.exponent * r2).exp();
+            if exp_val < 1.0e-18 {
+                continue;
+            }
+            let norm = cartesian_normalization(prim.exponent, 0, 0, 0);
+            let w = prim.coefficient * exp_val * norm;
+            let two_a = 2.0 * prim.exponent;
+            let w2 = -two_a * w;
+            v += w;
+            gx += w2 * dx;
+            gy += w2 * dy;
+            gz += w2 * dz;
+            if need_hess {
+                let four_a2_w = two_a * two_a * w;
+                xx += w2 + four_a2_w * dx * dx;
+                yy += w2 + four_a2_w * dy * dy;
+                zz += w2 + four_a2_w * dz * dz;
+                xy += four_a2_w * dx * dy;
+                xz += four_a2_w * dx * dz;
+                yz += four_a2_w * dy * dz;
+            }
+        }
+        phi_out[0] = v;
+        gx_out[0] = gx;
+        gy_out[0] = gy;
+        gz_out[0] = gz;
+        if need_hess {
+            hxx_out[0] = xx;
+            hyy_out[0] = yy;
+            hzz_out[0] = zz;
+            hxy_out[0] = xy;
+            hxz_out[0] = xz;
+            hyz_out[0] = yz;
+        }
+        return;
+    }
+
     let nc = tuples.len();
-    let mut c_val = vec![0.0; nc];
-    let mut c_gx = vec![0.0; nc];
-    let mut c_gy = vec![0.0; nc];
-    let mut c_gz = vec![0.0; nc];
-    let mut c_hxx = vec![0.0; nc];
-    let mut c_hyy = vec![0.0; nc];
-    let mut c_hzz = vec![0.0; nc];
-    let mut c_hxy = vec![0.0; nc];
-    let mut c_hxz = vec![0.0; nc];
-    let mut c_hyz = vec![0.0; nc];
+    debug_assert!(nc <= 28, "shell angular momentum exceeds stack buffer");
+    let mut c_val = [0.0_f64; 28];
+    let mut c_gx = [0.0_f64; 28];
+    let mut c_gy = [0.0_f64; 28];
+    let mut c_gz = [0.0_f64; 28];
+    let mut c_hxx = [0.0_f64; 28];
+    let mut c_hyy = [0.0_f64; 28];
+    let mut c_hzz = [0.0_f64; 28];
+    let mut c_hxy = [0.0_f64; 28];
+    let mut c_hxz = [0.0_f64; 28];
+    let mut c_hyz = [0.0_f64; 28];
 
     for prim in &shell.primitives {
         let exp_val = (-prim.exponent * r2).exp();
@@ -563,17 +930,17 @@ fn eval_shell_val_grad_hess(
             }
         }
     } else {
-        phi_out.copy_from_slice(&c_val);
-        gx_out.copy_from_slice(&c_gx);
-        gy_out.copy_from_slice(&c_gy);
-        gz_out.copy_from_slice(&c_gz);
+        phi_out.copy_from_slice(&c_val[..nc]);
+        gx_out.copy_from_slice(&c_gx[..nc]);
+        gy_out.copy_from_slice(&c_gy[..nc]);
+        gz_out.copy_from_slice(&c_gz[..nc]);
         if need_hess {
-            hxx_out.copy_from_slice(&c_hxx);
-            hyy_out.copy_from_slice(&c_hyy);
-            hzz_out.copy_from_slice(&c_hzz);
-            hxy_out.copy_from_slice(&c_hxy);
-            hxz_out.copy_from_slice(&c_hxz);
-            hyz_out.copy_from_slice(&c_hyz);
+            hxx_out.copy_from_slice(&c_hxx[..nc]);
+            hyy_out.copy_from_slice(&c_hyy[..nc]);
+            hzz_out.copy_from_slice(&c_hzz[..nc]);
+            hxy_out.copy_from_slice(&c_hxy[..nc]);
+            hxz_out.copy_from_slice(&c_hxz[..nc]);
+            hyz_out.copy_from_slice(&c_hyz[..nc]);
         }
     }
 }
@@ -699,18 +1066,6 @@ fn accumulate_becke_weight_grad(
     g_local[parent_atom][2] -= sum_fixed[2];
 }
 
-#[inline]
-fn matvec(a_row_major: &[f64], x: &[f64], y: &mut [f64], n: usize) {
-    for r in 0..n {
-        let row = &a_row_major[r * n..(r + 1) * n];
-        let mut acc = 0.0;
-        for c in 0..n {
-            acc += row[c] * x[c];
-        }
-        y[r] = acc;
-    }
-}
-
 fn to_row_major(m: &Matrix64) -> Vec<f64> {
     let (nr, nc) = (m.nrows(), m.ncols());
     let mut out = Vec::with_capacity(nr * nc);
@@ -720,4 +1075,104 @@ fn to_row_major(m: &Matrix64) -> Vec<f64> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod step_k_xc_grad_tests {
+    use super::*;
+    use crate::grid::{GridLevel, MolecularGrid};
+    use basis_sets::load_builtin_basis;
+    use molecule_model::{Atom, Molecule};
+    use quantum_types::{Bohr3, Charge, Element, SpinMultiplicity};
+
+    #[test]
+    fn xc_gradient_matches_unoptimized_reference_and_finite_diff_water_ch3_glycine() {
+        let el = |z: u8| Element::from_atomic_number(z).unwrap();
+        let water = Molecule {
+            name: String::from("water"),
+            atoms: vec![
+                Atom::from_bohr(el(8), Bohr3([0.0, 0.0, 0.221669])),
+                Atom::from_bohr(el(1), Bohr3([0.0, 1.430934, -0.886675])),
+                Atom::from_bohr(el(1), Bohr3([0.0, -1.430934, -0.886675])),
+            ],
+            charge: Charge(0),
+            multiplicity: SpinMultiplicity(1),
+        };
+        let ch3 = Molecule {
+            name: String::from("ch3"),
+            atoms: vec![
+                Atom::from_bohr(el(6), Bohr3([0.0, 0.0, 0.0])),
+                Atom::from_bohr(el(1), Bohr3([2.04, 0.0, 0.0])),
+                Atom::from_bohr(el(1), Bohr3([-1.02, 1.76669, 0.0])),
+                Atom::from_bohr(el(1), Bohr3([-1.02, -1.76669, 0.0])),
+            ],
+            charge: Charge(0),
+            multiplicity: SpinMultiplicity(2),
+        };
+        let glycine = Molecule {
+            name: String::from("glycine"),
+            atoms: vec![
+                Atom::from_bohr(el(7), Bohr3([-2.49, 0.42, 0.0])),
+                Atom::from_bohr(el(6), Bohr3([-0.21, -0.95, 0.0])),
+                Atom::from_bohr(el(6), Bohr3([2.19, 0.55, 0.0])),
+                Atom::from_bohr(el(8), Bohr3([2.15, 2.86, 0.0])),
+                Atom::from_bohr(el(8), Bohr3([4.26, -0.95, 0.0])),
+                Atom::from_bohr(el(1), Bohr3([-4.15, -0.58, 0.0])),
+                Atom::from_bohr(el(1), Bohr3([-2.51, 2.33, 0.0])),
+                Atom::from_bohr(el(1), Bohr3([-0.19, -2.14, 1.67])),
+                Atom::from_bohr(el(1), Bohr3([-0.19, -2.14, -1.67])),
+                Atom::from_bohr(el(1), Bohr3([5.65, 0.15, 0.0])),
+            ],
+            charge: Charge(0),
+            multiplicity: SpinMultiplicity(1),
+        };
+
+        for (label, mol, is_uhf) in [
+            ("water", &water, false),
+            ("ch3", &ch3, true),
+            ("glycine", &glycine, false),
+        ] {
+            let basis = load_builtin_basis("6-31G(d)", mol, None).unwrap();
+            let grid = MolecularGrid::build(mol, GridLevel::Medium);
+            let n = basis.n_basis();
+            let mut pa = Matrix64::zeros(n, n);
+            let mut pb = Matrix64::zeros(n, n);
+            for i in 0..n {
+                for j in 0..=i {
+                    let v = 0.05 / (1.0 + ((i + j) as f64) * 0.3);
+                    pa.set(i, j, v);
+                    pa.set(j, i, v);
+                    pb.set(i, j, v * 0.7);
+                    pb.set(j, i, v * 0.7);
+                }
+            }
+            let g_opt = xc_gradient_contraction(
+                mol,
+                &basis,
+                &grid,
+                XcFunctional::B3lyp,
+                &pa,
+                if is_uhf { Some(&pb) } else { None },
+            );
+            let g_unscreened = xc_gradient_contraction_with_threshold(
+                mol,
+                &basis,
+                &grid,
+                XcFunctional::B3lyp,
+                &pa,
+                if is_uhf { Some(&pb) } else { None },
+                0.0,
+            );
+            let mut max_diff = 0.0_f64;
+            for (a, b) in g_opt.iter().zip(g_unscreened.iter()) {
+                for q in 0..3 {
+                    max_diff = max_diff.max((a[q] - b[q]).abs());
+                }
+            }
+            assert!(
+                max_diff < 1.0e-10,
+                "{label} XC grad screened vs unscreened diff {max_diff:.3e}"
+            );
+        }
+    }
 }

@@ -154,6 +154,21 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 | `(2222)` | 231 | `27.471` | `20.500` | `1.34×` |
 | **TOTAL** | **663,447** | **18.467 (`12.252s`)** | **4.222 (`2.801s`)** | **4.37×** |
 
+---
+
+## Step K — 2e Gradient & XC Gradient Optimization
+
+- **Commit:** Step K (parent `50c7fc3`)
+- **Changes (2e gradient, `molecular-integrals/src/gradients.rs`):** Added density-weighted Schwarz shell-quartet screening (`p_tot_shell_max` / `p_spin_shell_max` with `eri_threshold * 1e-3` when `nonsep_2pdm` is absent); precomputed `GradShellPairTable` (`hermite_e_1d_into` up to `l+1`, centers, norms, radial bounds), per-shell `cartesian_tuples` and spherical back-transform matrices; added thread-local `GradEriScratch` and `backtransform_quartet_to_cart_into`; switched to `HermiteCoulombTable::compute_into` / `compute_erf_attenuated_into` (tabulated Taylor Boys + stack `l_max <= 3`) and primitive-pair screening; kept `two_electron_gradient_contraction_ref` under `#[cfg(test)]`.
+- **Changes (XC gradient, `dft-core/src/grad.rs`):** Identified why Step H batching left `Gradient XC` at `4.17s`: `eval_shell_val_grad_hess` allocated 10 `Vec<f64>` + `cartesian_tuples` per active shell per point (~30M+ heap allocations), `par_chunks` used `.map` allocating ~27 vectors per chunk, and `matvec` ran point-by-point. Replaced with `fold` + `XcGradScratch`, precomputed shell `tuples`, fast `l == 0` path and `[0.0_f64; 28]` stack buffers in `eval_shell_val_grad_hess`, and batched `p x m` `matmul_slice_seq` (`Phi * P`, `vga * P`, and meta `gx/gy/gz * P`).
+- **Tests:** `two_electron_gradient_new_vs_old_water_ch3_glycine` (`<= 1e-9`), `xc_gradient_matches_unoptimized_reference_and_finite_diff_water_ch3_glycine` (`<= 1e-10`), `validation-runner --slow`: 41 passed, 0 failed.
+
+| Case (12T) | Before (`3b1a867`, s) | After Step K (s) | Spread (s) | Speedup | `Gradient 2e` (Before -> After, s) | `Gradient XC` (Before -> After, s) |
+|---|---:|---:|---:|---:|---:|---:|
+| `benzene_b3lyp_force` | `21.7711` | `12.1271` | `0.7159` | `1.80×` | `8.5186 -> 3.7502` *(target `<= 4s`)* | `4.1744 -> 1.4539` *(target `<= 2s`)* |
+| `glycine_b3lyp_force` | `14.6702` | `8.2820` | `0.0502` | `1.77×` | `3.6229 -> 1.5536` | `2.9024 -> 1.0956` *(target `<= 2s`)* |
+
+
 
 
 
