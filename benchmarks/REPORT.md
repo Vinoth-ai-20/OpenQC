@@ -2,8 +2,8 @@
 
 - **Machine ID:** `vinoth-lenovo-ideapad`
 - **Date:** `2026-12-15`
-- **Host:** Windows 11 (`AMD64 Family 25 Model 80`, Ryzen 5 5600H, 12 logical threads), `NVIDIA GeForce RTX 3050 Laptop GPU` (4096 MiB)
-- **OpenQC Version:** `openqc 0.1.1` (commit `126d67d`)
+- **Host:** Windows 11 (`AMD64 Family 25 Model 80`, Ryzen 5 5600H, 6 physical cores / 12 logical threads, 31596.1 MiB RAM), `NVIDIA GeForce RTX 3050 Laptop GPU` (4096 MiB)
+- **OpenQC Version:** `openqc 0.1.1` (baseline `873d8f3` / after Step E `81d72ff`)
 - **Methodology:** 3 runs per case via release `openqc --timings-json`; median by `total_wall_secs` reported. Raw data: [vinoth-lenovo-ideapad-2026-12-15.json](results/vinoth-lenovo-ideapad-2026-12-15.json).
 - **Glycine cases:** Skipped (`benchmarks/molecules/glycine.xyz` not present).
 
@@ -70,3 +70,42 @@ The `-2.00%` difference is within normal laptop thermal/run-to-run variance (~2�
    - Pure GGAs/meta-GGAs (`PBE`, `BLYP`, `SVWN5`, `TPSS`) should use `build_j_direct` (Coulomb-only) rather than computing full `K` in `build_jk_direct`, and hybrids like `B3LYP` can tighten `K` screening by `c_hf = 0.20`.
 4. **Fix `I/O & logging` startup latency (`job-runner/src/telemetry.rs`):**
    - On `water_rhf_sp` (`2.11s` total), `1.85s` (`87.7%`) is spent waiting on `telemetry.rs` hardware/PDH probing. Caching static host hardware info once per process and avoiding blocking short CLI runs on WMI/PDH eliminates ~1.8s of startup overhead.
+
+---
+
+## 6. Before / After Optimization Summary (Steps A–E)
+
+Full details per commit are logged in [OPTIMIZATION_LOG.md](OPTIMIZATION_LOG.md). All 41 validation rows remained within `8.56e-13` of the baseline report (`<= 1e-10` required).
+
+| Case | Backend | Threads | Baseline (`873d8f3`, s) | After Step E (`81d72ff`, s) | Speedup | Peak Memory (MB) | ERI Cache (MB) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `water_rhf_sp` | CPU | 12 | `2.1075` | `0.2999` | `7.03×` | `68.06` | `0.25` |
+| `benzene_rhf_sp` | CPU | 12 | `35.6266` | `3.2734` | `10.88×` | `250.00` | `139.95` |
+| `benzene_b3lyp_sp` | CPU | 12 | `44.1407` | `14.7991` | `2.98×` | `2412.48` | `139.95` |
+| `benzene_b3lyp_force` | CPU | 12 | `58.8860` | `28.1015` | `2.10×` | `2412.61` | `139.95` |
+| `water_rhf_freq` | CPU | 12 | `4.5832` | `1.9527` | `2.35×` | `73.13` | `4.75` |
+| `benzene_rhf_sp_cuda` | CUDA | 12 | `35.8664` | `3.2974` | `10.88×` | `343.82` | `139.95` |
+| `benzene_b3lyp_sp_cuda` | CUDA | 12 | `119.5340` | `14.2983` | `8.36×` | `2500.46` | `139.95` |
+| `benzene_rhf_sp_t1` | CPU | 1 | `187.2730` | `17.3715` | `10.78×` | `240.92` | `139.95` |
+| `benzene_rhf_sp_t2` | CPU | 2 | `137.2133` | `11.4162` | `12.02×` | `247.06` | `139.95` |
+| `benzene_rhf_sp_t4` | CPU | 4 | `70.7746` | `6.2252` | `11.37×` | `246.16` | `139.95` |
+| `benzene_rhf_sp_t6` | CPU | 6 | `54.5647` | `4.6285` | `11.79×` | `247.40` | `139.95` |
+| `benzene_rhf_sp_t12` | CPU | 12 | `35.5702` | `3.5646` | `9.98×` | `250.07` | `139.95` |
+
+- **Timer Overhead (After Step E):** `OPENQC_TIMERS=0` median `14.5944s` vs `OPENQC_TIMERS=1` median `14.3507s` (`-1.67%`, within run-to-run variance).
+- **Direct vs. In-Core ERI Cache:** Notice `benzene_rhf_sp` (12T) now spends `2.2309s` building the `139.95 MB` ERI cache once and only `~0.64s` total across all 10 SCF J/K contractions (`~0.064s/cycle`).
+
+---
+
+## 7. Reference Comparison: PySCF vs. OpenQC Baseline (Ubuntu CI, 4 Threads)
+
+From the downloaded GitHub Actions `benchmark-reference.yml` artifact (`ci-ubuntu-pyscf-vs-openqc.json`, 4 threads, baseline OpenQC before Steps A–E):
+
+| Case | PySCF Wall (s) | OpenQC Baseline Wall (s) | Notes |
+|---|---:|---:|---|
+| `water_rhf_sp` | `0.084` | `0.131` | — |
+| `benzene_rhf_sp` | `0.769` | `42.444` | OpenQC 4T after Step E on laptop: `6.2252s` |
+| `benzene_b3lyp_sp` | `23.583` | `47.546` | OpenQC 12T after Step E on laptop: `14.7991s` |
+| `benzene_b3lyp_force` | `23.053` | `50.742` *(SCF)* / `68.343` *(total)* | — |
+| `water_rhf_freq` | `0.028` | `2.645` | — |
+
