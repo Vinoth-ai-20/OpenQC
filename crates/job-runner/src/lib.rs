@@ -408,7 +408,6 @@ pub fn execute_multi_step_deck_with_options(
     let cancel_flag = ctrl.map(|c| &c.cancel);
     let exec_t0 = std::time::Instant::now();
     let job_id = opts.job_id.unwrap_or(1);
-    let (tel_tx, tel_rx) = std::sync::mpsc::channel();
     let backend_label = format!("{:?}", backend.capabilities().backend);
     let (budget, tel_handle) = {
         let _io =
@@ -422,7 +421,6 @@ pub fn execute_multi_step_deck_with_options(
             backend_label.clone(),
             Some(std::process::id()),
             requested_nproc,
-            tel_tx,
         );
         (budget, tel_handle)
     };
@@ -600,16 +598,15 @@ pub fn execute_multi_step_deck_with_options(
         Err(_) => "Failed".to_string(),
     };
     let wall_secs = exec_t0.elapsed().as_secs_f64();
-    tel_handle.stop_flag.store(true, Ordering::Relaxed);
-    let _ = tel_handle.finish_tx.send(telemetry::TelemetryFinalize {
-        status_label: status_label.clone(),
-        wall_secs,
-        pid: Some(std::process::id()),
-    });
     let completed_telemetry = {
         let _io =
             quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::IoAndLogging);
-        tel_rx.recv_timeout(Duration::from_secs(2)).ok()
+        Some(telemetry::finalize_telemetry_now(
+            &tel_handle,
+            &status_label,
+            wall_secs,
+            Some(std::process::id()),
+        ))
     };
     if let Some(peak_bytes) = telemetry::current_peak_process_ram_bytes() {
         quantum_types::stage_timers::record_peak_memory_bytes(peak_bytes);

@@ -175,6 +175,71 @@ pub fn discover_all_capabilities() -> Vec<DeviceCapabilities> {
 }
 
 /// Return `(total_physical_ram_mb, physical_cores)` using fast OS APIs (zero subprocesses).
+/// Return current host system RAM used (MiB) via direct OS APIs without spawning subprocesses.
+#[must_use]
+pub fn current_system_ram_used_mb() -> Option<f64> {
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        #[allow(non_snake_case)]
+        struct MemoryStatusEx {
+            dwLength: u32,
+            dwMemoryLoad: u32,
+            ullTotalPhys: u64,
+            ullAvailPhys: u64,
+            ullTotalPageFile: u64,
+            ullAvailPageFile: u64,
+            ullTotalVirtual: u64,
+            ullAvailVirtual: u64,
+            ullAvailExtendedVirtual: u64,
+        }
+        unsafe extern "system" {
+            fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
+        }
+        let mut ms = std::mem::MaybeUninit::<MemoryStatusEx>::zeroed();
+        unsafe {
+            (*ms.as_mut_ptr()).dwLength = std::mem::size_of::<MemoryStatusEx>() as u32;
+            if GlobalMemoryStatusEx(ms.as_mut_ptr()) != 0 {
+                let s = ms.assume_init();
+                let used = s.ullTotalPhys.saturating_sub(s.ullAvailPhys);
+                Some(used as f64 / (1024.0 * 1024.0))
+            } else {
+                None
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let mut total_kb = None;
+        let mut avail_kb = None;
+        for line in meminfo.lines() {
+            if let Some(rest) = line.strip_prefix("MemTotal:") {
+                total_kb = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|s| s.parse::<f64>().ok());
+            } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+                avail_kb = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|s| s.parse::<f64>().ok());
+            }
+            if total_kb.is_some() && avail_kb.is_some() {
+                break;
+            }
+        }
+        match (total_kb, avail_kb) {
+            (Some(t), Some(a)) => Some(((t - a) / 1024.0).max(0.0)),
+            _ => None,
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        None
+    }
+}
+
 pub fn host_ram_mb_and_physical_cores() -> (Option<f64>, Option<u32>) {
     #[cfg(target_os = "windows")]
     {

@@ -3,9 +3,8 @@
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -54,20 +53,34 @@ pub struct JobTelemetryReport {
     pub sample_count: usize,
 }
 
+#[derive(Debug, Clone, Default)]
+struct TelemetrySamples {
+    hardware: HardwareSnapshot,
+    cpu_mhz_sum: f64,
+    cpu_mhz_cnt: usize,
+    peak_cpu_mhz: Option<f64>,
+    peak_process_ram_mb: Option<f64>,
+    peak_system_ram_used_mb: Option<f64>,
+    cpu_peak_watts: Option<f64>,
+    cpu_watts_sum: f64,
+    cpu_watts_cnt: usize,
+    cpu_energy_joules: f64,
+    cpu_power_is_estimated: bool,
+    sample_count: usize,
+}
+
 #[derive(Debug)]
 pub struct TelemetryHandle {
     pub job_id: u64,
+    pub job_name: String,
+    pub engine_id: String,
+    pub backend: String,
     pub pid: Option<u32>,
+    pub requested_nproc: Option<u32>,
     pub start_time: SystemTime,
     pub stop_flag: Arc<AtomicBool>,
-    pub finish_tx: mpsc::Sender<TelemetryFinalize>,
-}
-
-#[derive(Debug, Clone)]
-pub struct TelemetryFinalize {
-    pub status_label: String,
-    pub wall_secs: f64,
-    pub pid: Option<u32>,
+    wake_tx: mpsc::Sender<()>,
+    samples: Arc<Mutex<TelemetrySamples>>,
 }
 
 #[derive(Debug, Clone)]
@@ -78,8 +91,8 @@ pub struct CompletedTelemetry {
 }
 
 /// Spawns a low-overhead background sampler (`400 ms` interval) that probes host CPU/GPU topology,
-/// frequencies, process Working Set / RSS, system RAM, and power/energy metrics while
-/// the job executes, then emits a formatted `JobTelemetryReport` when stopped.
+/// frequencies, process Working Set / RSS, and system RAM using direct OS APIs (never spawning
+/// subprocesses). Stopping telemetry never waits for an in-flight probe.
 pub fn spawn_job_telemetry_sampler(
     job_id: u64,
     job_name: String,
@@ -87,248 +100,179 @@ pub fn spawn_job_telemetry_sampler(
     backend: String,
     pid: Option<u32>,
     requested_nproc: Option<u32>,
-    completed_tx: mpsc::Sender<CompletedTelemetry>,
+) -> TelemetryHandle {
+    spawn_job_telemetry_sampler_inner(
+        job_id,
+        job_name,
+        engine_id,
+        backend,
+        pid,
+        requested_nproc,
+        None,
+    )
+}
+
+fn spawn_job_telemetry_sampler_inner(
+    job_id: u64,
+    job_name: String,
+    engine_id: String,
+    backend: String,
+    pid: Option<u32>,
+    requested_nproc: Option<u32>,
+    #[cfg(test)] extra_probe_hook: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(not(test))] extra_probe_hook: Option<()>,
 ) -> TelemetryHandle {
     let stop_flag = Arc::new(AtomicBool::new(false));
     let stop_worker = Arc::clone(&stop_flag);
     let start_time = SystemTime::now();
-    let (finish_tx, finish_rx) = mpsc::channel::<TelemetryFinalize>();
+    let (wake_tx, wake_rx) = mpsc::channel::<()>();
+
+    let use_gpu_probes = !backend.eq_ignore_ascii_case("CpuReference");
+    let samples = Arc::new(Mutex::new(TelemetrySamples::default()));
+    let samples_worker = Arc::clone(&samples);
 
     thread::spawn(move || {
-        let wall_timer = Instant::now();
-        let use_gpu_probes = !backend.eq_ignore_ascii_case("CpuReference");
         let hardware = probe_hardware_snapshot(use_gpu_probes);
-        let has_nvidia = use_gpu_probes && has_nvidia_smi();
-
-        let mut cpu_mhz_sum = 0.0_f64;
-        let mut cpu_mhz_cnt = 0_usize;
-        let mut peak_cpu_mhz: Option<f64> = None;
-
-        let mut peak_process_ram_mb: Option<f64> = None;
-        let mut peak_system_ram_used_mb: Option<f64> = None;
-
-        let mut gpu_mhz_peak: Option<f64> = None;
-        let mut gpu_vram_peak: Option<f64> = None;
-        let mut gpu_peak_watts: Option<f64> = None;
-        let mut gpu_watts_sum = 0.0_f64;
-        let mut gpu_watts_cnt = 0_usize;
-        let mut gpu_energy_joules = 0.0_f64;
-
+        if !stop_worker.load(Ordering::Acquire)
+            && let Ok(mut st) = samples_worker.lock()
+        {
+            st.hardware = hardware.clone();
+        }
         let initial_rapl_uj = read_linux_rapl_energy_uj();
         let mut prev_rapl_uj = initial_rapl_uj;
-        let mut cpu_peak_watts: Option<f64> = None;
-        let mut cpu_watts_sum = 0.0_f64;
-        let mut cpu_watts_cnt = 0_usize;
-        let mut cpu_energy_joules = 0.0_f64;
-        let mut cpu_power_is_estimated = false;
-
         let current_pid = pid;
         let mut last_sample_time = Instant::now();
-        let mut sample_count = 0_usize;
 
         loop {
-            let early_finalize = finish_rx.try_recv().ok();
-            let stopped = early_finalize.is_some() || stop_worker.load(Ordering::Relaxed);
+            if stop_worker.load(Ordering::Acquire) {
+                return;
+            }
             let now = Instant::now();
             let dt_secs = now.duration_since(last_sample_time).as_secs_f64().max(0.05);
             last_sample_time = now;
-            if !stopped {
-                sample_count += 1;
 
-                #[cfg(target_os = "windows")]
-                let pdh = if !stop_worker.load(Ordering::Relaxed)
-                    && sample_count >= 2
-                    && sample_count.is_multiple_of(5)
-                {
-                    sample_windows_pdh_counters()
-                } else {
-                    None
-                };
-                #[cfg(not(target_os = "windows"))]
-                let pdh: Option<(Option<f64>, Option<f64>, Option<f64>)> = None;
+            #[cfg(test)]
+            if let Some(hook) = &extra_probe_hook {
+                hook();
+            }
+            #[cfg(not(test))]
+            let _ = &extra_probe_hook;
 
-                if let Some((perf_pct, _util_pct, avail_mb)) = pdh {
-                    if let (Some(base_mhz), Some(perf)) = (hardware.cpu_max_mhz, perf_pct) {
-                        let mhz = base_mhz * (perf / 100.0);
-                        cpu_mhz_sum += mhz;
-                        cpu_mhz_cnt += 1;
-                        peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
-                    } else if let Some(mhz) = sample_cpu_current_mhz(hardware.cpu_max_mhz) {
-                        cpu_mhz_sum += mhz;
-                        cpu_mhz_cnt += 1;
-                        peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
-                    }
-                    if let (Some(total), Some(avail)) = (hardware.system_ram_total_mb, avail_mb) {
-                        let used = (total - avail).max(0.0);
-                        peak_system_ram_used_mb =
-                            Some(peak_system_ram_used_mb.map_or(used, |v| v.max(used)));
-                    } else if let Some(sys_used_mb) =
-                        sample_system_ram_used_mb(hardware.system_ram_total_mb)
-                    {
-                        peak_system_ram_used_mb = Some(
-                            peak_system_ram_used_mb.map_or(sys_used_mb, |v| v.max(sys_used_mb)),
-                        );
-                    }
-                } else {
-                    if let Some(mhz) = sample_cpu_current_mhz(hardware.cpu_max_mhz) {
-                        cpu_mhz_sum += mhz;
-                        cpu_mhz_cnt += 1;
-                        peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
-                    }
-                    if sample_count >= 2
-                        && !stop_worker.load(Ordering::Relaxed)
-                        && let Some(sys_used_mb) =
-                            sample_system_ram_used_mb(hardware.system_ram_total_mb)
-                    {
-                        peak_system_ram_used_mb = Some(
-                            peak_system_ram_used_mb.map_or(sys_used_mb, |v| v.max(sys_used_mb)),
-                        );
-                    }
+            if stop_worker.load(Ordering::Acquire) {
+                return;
+            }
+
+            let cur_mhz = sample_cpu_current_mhz(hardware.cpu_max_mhz);
+            let cur_sys_used = sample_system_ram_used_mb(hardware.system_ram_total_mb);
+            let cur_proc_mb = current_pid.and_then(sample_process_ram_mb);
+            let cur_rapl = read_linux_rapl_energy_uj();
+
+            if !stop_worker.load(Ordering::Acquire)
+                && let Ok(mut st) = samples_worker.lock()
+            {
+                st.sample_count += 1;
+                if let Some(mhz) = cur_mhz {
+                    st.cpu_mhz_sum += mhz;
+                    st.cpu_mhz_cnt += 1;
+                    st.peak_cpu_mhz = Some(st.peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
                 }
-
-                if let Some(p) = current_pid
-                    && let Some(proc_mb) = sample_process_ram_mb(p)
-                {
-                    peak_process_ram_mb =
-                        Some(peak_process_ram_mb.map_or(proc_mb, |v| v.max(proc_mb)));
+                if let Some(sys_used_mb) = cur_sys_used {
+                    st.peak_system_ram_used_mb = Some(
+                        st.peak_system_ram_used_mb
+                            .map_or(sys_used_mb, |v| v.max(sys_used_mb)),
+                    );
                 }
-
-                let mut recorded_hw_cpu_power = false;
-                if let Some(cur_uj) = read_linux_rapl_energy_uj() {
+                if let Some(proc_mb) = cur_proc_mb {
+                    st.peak_process_ram_mb =
+                        Some(st.peak_process_ram_mb.map_or(proc_mb, |v| v.max(proc_mb)));
+                }
+                if let Some(cur_uj) = cur_rapl {
                     if let Some(prev_uj) = prev_rapl_uj
                         && cur_uj >= prev_uj
                     {
                         let dj = (cur_uj - prev_uj) as f64 / 1_000_000.0;
                         let w = dj / dt_secs;
-                        cpu_energy_joules += dj;
-                        cpu_watts_sum += w;
-                        cpu_watts_cnt += 1;
-                        cpu_peak_watts = Some(cpu_peak_watts.map_or(w, |p| p.max(w)));
-                        cpu_power_is_estimated = false;
-                        recorded_hw_cpu_power = true;
+                        st.cpu_energy_joules += dj;
+                        st.cpu_watts_sum += w;
+                        st.cpu_watts_cnt += 1;
+                        st.cpu_peak_watts = Some(st.cpu_peak_watts.map_or(w, |p| p.max(w)));
+                        st.cpu_power_is_estimated = false;
                     }
                     prev_rapl_uj = Some(cur_uj);
                 }
-
-                if !recorded_hw_cpu_power
-                    && hardware.has_windows_hwmon_power
-                    && let Some(w) = sample_windows_hwmon_cpu_watts()
-                {
-                    cpu_energy_joules += w * dt_secs;
-                    cpu_watts_sum += w;
-                    cpu_watts_cnt += 1;
-                    cpu_peak_watts = Some(cpu_peak_watts.map_or(w, |p| p.max(w)));
-                    cpu_power_is_estimated = false;
-                    recorded_hw_cpu_power = true;
-                }
-
-                if !recorded_hw_cpu_power && let Some((perf_pct, Some(util_pct), _)) = pdh {
-                    let tdp = hardware.cpu_tdp_watts.unwrap_or_else(|| {
-                        estimate_cpu_tdp_watts(
-                            hardware.cpu_model.as_deref(),
-                            hardware.cpu_physical_cores,
-                        )
-                    });
-                    let w = estimate_cpu_power_watts(tdp, util_pct, perf_pct.unwrap_or(100.0));
-                    cpu_energy_joules += w * dt_secs;
-                    cpu_watts_sum += w;
-                    cpu_watts_cnt += 1;
-                    cpu_peak_watts = Some(cpu_peak_watts.map_or(w, |p| p.max(w)));
-                    cpu_power_is_estimated = true;
-                }
-
-                if has_nvidia && let Some((gpu_mhz, gpu_w, vram_mb)) = sample_nvidia_gpu() {
-                    if let Some(m) = gpu_mhz {
-                        gpu_mhz_peak = Some(gpu_mhz_peak.map_or(m, |p| p.max(m)));
-                    }
-                    if let Some(v) = vram_mb {
-                        gpu_vram_peak = Some(gpu_vram_peak.map_or(v, |p| p.max(v)));
-                    }
-                    if let Some(w) = gpu_w {
-                        gpu_peak_watts = Some(gpu_peak_watts.map_or(w, |p| p.max(w)));
-                        gpu_watts_sum += w;
-                        gpu_watts_cnt += 1;
-                        gpu_energy_joules += w * dt_secs;
-                    }
-                }
             }
 
-            let finalize_msg = if early_finalize.is_some() {
-                early_finalize
-            } else {
-                match finish_rx.recv_timeout(Duration::from_millis(400)) {
-                    Ok(upd) => Some(upd),
-                    Err(mpsc::RecvTimeoutError::Timeout) => {
-                        if stop_worker.load(Ordering::Relaxed) {
-                            Some(TelemetryFinalize {
-                                status_label: "Finished".to_string(),
-                                wall_secs: wall_timer.elapsed().as_secs_f64(),
-                                pid: current_pid,
-                            })
-                        } else {
-                            None
-                        }
-                    }
-                    Err(mpsc::RecvTimeoutError::Disconnected) => Some(TelemetryFinalize {
-                        status_label: "Finished".to_string(),
-                        wall_secs: wall_timer.elapsed().as_secs_f64(),
-                        pid: current_pid,
-                    }),
-                }
-            };
-
-            if let Some(upd) = finalize_msg {
-                if peak_process_ram_mb.is_none()
-                    && let Some(p) = upd.pid.or(current_pid)
-                {
-                    peak_process_ram_mb = sample_process_ram_mb(p);
-                }
-                let final_report = build_final_report(
-                    job_id,
-                    &job_name,
-                    &engine_id,
-                    &backend,
-                    &upd.status_label,
-                    requested_nproc,
-                    start_time,
-                    upd.wall_secs,
-                    &hardware,
-                    has_nvidia,
-                    peak_cpu_mhz,
-                    cpu_mhz_sum,
-                    cpu_mhz_cnt,
-                    peak_process_ram_mb,
-                    peak_system_ram_used_mb,
-                    cpu_peak_watts,
-                    cpu_watts_sum,
-                    cpu_watts_cnt,
-                    cpu_energy_joules,
-                    cpu_power_is_estimated,
-                    gpu_mhz_peak,
-                    gpu_vram_peak,
-                    gpu_peak_watts,
-                    gpu_watts_sum,
-                    gpu_watts_cnt,
-                    gpu_energy_joules,
-                    sample_count,
-                );
-                let lines = format_report_lines(&final_report);
-                let _ = completed_tx.send(CompletedTelemetry {
-                    job_id,
-                    report: final_report,
-                    lines,
-                });
-                return;
+            match wake_rx.recv_timeout(Duration::from_millis(400)) {
+                Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
         }
     });
 
     TelemetryHandle {
         job_id,
+        job_name,
+        engine_id,
+        backend,
         pid,
+        requested_nproc,
         start_time,
         stop_flag,
-        finish_tx,
+        wake_tx,
+        samples,
+    }
+}
+
+/// Signal the background telemetry thread to stop and immediately build the report from
+/// already-collected samples without waiting for any in-flight probe.
+pub fn finalize_telemetry_now(
+    handle: &TelemetryHandle,
+    status_label: &str,
+    wall_secs: f64,
+    pid: Option<u32>,
+) -> CompletedTelemetry {
+    handle.stop_flag.store(true, Ordering::Release);
+    let _ = handle.wake_tx.send(());
+
+    let st = handle.samples.lock().map(|g| g.clone()).unwrap_or_default();
+    let peak_process_ram_mb = st
+        .peak_process_ram_mb
+        .or_else(|| pid.or(handle.pid).and_then(sample_process_ram_mb));
+
+    let final_report = build_final_report(
+        handle.job_id,
+        &handle.job_name,
+        &handle.engine_id,
+        &handle.backend,
+        status_label,
+        handle.requested_nproc,
+        handle.start_time,
+        wall_secs,
+        &st.hardware,
+        false,
+        st.peak_cpu_mhz,
+        st.cpu_mhz_sum,
+        st.cpu_mhz_cnt,
+        peak_process_ram_mb,
+        st.peak_system_ram_used_mb,
+        st.cpu_peak_watts,
+        st.cpu_watts_sum,
+        st.cpu_watts_cnt,
+        st.cpu_energy_joules,
+        st.cpu_power_is_estimated,
+        None,
+        None,
+        None,
+        0.0,
+        0,
+        0.0,
+        st.sample_count,
+    );
+    let lines = format_report_lines(&final_report);
+    CompletedTelemetry {
+        job_id: handle.job_id,
+        report: final_report,
+        lines,
     }
 }
 
@@ -653,20 +597,6 @@ pub fn append_telemetry_lines_to_log(output_path: &Path, lines: &[String]) {
     }
 }
 
-fn hidden_command(program: &str) -> Command {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        let mut cmd = Command::new(program);
-        cmd.creation_flags(0x0800_0000);
-        cmd
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        Command::new(program)
-    }
-}
-
 fn probe_hardware_snapshot(include_gpu: bool) -> HardwareSnapshot {
     static CPU_HW_CACHE: std::sync::OnceLock<HardwareSnapshot> = std::sync::OnceLock::new();
     static GPU_HW_CACHE: std::sync::OnceLock<HardwareSnapshot> = std::sync::OnceLock::new();
@@ -697,9 +627,7 @@ fn probe_hardware_snapshot(include_gpu: bool) -> HardwareSnapshot {
     GPU_HW_CACHE
         .get_or_init(|| {
             let mut snap = base;
-            if has_nvidia_smi() {
-                probe_nvidia_static(&mut snap);
-            }
+            probe_cuda_static(&mut snap);
             snap
         })
         .clone()
@@ -766,98 +694,24 @@ fn probe_linux_topology(snap: &mut HardwareSnapshot) {
 }
 
 #[cfg(target_os = "macos")]
-fn probe_macos_topology(snap: &mut HardwareSnapshot) {
-    let sysctl_str = |key: &str| -> Option<String> {
-        let out = hidden_command("sysctl").args(["-n", key]).output().ok()?;
-        if out.status.success() {
-            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if !s.is_empty() { Some(s) } else { None }
-        } else {
-            None
-        }
-    };
-    snap.cpu_model = sysctl_str("machdep.cpu.brand_string");
-    snap.cpu_physical_cores = sysctl_str("hw.physicalcpu").and_then(|s| s.parse().ok());
-    snap.cpu_logical_threads = sysctl_str("hw.logicalcpu")
-        .and_then(|s| s.parse().ok())
-        .or(snap.cpu_logical_threads);
-    if let Some(hz) = sysctl_str("hw.cpufrequency_max").and_then(|s| s.parse::<f64>().ok()) {
-        snap.cpu_max_mhz = Some(hz / 1_000_000.0);
-    }
-    if let Some(bytes) = sysctl_str("hw.memsize").and_then(|s| s.parse::<f64>().ok()) {
-        snap.system_ram_total_mb = Some(bytes / (1024.0 * 1024.0));
-    }
+fn probe_macos_topology(_snap: &mut HardwareSnapshot) {
+    // Subprocess-free: cpu_logical_threads is already populated via available_parallelism();
+    // unexposed fields report N/A without spawning sysctl.
 }
 
-fn has_nvidia_smi() -> bool {
-    static HAS_NV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *HAS_NV.get_or_init(|| {
-        hidden_command("nvidia-smi")
-            .arg("--version")
-            .output()
-            .is_ok_and(|o| o.status.success())
-    })
-}
-
-fn probe_nvidia_static(snap: &mut HardwareSnapshot) {
-    if let Ok(out) = hidden_command("nvidia-smi")
-        .args([
-            "--query-gpu=name,clocks.max.graphics,memory.total,power.limit,enforced.power.limit,power.default_limit,power.max_limit",
-            "--format=csv,noheader,nounits",
-        ])
-        .output()
-        && out.status.success()
-    {
-        let text = String::from_utf8_lossy(&out.stdout);
-        if let Some(line) = text.lines().next() {
-            let cols: Vec<&str> = line.split(',').map(str::trim).collect();
-            if let Some(name) = cols.first().filter(|s| !s.is_empty() && !s.contains("N/A")) {
-                snap.gpu_name = Some((*name).to_string());
-            }
-            if let Some(mhz) = cols.get(1).and_then(|s| s.parse::<f64>().ok()) {
-                snap.gpu_max_mhz = Some(mhz);
-            }
-            if let Some(vram) = cols.get(2).and_then(|s| s.parse::<f64>().ok()) {
-                snap.gpu_vram_total_mb = Some(vram);
-            }
-            snap.gpu_power_limit_w = [3, 4, 5, 6]
-                .into_iter()
-                .find_map(|idx| cols.get(idx).and_then(|s| s.parse::<f64>().ok()));
-        }
-    }
-
-    if snap.gpu_cores_or_sms.is_none() {
-        for cap in compute_backend::discover_all_capabilities() {
-            if cap.backend == compute_backend::BackendKind::Cuda
-                && let Some(sms_part) = cap.device_name.split(" SMs)").next()
+fn probe_cuda_static(snap: &mut HardwareSnapshot) {
+    for cap in compute_backend::discover_all_capabilities() {
+        if cap.backend == compute_backend::BackendKind::Cuda {
+            snap.gpu_name = Some(cap.device_name.clone());
+            if let Some(sms_part) = cap.device_name.split(" SMs)").next()
                 && let Some(num_str) = sms_part.rsplit(' ').next()
                 && let Ok(sms) = num_str.parse::<u32>()
             {
                 snap.gpu_cores_or_sms = Some(sms);
-                break;
             }
+            break;
         }
     }
-}
-
-fn sample_nvidia_gpu() -> Option<(Option<f64>, Option<f64>, Option<f64>)> {
-    let out = hidden_command("nvidia-smi")
-        .args([
-            "--query-gpu=clocks.current.graphics,power.draw,memory.used",
-            "--format=csv,noheader,nounits",
-        ])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let line = text.lines().next()?;
-    let cols: Vec<&str> = line.split(',').map(str::trim).collect();
-    let mhz = cols.first().and_then(|s| s.parse::<f64>().ok());
-    let watts = cols.get(1).and_then(|s| s.parse::<f64>().ok());
-    let vram_mb = cols.get(2).and_then(|s| s.parse::<f64>().ok());
-    Some((mhz, watts, vram_mb))
 }
 
 /// Return peak resident/working-set memory in bytes for the current process using OS APIs.
@@ -869,41 +723,8 @@ fn sample_process_ram_mb(_pid: u32) -> Option<f64> {
     current_peak_process_ram_bytes().map(|b| b as f64 / (1024.0 * 1024.0))
 }
 
-fn sample_system_ram_used_mb(total_mb: Option<f64>) -> Option<f64> {
-    #[cfg(target_os = "windows")]
-    {
-        let total = total_mb?;
-        let out = hidden_command("powershell")
-            .args([
-                "-NoProfile",
-                "-Command",
-                "(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory",
-            ])
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let free_kb: f64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
-        Some((total - free_kb / 1024.0).max(0.0))
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let total = total_mb?;
-        let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
-        for line in meminfo.lines() {
-            if let Some(rest) = line.strip_prefix("MemAvailable:") {
-                let kb: f64 = rest.split_whitespace().next()?.parse().ok()?;
-                return Some((total - kb / 1024.0).max(0.0));
-            }
-        }
-        None
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        let _ = total_mb;
-        None
-    }
+fn sample_system_ram_used_mb(_total_mb: Option<f64>) -> Option<f64> {
+    compute_backend::current_system_ram_used_mb()
 }
 
 fn sample_cpu_current_mhz(fallback_max: Option<f64>) -> Option<f64> {
@@ -969,73 +790,45 @@ fn estimate_cpu_tdp_watts(cpu_model: Option<&str>, physical_cores: Option<u32>) 
         .unwrap_or(45.0)
 }
 
-fn estimate_cpu_power_watts(tdp_watts: f64, util_pct: f64, perf_pct: f64) -> f64 {
-    let idle = tdp_watts * 0.12;
-    let u = (util_pct / 100.0).clamp(0.0, 1.0);
-    let f_ratio = (perf_pct / 100.0).clamp(0.3, 1.6);
-    (idle + (tdp_watts - idle) * u.powf(0.85) * f_ratio.powf(1.1)).clamp(idle, tdp_watts * 1.35)
-}
-
-#[cfg(target_os = "windows")]
-fn sample_windows_pdh_counters() -> Option<(Option<f64>, Option<f64>, Option<f64>)> {
-    let out = hidden_command("typeperf")
-        .args([
-            r"\Processor Information(_Total)\% Processor Performance",
-            r"\Processor Information(_Total)\% Processor Time",
-            r"\Memory\Available MBytes",
-            "-sc",
-            "1",
-        ])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let data_line = text
-        .lines()
-        .map(str::trim)
-        .rfind(|l| l.starts_with('"') && !l.starts_with("\"(PDH-CSV"))?;
-    let cols: Vec<f64> = data_line
-        .split("\",\"")
-        .skip(1)
-        .filter_map(|s| s.trim_matches('"').parse::<f64>().ok())
-        .collect();
-    Some((
-        cols.first().copied(),
-        cols.get(1).copied(),
-        cols.get(2).copied(),
-    ))
-}
-
-#[cfg(target_os = "windows")]
-fn sample_windows_hwmon_cpu_watts() -> Option<f64> {
-    let script = concat!(
-        "$s = Get-CimInstance -Namespace root\\LibreHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object {$_.SensorType -eq 'Power' -and $_.Name -match 'Package|CPU'} | Select-Object -First 1;",
-        "if (-not $s) { $s = Get-CimInstance -Namespace root\\OpenHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object {$_.SensorType -eq 'Power' -and $_.Name -match 'Package|CPU'} | Select-Object -First 1; }",
-        "if ($s) { Write-Output $s.Value }"
-    );
-    let out = hidden_command("powershell")
-        .args(["-NoProfile", "-Command", script])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    String::from_utf8_lossy(&out.stdout)
-        .trim()
-        .parse::<f64>()
-        .ok()
-}
-
-#[cfg(not(target_os = "windows"))]
-fn sample_windows_hwmon_cpu_watts() -> Option<f64> {
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slow_in_flight_probe_does_not_delay_finalize_over_50ms() {
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count_hook = Arc::clone(&count);
+        let hook: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let n = count_hook.fetch_add(1, Ordering::SeqCst);
+            if n >= 1 {
+                thread::sleep(Duration::from_secs(4));
+            }
+        });
+        let handle = spawn_job_telemetry_sampler_inner(
+            99,
+            "slow_probe_test".to_string(),
+            "OpenQC".to_string(),
+            "CpuReference".to_string(),
+            Some(std::process::id()),
+            Some(1),
+            Some(hook),
+        );
+        // Wait long enough for sample 1 to complete and sample 2's 4-second probe to be in-flight
+        thread::sleep(Duration::from_millis(550));
+        let t0 = Instant::now();
+        let completed =
+            finalize_telemetry_now(&handle, "Completed", 0.55, Some(std::process::id()));
+        let finalize_elapsed = t0.elapsed();
+        assert!(
+            finalize_elapsed < Duration::from_millis(50),
+            "finalize_telemetry_now took {:?} (>= 50 ms) with in-flight slow probe",
+            finalize_elapsed
+        );
+        assert!(
+            completed.report.sample_count >= 1,
+            "expected at least 1 collected sample before slow probe"
+        );
+    }
 
     #[test]
     fn formats_civil_utc_timestamps_and_benchmark_report() {

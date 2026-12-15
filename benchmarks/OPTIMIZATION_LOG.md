@@ -168,6 +168,23 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 | `benzene_b3lyp_force` | `21.7711` | `12.1271` | `0.7159` | `1.80×` | `8.5186 -> 3.7502` *(target `<= 4s`)* | `4.1744 -> 1.4539` *(target `<= 2s`)* |
 | `glycine_b3lyp_force` | `14.6702` | `8.2820` | `0.0502` | `1.77×` | `3.6229 -> 1.5536` | `2.9024 -> 1.0956` *(target `<= 2s`)* |
 
+---
+
+## Step L — Erase the Telemetry & I/O Stall
+
+- **Commit:** Step L (parent `9033455`)
+- **Root Cause (instrumented on `glycine_b3lyp_sp`):** `sample_system_ram_used_mb` (`powershell`) and `sample_windows_pdh_counters` (`typeperf -sc 1`) ran 0.5–2.4 s subprocesses on the background telemetry thread; `tel_rx.recv_timeout(2s)` blocked `Stage::IoAndLogging` waiting for any in-flight subprocess to finish (`probe_return sample=2 t=2.8305s`, `sample=3 t=4.6159s`), and `probe_cuda_static` (`discover_all_capabilities`) ran synchronously on the main thread inside `Stage::IoAndLogging` (`0.135s` on CUDA).
+- **Changes:** Added subprocess-free `compute_backend::current_system_ram_used_mb()` via `GlobalMemoryStatusEx` (Windows) / `/proc/meminfo` (Linux); removed all `Command::new` subprocess spawns (`powershell`, `typeperf`, `nvidia-smi`, `sysctl`) from `telemetry.rs`; moved `probe_hardware_snapshot` onto the background thread; replaced blocking `tel_rx.recv_timeout` with non-blocking `finalize_telemetry_now` reading `Arc<Mutex<TelemetrySamples>>` and abandoning any in-flight probe; added `slow_in_flight_probe_does_not_delay_finalize_over_50ms` test (4 s fake probe, asserts finalize `< 50 ms`).
+- **Tests:** `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test -p job-runner --lib telemetry` (`3 passed`), `validation-runner --slow` (`41 passed, 0 failed`).
+
+| Case | Before (`9e2432a`, s) | After Step L (s) | Spread (s) | `I/O & logging` (Before -> After, s) |
+|---|---:|---:|---:|---:|
+| `glycine_b3lyp_sp` (12T) | `6.5206` | `4.2978` | `0.0424` | `0.9515 -> 0.0008` |
+| `benzene_b3lyp_force` (12T) | `12.7382` | `10.1235` | `0.2111` | `0.8967 -> 0.0007` |
+| `benzene_b3lyp_sp_cuda` (12T) | `7.1519` | `5.2598` | `0.0511` | `0.8866 -> 0.0007` |
+| `benzene_rhf_sp_t2` (2T) | `4.2559` | `2.6749` | `0.0333` | `0.5562 -> 0.0036` |
+
+
 
 
 
