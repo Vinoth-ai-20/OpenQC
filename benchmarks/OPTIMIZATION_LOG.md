@@ -72,6 +72,21 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 | `benzene_b3lyp_force` | `65.1712` | `27.1661` | `2.40×` | `139.95` | `2.3370` |
 | `water_rhf_freq` | `4.1972` | `1.9562` | `2.15×` | `4.75` | `0.0777` |
 
+---
+
+## Step F — Overlap-Projected Orbital Reuse Across Geometries
+
+- **Commit:** Step F (parent `87a92fd`)
+- **Changes:** Added `OrbitalReuseGuess`, `project_occupied_orbitals` ($C' = C_{\text{occ}} (C_{\text{occ}}^T S_{\text{new}} C_{\text{occ}})^{-1/2}$), and `OPENQC_GUESS_REUSE=0` override in `scf-core`; wired into RHF, UHF, RKS, and UKS with automatic DIIS reset and fallback to default SAD/Core guess on early divergence or `> 32` cycles; wired sequential reuse into `Opt`, `OptFreq`, `Scan`, `IRC`, and reference-geometry reuse into `Freq` displacements (`job-runner`); added mean SCF cycles/point logging and `orbital_reuse_opt_freq_uhf_and_rks_match_default_guess` test.
+
+| Case | Before (`87a92fd`) | After Step F | Note |
+|---|---:|---:|---|
+| `water_rhf_freq` (12T) | `2.0565s` (`209` SCF cycles, `11.00/pt`, spread `0.0865s`) | `2.0041s` (min `1.9239s`, spread `0.2140s`, **`155` SCF cycles**, `8.16/pt`) | SCF cycles `-25.8%`; wall delta `0.052s <= spread` (**no change**) |
+| `water_rhf_opt` (test) | `11.00` mean cycles/pt | `9.00` mean cycles/pt | `dE = 1.56e-13 Eh` |
+| `ch3_uhf_opt` (test) | `11.00` mean cycles/pt | `8.62` mean cycles/pt | `dE = 1.14e-13 Eh` |
+| `water_b3lyp_opt` (test) | `9.00` mean cycles/pt | `7.33` mean cycles/pt | `dE = 2.84e-14 Eh` |
+
+
 
 
 

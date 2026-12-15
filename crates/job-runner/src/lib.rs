@@ -55,6 +55,7 @@ pub fn export_dft_xc_grid_json(
         diis_subspace: deck.scf_config.diis_subspace,
         guess: deck.scf_config.guess,
         eri_cache_budget_bytes: deck.scf_config.eri_cache_budget_bytes,
+        reuse_guess: None,
     };
     let cancel = AtomicBool::new(false);
     let dft = if unrestricted {
@@ -755,10 +756,30 @@ fn execute_deck_with_control(
             ensure_gradient_supported(deck)?;
             let opt_cfg = OptConfig::from_preset(tight).with_algorithm(deck.opt_algorithm);
             let cb = RefCell::new(on_progress);
+            let prev_guess: RefCell<Option<scf_core::OrbitalReuseGuess>> = RefCell::new(None);
+            let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((0, 0));
             let eval_fn = |mol: &Molecule| {
                 wait_ctrl(false)?;
                 let mut guard = cb.borrow_mut();
-                let ev = evaluate_single_point(mol, deck, backend, true, cancel, ctrl, *guard)?;
+                let guess_ref = prev_guess.borrow().clone();
+                let ev = evaluate_single_point_with_guess(
+                    mol,
+                    deck,
+                    backend,
+                    true,
+                    cancel,
+                    ctrl,
+                    *guard,
+                    guess_ref.as_ref(),
+                )?;
+                {
+                    let mut acc = scf_cycles_acc.borrow_mut();
+                    acc.0 += ev.n_cycles;
+                    acc.1 += 1;
+                }
+                if ev.reuse_guess.is_some() {
+                    *prev_guess.borrow_mut() = ev.reuse_guess.clone();
+                }
                 let g = ev.gradient.ok_or_else(|| {
                     EngineError::Numerical("missing analytical gradient in Opt".into())
                 })?;
@@ -780,7 +801,8 @@ fn execute_deck_with_control(
                     step_cb,
                 )?
             };
-            let mut final_eval = evaluate_single_point(
+            let final_guess = prev_guess.borrow().clone();
+            let mut final_eval = evaluate_single_point_with_guess(
                 &opt.final_molecule,
                 deck,
                 backend,
@@ -788,7 +810,14 @@ fn execute_deck_with_control(
                 cancel,
                 ctrl,
                 *cb.borrow_mut(),
+                final_guess.as_ref(),
             )?;
+            let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
+            let mean_scf = if n_pts > 0 {
+                tot_scf as f64 / n_pts as f64
+            } else {
+                0.0
+            };
             if let Some(ref mut chk) = final_eval.checkpoint {
                 chk.opt_steps = opt.steps.clone();
             }
@@ -804,6 +833,10 @@ fn execute_deck_with_control(
                 }
             }
             append_opt_section(&mut log_text, &opt);
+            log_text.push_str(&format!(
+                "Orbital guess reuse ({}): {n_pts} points, {tot_scf} SCF cycles (mean {mean_scf:.2}/point)\n",
+                if scf_core::guess_reuse_enabled() { "enabled" } else { "disabled" }
+            ));
             let payload = json!({
                 "job": "Opt",
                 "converged": opt.converged,
@@ -811,6 +844,7 @@ fn execute_deck_with_control(
                 "steps": opt.steps,
                 "final_gradient": opt.final_gradient,
                 "final_molecule": opt.final_molecule,
+                "mean_scf_cycles_per_point": mean_scf,
             });
             let summary_line = format!(
                 "Normal termination of OpenQC: Opt {} ({} steps, E={:.12} Eh)",
@@ -848,6 +882,8 @@ fn execute_deck_with_control(
                 ctrl,
                 on_progress,
             )?;
+            let ref_guess = eval0.reuse_guess.clone();
+            let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((eval0.n_cycles, 1));
             let fcfg = FreqConfig {
                 symmetry_number,
                 ..Default::default()
@@ -855,7 +891,7 @@ fn execute_deck_with_control(
             let cb = RefCell::new(on_progress);
             let freq = compute_frequencies(&deck.molecule, eval0.energy_ha, &fcfg, |mol| {
                 wait_ctrl(false)?;
-                let ev = evaluate_single_point(
+                let ev = evaluate_single_point_with_guess(
                     mol,
                     deck,
                     backend,
@@ -863,12 +899,24 @@ fn execute_deck_with_control(
                     cancel,
                     ctrl,
                     *cb.borrow_mut(),
+                    ref_guess.as_ref(),
                 )?;
+                {
+                    let mut acc = scf_cycles_acc.borrow_mut();
+                    acc.0 += ev.n_cycles;
+                    acc.1 += 1;
+                }
                 let g = ev.gradient.ok_or_else(|| {
                     EngineError::Numerical("missing analytical gradient in Freq".into())
                 })?;
                 Ok((g, ev.dipole_au))
             })?;
+            let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
+            let mean_scf = if n_pts > 0 {
+                tot_scf as f64 / n_pts as f64
+            } else {
+                0.0
+            };
             if let Some(ref mut chk) = eval0.checkpoint {
                 chk.frequency_result = Some(freq.clone());
             }
@@ -884,11 +932,16 @@ fn execute_deck_with_control(
                 }
             }
             append_freq_section(&mut log_text, &deck.molecule, &freq);
+            log_text.push_str(&format!(
+                "Orbital guess reuse ({}): {n_pts} points, {tot_scf} SCF cycles (mean {mean_scf:.2}/point)\n",
+                if scf_core::guess_reuse_enabled() { "enabled" } else { "disabled" }
+            ));
             if let Some(ref mut ft) = eval0.fchk_text {
                 append_fchk_freq_section(ft, &deck.molecule, &freq);
             }
             let mut payload =
                 serde_json::to_value(&freq).map_err(|e| EngineError::Io(e.to_string()))?;
+            payload["mean_scf_cycles_per_point"] = json!(mean_scf);
             if deck.raman {
                 let ram = compute_raman_spectrum(&deck.molecule, &freq, 0.005, |mol| {
                     wait_ctrl(false)?;
@@ -951,13 +1004,33 @@ fn execute_deck_with_control(
             ensure_gradient_supported(deck)?;
             let opt_cfg = OptConfig::from_preset(tight).with_algorithm(deck.opt_algorithm);
             let cb = RefCell::new(on_progress);
+            let prev_guess: RefCell<Option<scf_core::OrbitalReuseGuess>> = RefCell::new(None);
+            let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((0, 0));
             let opt = optimize_geometry(
                 &deck.molecule,
                 &opt_cfg,
                 |mol| {
                     wait_ctrl(false)?;
                     let mut guard = cb.borrow_mut();
-                    let ev = evaluate_single_point(mol, deck, backend, true, cancel, ctrl, *guard)?;
+                    let guess_ref = prev_guess.borrow().clone();
+                    let ev = evaluate_single_point_with_guess(
+                        mol,
+                        deck,
+                        backend,
+                        true,
+                        cancel,
+                        ctrl,
+                        *guard,
+                        guess_ref.as_ref(),
+                    )?;
+                    {
+                        let mut acc = scf_cycles_acc.borrow_mut();
+                        acc.0 += ev.n_cycles;
+                        acc.1 += 1;
+                    }
+                    if ev.reuse_guess.is_some() {
+                        *prev_guess.borrow_mut() = ev.reuse_guess.clone();
+                    }
                     let g = ev.gradient.ok_or_else(|| {
                         EngineError::Numerical("missing analytical gradient in Opt".into())
                     })?;
@@ -969,7 +1042,8 @@ fn execute_deck_with_control(
                     (*guard)(ProgressEvent::OptStep(step));
                 },
             )?;
-            let mut final_eval = evaluate_single_point(
+            let final_guess = prev_guess.borrow().clone();
+            let mut final_eval = evaluate_single_point_with_guess(
                 &opt.final_molecule,
                 deck,
                 backend,
@@ -977,7 +1051,14 @@ fn execute_deck_with_control(
                 cancel,
                 ctrl,
                 *cb.borrow_mut(),
+                final_guess.as_ref(),
             )?;
+            let ref_guess = final_eval.reuse_guess.clone();
+            {
+                let mut acc = scf_cycles_acc.borrow_mut();
+                acc.0 += final_eval.n_cycles;
+                acc.1 += 1;
+            }
             let fcfg = FreqConfig {
                 symmetry_number,
                 ..Default::default()
@@ -986,12 +1067,32 @@ fn execute_deck_with_control(
                 compute_frequencies(&opt.final_molecule, final_eval.energy_ha, &fcfg, |mol| {
                     wait_ctrl(false)?;
                     let mut guard = cb.borrow_mut();
-                    let ev = evaluate_single_point(mol, deck, backend, true, cancel, ctrl, *guard)?;
+                    let ev = evaluate_single_point_with_guess(
+                        mol,
+                        deck,
+                        backend,
+                        true,
+                        cancel,
+                        ctrl,
+                        *guard,
+                        ref_guess.as_ref(),
+                    )?;
+                    {
+                        let mut acc = scf_cycles_acc.borrow_mut();
+                        acc.0 += ev.n_cycles;
+                        acc.1 += 1;
+                    }
                     let g = ev.gradient.ok_or_else(|| {
                         EngineError::Numerical("missing analytical gradient in Freq".into())
                     })?;
                     Ok((g, ev.dipole_au))
                 })?;
+            let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
+            let mean_scf = if n_pts > 0 {
+                tot_scf as f64 / n_pts as f64
+            } else {
+                0.0
+            };
             if let Some(ref mut chk) = final_eval.checkpoint {
                 chk.opt_steps = opt.steps.clone();
                 chk.frequency_result = Some(freq.clone());
@@ -1009,6 +1110,10 @@ fn execute_deck_with_control(
             }
             append_opt_section(&mut log_text, &opt);
             append_freq_section(&mut log_text, &opt.final_molecule, &freq);
+            log_text.push_str(&format!(
+                "Orbital guess reuse ({}): {n_pts} points, {tot_scf} SCF cycles (mean {mean_scf:.2}/point)\n",
+                if scf_core::guess_reuse_enabled() { "enabled" } else { "disabled" }
+            ));
             if let Some(ref mut ft) = final_eval.fchk_text {
                 append_fchk_freq_section(ft, &opt.final_molecule, &freq);
             }
@@ -1123,10 +1228,13 @@ fn execute_deck_with_control(
             ensure_gradient_supported(deck)?;
             let opt_cfg = OptConfig::default().with_algorithm(deck.opt_algorithm);
             let cb = RefCell::new(on_progress);
+            let prev_guess: RefCell<Option<scf_core::OrbitalReuseGuess>> = RefCell::new(None);
+            let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((0, 0));
             let scan =
                 run_coordinate_scan(&deck.molecule, &deck.mod_redundant, mode, &opt_cfg, |mol| {
                     wait_ctrl(false)?;
-                    let ev = evaluate_single_point(
+                    let guess_ref = prev_guess.borrow().clone();
+                    let ev = evaluate_single_point_with_guess(
                         mol,
                         deck,
                         backend,
@@ -1134,7 +1242,16 @@ fn execute_deck_with_control(
                         cancel,
                         ctrl,
                         *cb.borrow_mut(),
+                        guess_ref.as_ref(),
                     )?;
+                    {
+                        let mut acc = scf_cycles_acc.borrow_mut();
+                        acc.0 += ev.n_cycles;
+                        acc.1 += 1;
+                    }
+                    if ev.reuse_guess.is_some() {
+                        *prev_guess.borrow_mut() = ev.reuse_guess.clone();
+                    }
                     let g = ev
                         .gradient
                         .ok_or_else(|| EngineError::Numerical("missing grad in Scan".into()))?;
@@ -1146,7 +1263,8 @@ fn execute_deck_with_control(
                 .map(|p| molecule_with_coords_slice(&deck.molecule, &p.coords_bohr))
                 .transpose()?
                 .unwrap_or_else(|| deck.molecule.clone());
-            let mut final_eval = evaluate_single_point(
+            let final_guess = prev_guess.borrow().clone();
+            let mut final_eval = evaluate_single_point_with_guess(
                 &last_mol,
                 deck,
                 backend,
@@ -1154,11 +1272,23 @@ fn execute_deck_with_control(
                 cancel,
                 ctrl,
                 *cb.borrow_mut(),
+                final_guess.as_ref(),
             )?;
+            let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
+            let mean_scf = if n_pts > 0 {
+                tot_scf as f64 / n_pts as f64
+            } else {
+                0.0
+            };
             let mut log_text = final_eval.log_text;
             append_scan_section(&mut log_text, &scan);
+            log_text.push_str(&format!(
+                "Orbital guess reuse ({}): {n_pts} points, {tot_scf} SCF cycles (mean {mean_scf:.2}/point)\n",
+                if scf_core::guess_reuse_enabled() { "enabled" } else { "disabled" }
+            ));
             final_eval.json_payload["scan"] =
                 serde_json::to_value(&scan).map_err(|e| EngineError::Io(e.to_string()))?;
+            final_eval.json_payload["mean_scf_cycles_per_point"] = json!(mean_scf);
             let summary_line = format!(
                 "Normal termination of OpenQC: Scan ({} points)",
                 scan.points.len()
@@ -1189,9 +1319,12 @@ fn execute_deck_with_control(
             ensure_gradient_supported(deck)?;
             let step_bohr = (step_size_mbohr as f64) * 1.0e-3;
             let cb = RefCell::new(on_progress);
+            let prev_guess: RefCell<Option<scf_core::OrbitalReuseGuess>> = RefCell::new(None);
+            let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((0, 0));
             let irc = run_irc(&deck.molecule, direction, max_points, step_bohr, |mol| {
                 wait_ctrl(false)?;
-                let ev = evaluate_single_point(
+                let guess_ref = prev_guess.borrow().clone();
+                let ev = evaluate_single_point_with_guess(
                     mol,
                     deck,
                     backend,
@@ -1199,7 +1332,16 @@ fn execute_deck_with_control(
                     cancel,
                     ctrl,
                     *cb.borrow_mut(),
+                    guess_ref.as_ref(),
                 )?;
+                {
+                    let mut acc = scf_cycles_acc.borrow_mut();
+                    acc.0 += ev.n_cycles;
+                    acc.1 += 1;
+                }
+                if ev.reuse_guess.is_some() {
+                    *prev_guess.borrow_mut() = ev.reuse_guess.clone();
+                }
                 let g = ev
                     .gradient
                     .ok_or_else(|| EngineError::Numerical("missing grad in IRC".into()))?;
@@ -1211,7 +1353,8 @@ fn execute_deck_with_control(
                 .map(|p| molecule_with_coords_slice(&deck.molecule, &p.coords_bohr))
                 .transpose()?
                 .unwrap_or_else(|| deck.molecule.clone());
-            let mut final_eval = evaluate_single_point(
+            let final_guess = prev_guess.borrow().clone();
+            let mut final_eval = evaluate_single_point_with_guess(
                 &last_mol,
                 deck,
                 backend,
@@ -1219,11 +1362,23 @@ fn execute_deck_with_control(
                 cancel,
                 ctrl,
                 *cb.borrow_mut(),
+                final_guess.as_ref(),
             )?;
+            let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
+            let mean_scf = if n_pts > 0 {
+                tot_scf as f64 / n_pts as f64
+            } else {
+                0.0
+            };
             let mut log_text = final_eval.log_text;
             append_irc_section(&mut log_text, &irc);
+            log_text.push_str(&format!(
+                "Orbital guess reuse ({}): {n_pts} points, {tot_scf} SCF cycles (mean {mean_scf:.2}/point)\n",
+                if scf_core::guess_reuse_enabled() { "enabled" } else { "disabled" }
+            ));
             final_eval.json_payload["irc"] =
                 serde_json::to_value(&irc).map_err(|e| EngineError::Io(e.to_string()))?;
+            final_eval.json_payload["mean_scf_cycles_per_point"] = json!(mean_scf);
             let summary_line = format!(
                 "Normal termination of OpenQC: IRC ({} points, E_TS={:.6} Eh)",
                 irc.points.len(),
@@ -1304,6 +1459,7 @@ struct SinglePointEval {
     json_payload: Value,
     summary_label: String,
     n_cycles: usize,
+    reuse_guess: Option<scf_core::OrbitalReuseGuess>,
 }
 
 fn ensure_gradient_supported(deck: &ParsedJobDeck) -> Result<()> {
@@ -1443,6 +1599,7 @@ fn eval_static_polarizability_for_deck(
                             / 2,
                     )
                 }),
+                reuse_guess: None,
             };
             let dft = run_rks_with_ext(&mol_eff, &basis, backend, &dft_cfg, None, cancel, |c| {
                 on_progress(ProgressEvent::ScfCycle(c))
@@ -1590,6 +1747,29 @@ fn evaluate_single_point(
     ctrl: Option<&ExecutionControl>,
     on_progress: &mut dyn FnMut(ProgressEvent<'_>),
 ) -> Result<SinglePointEval> {
+    evaluate_single_point_with_guess(
+        molecule,
+        deck,
+        backend,
+        need_grad,
+        cancel,
+        ctrl,
+        on_progress,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_single_point_with_guess(
+    molecule: &Molecule,
+    deck: &ParsedJobDeck,
+    backend: &dyn ComputeBackend,
+    need_grad: bool,
+    cancel: Option<&AtomicBool>,
+    ctrl: Option<&ExecutionControl>,
+    on_progress: &mut dyn FnMut(ProgressEvent<'_>),
+    reuse_guess: Option<&scf_core::OrbitalReuseGuess>,
+) -> Result<SinglePointEval> {
     if let Some(c) = ctrl {
         c.wait_if_paused(false)?;
     }
@@ -1623,7 +1803,8 @@ fn evaluate_single_point(
         CalculationMethod::Rhf => {
             let rhf_cfg = scf_core::RhfConfig {
                 eri_cache_budget_bytes,
-                ..deck.scf_config
+                reuse_guess: reuse_guess.cloned(),
+                ..deck.scf_config.clone()
             };
             let rhf =
                 run_rhf_with_ext(&mol_eff, &basis, backend, &rhf_cfg, ext_pot, cancel, |c| {
@@ -1698,6 +1879,15 @@ fn evaluate_single_point(
                 json_payload,
                 summary_label: format!("E(RHF), {n_cycles} cycles"),
                 n_cycles,
+                reuse_guess: Some(scf_core::OrbitalReuseGuess {
+                    c_occ_alpha: scf_core::extract_occupied_block(
+                        &rhf.mo_coefficients,
+                        rhf.n_basis,
+                        rhf.n_independent,
+                        rhf.n_occ,
+                    ),
+                    c_occ_beta: None,
+                }),
             })
         }
         CalculationMethod::Uhf => {
@@ -1712,6 +1902,7 @@ fn evaluate_single_point(
                 mix_homo_lumo: deck.mix_homo_lumo,
                 adaptive_stabilization: deck.scf_config.adaptive_stabilization,
                 eri_cache_budget_bytes,
+                reuse_guess: reuse_guess.cloned(),
             };
             let uhf =
                 run_uhf_with_ext(&mol_eff, &basis, backend, &uhf_cfg, ext_pot, cancel, |c| {
@@ -1780,6 +1971,20 @@ fn evaluate_single_point(
                 json_payload,
                 summary_label,
                 n_cycles,
+                reuse_guess: Some(scf_core::OrbitalReuseGuess {
+                    c_occ_alpha: scf_core::extract_occupied_block(
+                        &uhf.alpha_mo_coefficients,
+                        uhf.n_basis,
+                        uhf.n_independent,
+                        uhf.n_alpha,
+                    ),
+                    c_occ_beta: Some(scf_core::extract_occupied_block(
+                        &uhf.beta_mo_coefficients,
+                        uhf.n_basis,
+                        uhf.n_independent,
+                        uhf.n_beta,
+                    )),
+                }),
             })
         }
         CalculationMethod::Rohf => {
@@ -1870,6 +2075,7 @@ fn evaluate_single_point(
                 json_payload,
                 summary_label: format!("E(ROHF), {n_cycles} cycles"),
                 n_cycles,
+                reuse_guess: None,
             })
         }
         CalculationMethod::Dft {
@@ -1893,6 +2099,7 @@ fn evaluate_single_point(
                             / 2,
                     )
                 }),
+                reuse_guess: reuse_guess.cloned(),
             };
             let mut dft = if unrestricted {
                 run_uks_with_ext(&mol_eff, &basis, backend, &dft_cfg, ext_pot, cancel, |c| {
@@ -2002,6 +2209,26 @@ fn evaluate_single_point(
                 json_payload,
                 summary_label: format!("E({}), {n_cycles} cycles", dft.functional.name()),
                 n_cycles,
+                reuse_guess: Some(scf_core::OrbitalReuseGuess {
+                    c_occ_alpha: scf_core::extract_occupied_block(
+                        &dft.alpha_mo_coefficients,
+                        dft.n_basis,
+                        dft.n_independent,
+                        dft.n_alpha,
+                    ),
+                    c_occ_beta: if unrestricted {
+                        dft.beta_mo_coefficients.as_ref().map(|cb| {
+                            scf_core::extract_occupied_block(
+                                cb,
+                                dft.n_basis,
+                                dft.n_independent,
+                                dft.n_beta,
+                            )
+                        })
+                    } else {
+                        None
+                    },
+                }),
             })
         }
         CalculationMethod::Mp2 => {
@@ -2082,6 +2309,7 @@ fn evaluate_single_point(
                 json_payload,
                 summary_label: format!("E(RMP2) (E2={:.6} Eh)", mp2.mp2_correlation_energy_ha),
                 n_cycles,
+                reuse_guess: None,
             })
         }
         CalculationMethod::Ump2 => {
@@ -2099,6 +2327,7 @@ fn evaluate_single_point(
                 mix_homo_lumo: deck.mix_homo_lumo,
                 adaptive_stabilization: deck.scf_config.adaptive_stabilization,
                 eri_cache_budget_bytes,
+                reuse_guess: reuse_guess.cloned(),
             };
             let uhf =
                 run_uhf_with_ext(&mol_eff, &basis, backend, &uhf_cfg, ext_pot, cancel, |c| {
@@ -2163,6 +2392,7 @@ fn evaluate_single_point(
                 json_payload,
                 summary_label: format!("E(UMP2) (E2={:.6} Eh)", mp2.mp2_correlation_energy_ha),
                 n_cycles,
+                reuse_guess: None,
             })
         }
         CalculationMethod::Ccsd {
@@ -2184,6 +2414,7 @@ fn evaluate_single_point(
                     mix_homo_lumo: deck.mix_homo_lumo,
                     adaptive_stabilization: deck.scf_config.adaptive_stabilization,
                     eri_cache_budget_bytes,
+                    reuse_guess: None,
                 };
                 let uhf =
                     run_uhf_with_ext(&mol_eff, &basis, backend, &uhf_cfg, ext_pot, cancel, |c| {
@@ -2222,6 +2453,7 @@ fn evaluate_single_point(
                     json_payload,
                     summary_label: format!("E({label}), {n_cycles} iters"),
                     n_cycles,
+                    reuse_guess: None,
                 })
             } else {
                 let rhf = run_rhf_with_ext(
@@ -2266,6 +2498,7 @@ fn evaluate_single_point(
                     json_payload,
                     summary_label: format!("E({label}), {n_cycles} iters"),
                     n_cycles,
+                    reuse_guess: None,
                 })
             }
         }
@@ -2312,6 +2545,7 @@ fn evaluate_single_point(
                 json_payload,
                 summary_label: format!("CASSCF({n_electrons},{n_orbitals})"),
                 n_cycles,
+                reuse_guess: None,
             })
         }
         CalculationMethod::Cis { n_states } => {
@@ -2366,6 +2600,7 @@ fn evaluate_single_point(
                 json_payload,
                 summary_label,
                 n_cycles,
+                reuse_guess: None,
             })
         }
         CalculationMethod::Tddft {
@@ -2393,6 +2628,7 @@ fn evaluate_single_point(
                             / 2,
                     )
                 }),
+                reuse_guess: None,
             };
             let rks =
                 run_rks_with_ext(&mol_eff, &basis, backend, &dft_cfg, ext_pot, cancel, |c| {
@@ -2452,6 +2688,7 @@ fn evaluate_single_point(
                 json_payload,
                 summary_label,
                 n_cycles,
+                reuse_guess: None,
             })
         }
     }
@@ -2851,5 +3088,117 @@ mod acceptance_tests {
             "expected budget 1 in formatted timings, got:\n{formatted}"
         );
         assert!(res.total_energy_ha.is_finite());
+    }
+
+    #[test]
+    fn orbital_reuse_opt_freq_uhf_and_rks_match_default_guess() {
+        let _guard = TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        struct EnvReset;
+        impl Drop for EnvReset {
+            fn drop(&mut self) {
+                unsafe { std::env::remove_var("OPENQC_GUESS_REUSE") };
+            }
+        }
+        let _reset = EnvReset;
+
+        let backend =
+            compute_backend::create_compute_backend(BackendRequest::Cpu).expect("cpu backend");
+        let opts = ExecutionOptions::default();
+
+        let cases: &[(&str, &str, bool)] = &[
+            (
+                "water_rhf_opt",
+                "#P RHF/6-31G(d) Opt\n\nH2O Opt\n\n0 1\nO 0.0 0.0 0.12\nH 0.0 0.80 -0.48\nH 0.0 -0.80 -0.48\n\n",
+                false,
+            ),
+            (
+                "water_rhf_freq",
+                "#P RHF/6-31G(d) Freq\n\nH2O Freq\n\n0 1\nO 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n\n",
+                true,
+            ),
+            (
+                "ch3_uhf_opt",
+                "#P UHF/STO-3G Opt\n\nCH3 Opt\n\n0 2\nC 0.0 0.0 0.05\nH 1.12 0.0 0.0\nH -0.56 0.97 0.0\nH -0.56 -0.97 0.0\n\n",
+                false,
+            ),
+            (
+                "water_b3lyp_opt",
+                "#P B3LYP/6-31G(d) Opt\n\nH2O RKS Opt\n\n0 1\nO 0.0 0.0 0.12\nH 0.0 0.80 -0.48\nH 0.0 -0.80 -0.48\n\n",
+                false,
+            ),
+        ];
+
+        for &(label, gjf, is_freq) in cases {
+            let steps = input_parser::parse_multi_step_gjf(gjf).expect("parse gjf");
+            unsafe { std::env::set_var("OPENQC_GUESS_REUSE", "1") };
+            let mut noop = |_: ProgressEvent<'_>| {};
+            let res_on = execute_multi_step_deck_with_options(
+                &steps,
+                0,
+                backend.as_ref(),
+                None,
+                &opts,
+                &mut noop,
+            )
+            .expect("reuse enabled");
+
+            unsafe { std::env::set_var("OPENQC_GUESS_REUSE", "0") };
+            let res_off = execute_multi_step_deck_with_options(
+                &steps,
+                0,
+                backend.as_ref(),
+                None,
+                &opts,
+                &mut noop,
+            )
+            .expect("reuse disabled");
+
+            let de = (res_on.total_energy_ha - res_off.total_energy_ha).abs();
+            assert!(
+                de <= 1.0e-8,
+                "{label}: energy diff {de:.3e} > 1e-8 (on={}, off={})",
+                res_on.total_energy_ha,
+                res_off.total_energy_ha
+            );
+
+            if let (Some(g_on), Some(g_off)) = (&res_on.gradient_au, &res_off.gradient_au) {
+                let max_dg = g_on
+                    .iter()
+                    .flatten()
+                    .zip(g_off.iter().flatten())
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0_f64, f64::max);
+                assert!(
+                    max_dg <= 1.0e-7,
+                    "{label}: max |dGrad| = {max_dg:.3e} > 1e-7"
+                );
+            }
+
+            let mean_on = res_on.json_payload["mean_scf_cycles_per_point"]
+                .as_f64()
+                .expect("mean_scf_cycles_per_point");
+            let mean_off = res_off.json_payload["mean_scf_cycles_per_point"]
+                .as_f64()
+                .expect("mean_scf_cycles_per_point");
+            assert!(
+                mean_on <= mean_off,
+                "{label}: expected mean SCF cycles with reuse ({mean_on:.2}) <= without ({mean_off:.2})"
+            );
+            eprintln!(
+                "[{label}] mean SCF cycles: reuse={mean_on:.2}, default={mean_off:.2}, dE={de:.2e}"
+            );
+
+            if is_freq {
+                let modes_on = res_on.json_payload["modes"].as_array().expect("modes on");
+                let modes_off = res_off.json_payload["modes"].as_array().expect("modes off");
+                assert_eq!(modes_on.len(), modes_off.len());
+                for (m1, m2) in modes_on.iter().zip(modes_off.iter()) {
+                    let f1 = m1["frequency_cm1"].as_f64().expect("freq 1");
+                    let f2 = m2["frequency_cm1"].as_f64().expect("freq 2");
+                    let df = (f1 - f2).abs();
+                    assert!(df <= 0.05, "{label}: freq diff {df:.4} > 0.05 cm^-1");
+                }
+            }
+        }
     }
 }

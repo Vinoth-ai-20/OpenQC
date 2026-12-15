@@ -41,6 +41,9 @@ pub struct UhfConfig {
     /// Optional memory budget in bytes for the in-core ERI cache (`None` forces direct J/K).
     #[serde(default)]
     pub eri_cache_budget_bytes: Option<u64>,
+    /// Optional occupied orbitals from a previous geometry for overlap-projected initial guess.
+    #[serde(skip)]
+    pub reuse_guess: Option<crate::OrbitalReuseGuess>,
 }
 
 impl Default for UhfConfig {
@@ -56,6 +59,7 @@ impl Default for UhfConfig {
             mix_homo_lumo: false,
             adaptive_stabilization: true,
             eri_cache_budget_bytes: None,
+            reuse_guess: None,
         }
     }
 }
@@ -138,15 +142,6 @@ where
     let schwarz = SchwarzMatrix::compute(basis)?;
     let e_nn = molecule.nuclear_repulsion_energy();
 
-    let (mut p_alpha, mut p_beta) = build_initial_uhf_densities(
-        molecule, basis, &one_e, &ortho.x, n_alpha, n_beta, config, backend,
-    )?;
-
-    let mut eps_alpha = vec![0.0; n_indep];
-    let mut eps_beta = vec![0.0; n_indep];
-    let mut c_alpha = Matrix64::zeros(n_basis, n_indep);
-    let mut c_beta = Matrix64::zeros(n_basis, n_indep);
-
     let eri_cache = molecular_integrals::try_build_eri_cache(
         basis,
         &schwarz,
@@ -155,125 +150,202 @@ where
         config.eri_cache_budget_bytes,
     )?;
 
-    // Joint DIIS over stacked [F_alpha; F_beta] and [e_alpha; e_beta] preserves consistent spin-pair extrapolation
-    let mut diis = DiisExtrapolator::new(config.diis_subspace);
-    let mut prev_energy = 0.0;
+    let try_reuse =
+        config.reuse_guess.is_some() && crate::guess_reuse_enabled() && !config.mix_homo_lumo;
+    let attempts: &[bool] = if try_reuse { &[true, false] } else { &[false] };
+
+    let mut p_alpha = Matrix64::zeros(n_basis, n_basis);
+    let mut p_beta = Matrix64::zeros(n_basis, n_basis);
+    let mut eps_alpha = vec![0.0; n_indep];
+    let mut eps_beta = vec![0.0; n_indep];
+    let mut c_alpha = Matrix64::zeros(n_basis, n_indep);
+    let mut c_beta = Matrix64::zeros(n_basis, n_indep);
     let mut cycles = Vec::with_capacity(config.max_cycles.min(32));
     let mut converged = false;
     let mut final_elec_energy = 0.0;
 
-    for cycle in 1..=config.max_cycles {
-        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-            return Err(EngineError::Numerical(
-                "calculation cancelled by caller".into(),
-            ));
+    for &use_reuse in attempts {
+        let projected = if use_reuse {
+            if let Some(ref reuse) = config.reuse_guess {
+                let pa_opt =
+                    crate::project_occupied_orbitals(&reuse.c_occ_alpha, &one_e.overlap, backend)?;
+                let pb_opt = match &reuse.c_occ_beta {
+                    Some(cb) => crate::project_occupied_orbitals(cb, &one_e.overlap, backend)?,
+                    None if n_beta == 0 => Some(Matrix64::zeros(n_basis, 0)),
+                    None => None,
+                };
+                match (pa_opt, pb_opt) {
+                    (Some(ca_p), Some(cb_p)) => {
+                        let pa_g = build_spin_density(&ca_p, ca_p.ncols(), backend)?;
+                        let pb_g = build_spin_density(&cb_p, cb_p.ncols(), backend)?;
+                        Some((pa_g, pb_g))
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if use_reuse && projected.is_none() {
+            continue;
+        }
+        (p_alpha, p_beta) = match projected {
+            Some(pair) => pair,
+            None => build_initial_uhf_densities(
+                molecule, basis, &one_e, &ortho.x, n_alpha, n_beta, config, backend,
+            )?,
+        };
+        eps_alpha.fill(0.0);
+        eps_beta.fill(0.0);
+        c_alpha = Matrix64::zeros(n_basis, n_indep);
+        c_beta = Matrix64::zeros(n_basis, n_indep);
+
+        // Joint DIIS over stacked [F_alpha; F_beta] and [e_alpha; e_beta] preserves consistent spin-pair extrapolation
+        let mut diis = DiisExtrapolator::new(config.diis_subspace);
+        let mut prev_energy = 0.0;
+        cycles.clear();
+        converged = false;
+        final_elec_energy = 0.0;
+        let mut diverged = false;
+        let max_attempt_cycles = if use_reuse && config.max_cycles > 32 {
+            32
+        } else {
+            config.max_cycles
+        };
+
+        for cycle in 1..=max_attempt_cycles {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                return Err(EngineError::Numerical(
+                    "calculation cancelled by caller".into(),
+                ));
+            }
+
+            let (j_a, k_a) = if let Some(ref cache) = eri_cache {
+                cache.contract_jk(basis, &p_alpha)?
+            } else {
+                build_jk_direct(basis, &schwarz, &p_alpha, config.eri_threshold)?
+            };
+            let (j_b, k_b) = if let Some(ref cache) = eri_cache {
+                cache.contract_jk(basis, &p_beta)?
+            } else {
+                build_jk_direct(basis, &schwarz, &p_beta, config.eri_threshold)?
+            };
+
+            let j_tot = add_matrices(&j_a, &j_b);
+            let f_alpha_vac = build_uhf_fock(&one_e.core_hamiltonian, &j_tot, &k_a);
+            let f_beta_vac = build_uhf_fock(&one_e.core_hamiltonian, &j_tot, &k_b);
+
+            // E_elec = 0.5 * [ Tr(P_a (H + F_a_vac)) + Tr(P_b (H + F_b_vac)) ] + E_ext
+            let mut elec_energy = 0.5
+                * (p_alpha.frobenius_dot(&add_matrices(&one_e.core_hamiltonian, &f_alpha_vac))?
+                    + p_beta.frobenius_dot(&add_matrices(&one_e.core_hamiltonian, &f_beta_vac))?);
+            let (f_alpha, f_beta) = if let Some(ext) = ext_pot {
+                let p_tot = add_matrices(&p_alpha, &p_beta);
+                let (e_ext, v_ext) = ext.evaluate(&matrix_to_row_major(&p_tot), n_basis)?;
+                elec_energy += e_ext;
+                let v_mat = Matrix64::from_row_major(n_basis, n_basis, &v_ext)?;
+                (
+                    add_matrices(&f_alpha_vac, &v_mat),
+                    add_matrices(&f_beta_vac, &v_mat),
+                )
+            } else {
+                (f_alpha_vac, f_beta_vac)
+            };
+            let total_energy = elec_energy + e_nn;
+            let delta_e = if cycle == 1 {
+                elec_energy
+            } else {
+                total_energy - prev_energy
+            };
+
+            let err_a = diis_commutator(&f_alpha, &p_alpha, &one_e.overlap, &ortho.x, backend)?;
+            let err_b = diis_commutator(&f_beta, &p_beta, &one_e.overlap, &ortho.x, backend)?;
+            let f_stack = stack_vertical(&f_alpha, &f_beta);
+            let err_stack = stack_vertical(&err_a, &err_b);
+
+            let (maybe_f_stack, max_diis_err) = diis.push_and_extrapolate(f_stack, err_stack);
+            let (f_a_step, f_b_step) = match maybe_f_stack {
+                Some(ref stacked) => split_vertical(stacked, n_basis),
+                None => (f_alpha, f_beta),
+            };
+
+            let active_shift = if config.adaptive_stabilization
+                && cycle > 6
+                && (delta_e > 1.0e-3 || (cycle > 10 && max_diis_err > 0.1))
+            {
+                0.25
+            } else {
+                0.0
+            };
+            let (ea, ca) = if active_shift > 0.0 {
+                crate::solve_roothaan_level_shifted(
+                    &f_a_step,
+                    &c_alpha,
+                    n_alpha,
+                    active_shift,
+                    backend,
+                )?
+            } else {
+                solve_fock(&f_a_step, &ortho.x, backend)?
+            };
+            let (eb, cb) = if active_shift > 0.0 {
+                crate::solve_roothaan_level_shifted(
+                    &f_b_step,
+                    &c_beta,
+                    n_beta,
+                    active_shift,
+                    backend,
+                )?
+            } else {
+                solve_fock(&f_b_step, &ortho.x, backend)?
+            };
+            let mut new_pa = build_spin_density(&ca, n_alpha, backend)?;
+            let mut new_pb = build_spin_density(&cb, n_beta, backend)?;
+            if active_shift > 0.0 && cycle > 1 {
+                new_pa = crate::blend_matrices(&p_alpha, &new_pa, 0.35);
+                new_pb = crate::blend_matrices(&p_beta, &new_pb, 0.35);
+            }
+
+            let rms_dp =
+                0.5 * (rms_difference(&new_pa, &p_alpha) + rms_difference(&new_pb, &p_beta));
+            let rec = ScfCycleRecord {
+                cycle,
+                electronic_energy_ha: elec_energy,
+                total_energy_ha: total_energy,
+                delta_energy_ha: delta_e,
+                rms_density_change: rms_dp,
+                max_diis_error: max_diis_err,
+            };
+            on_cycle(&rec);
+            cycles.push(rec);
+
+            eps_alpha = ea;
+            eps_beta = eb;
+            c_alpha = ca;
+            c_beta = cb;
+            p_alpha = new_pa;
+            p_beta = new_pb;
+            prev_energy = total_energy;
+            final_elec_energy = elec_energy;
+
+            if cycle > 1 && delta_e.abs() < config.energy_tol && rms_dp < config.density_rms_tol {
+                converged = true;
+                break;
+            }
+            if use_reuse
+                && (!total_energy.is_finite() || ((2..=4).contains(&cycle) && delta_e > 0.25))
+            {
+                diverged = true;
+                break;
+            }
         }
 
-        let (j_a, k_a) = if let Some(ref cache) = eri_cache {
-            cache.contract_jk(basis, &p_alpha)?
-        } else {
-            build_jk_direct(basis, &schwarz, &p_alpha, config.eri_threshold)?
-        };
-        let (j_b, k_b) = if let Some(ref cache) = eri_cache {
-            cache.contract_jk(basis, &p_beta)?
-        } else {
-            build_jk_direct(basis, &schwarz, &p_beta, config.eri_threshold)?
-        };
-
-        let j_tot = add_matrices(&j_a, &j_b);
-        let f_alpha_vac = build_uhf_fock(&one_e.core_hamiltonian, &j_tot, &k_a);
-        let f_beta_vac = build_uhf_fock(&one_e.core_hamiltonian, &j_tot, &k_b);
-
-        // E_elec = 0.5 * [ Tr(P_a (H + F_a_vac)) + Tr(P_b (H + F_b_vac)) ] + E_ext
-        let mut elec_energy = 0.5
-            * (p_alpha.frobenius_dot(&add_matrices(&one_e.core_hamiltonian, &f_alpha_vac))?
-                + p_beta.frobenius_dot(&add_matrices(&one_e.core_hamiltonian, &f_beta_vac))?);
-        let (f_alpha, f_beta) = if let Some(ext) = ext_pot {
-            let p_tot = add_matrices(&p_alpha, &p_beta);
-            let (e_ext, v_ext) = ext.evaluate(&matrix_to_row_major(&p_tot), n_basis)?;
-            elec_energy += e_ext;
-            let v_mat = Matrix64::from_row_major(n_basis, n_basis, &v_ext)?;
-            (
-                add_matrices(&f_alpha_vac, &v_mat),
-                add_matrices(&f_beta_vac, &v_mat),
-            )
-        } else {
-            (f_alpha_vac, f_beta_vac)
-        };
-        let total_energy = elec_energy + e_nn;
-        let delta_e = if cycle == 1 {
-            elec_energy
-        } else {
-            total_energy - prev_energy
-        };
-
-        let err_a = diis_commutator(&f_alpha, &p_alpha, &one_e.overlap, &ortho.x, backend)?;
-        let err_b = diis_commutator(&f_beta, &p_beta, &one_e.overlap, &ortho.x, backend)?;
-        let f_stack = stack_vertical(&f_alpha, &f_beta);
-        let err_stack = stack_vertical(&err_a, &err_b);
-
-        let (maybe_f_stack, max_diis_err) = diis.push_and_extrapolate(f_stack, err_stack);
-        let (f_a_step, f_b_step) = match maybe_f_stack {
-            Some(ref stacked) => split_vertical(stacked, n_basis),
-            None => (f_alpha, f_beta),
-        };
-
-        let active_shift = if config.adaptive_stabilization
-            && cycle > 6
-            && (delta_e > 1.0e-3 || (cycle > 10 && max_diis_err > 0.1))
-        {
-            0.25
-        } else {
-            0.0
-        };
-        let (ea, ca) = if active_shift > 0.0 {
-            crate::solve_roothaan_level_shifted(
-                &f_a_step,
-                &c_alpha,
-                n_alpha,
-                active_shift,
-                backend,
-            )?
-        } else {
-            solve_fock(&f_a_step, &ortho.x, backend)?
-        };
-        let (eb, cb) = if active_shift > 0.0 {
-            crate::solve_roothaan_level_shifted(&f_b_step, &c_beta, n_beta, active_shift, backend)?
-        } else {
-            solve_fock(&f_b_step, &ortho.x, backend)?
-        };
-        let mut new_pa = build_spin_density(&ca, n_alpha, backend)?;
-        let mut new_pb = build_spin_density(&cb, n_beta, backend)?;
-        if active_shift > 0.0 && cycle > 1 {
-            new_pa = crate::blend_matrices(&p_alpha, &new_pa, 0.35);
-            new_pb = crate::blend_matrices(&p_beta, &new_pb, 0.35);
+        if use_reuse && (diverged || !converged) {
+            continue;
         }
-
-        let rms_dp = 0.5 * (rms_difference(&new_pa, &p_alpha) + rms_difference(&new_pb, &p_beta));
-        let rec = ScfCycleRecord {
-            cycle,
-            electronic_energy_ha: elec_energy,
-            total_energy_ha: total_energy,
-            delta_energy_ha: delta_e,
-            rms_density_change: rms_dp,
-            max_diis_error: max_diis_err,
-        };
-        on_cycle(&rec);
-        cycles.push(rec);
-
-        eps_alpha = ea;
-        eps_beta = eb;
-        c_alpha = ca;
-        c_beta = cb;
-        p_alpha = new_pa;
-        p_beta = new_pb;
-        prev_energy = total_energy;
-        final_elec_energy = elec_energy;
-
-        if cycle > 1 && delta_e.abs() < config.energy_tol && rms_dp < config.density_rms_tol {
-            converged = true;
-            break;
-        }
+        break;
     }
 
     if !converged {

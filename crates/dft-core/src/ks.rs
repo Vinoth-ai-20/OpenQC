@@ -36,6 +36,9 @@ pub struct DftConfig {
     /// Optional memory budget in bytes for the in-core ERI cache (`None` forces direct J/K).
     #[serde(default)]
     pub eri_cache_budget_bytes: Option<u64>,
+    /// Optional occupied orbitals from a previous geometry for overlap-projected initial guess.
+    #[serde(skip)]
+    pub reuse_guess: Option<scf_core::OrbitalReuseGuess>,
 }
 
 impl Default for DftConfig {
@@ -51,6 +54,7 @@ impl Default for DftConfig {
             diis_subspace: 8,
             guess: InitialGuess::Sad,
             eri_cache_budget_bytes: None,
+            reuse_guess: None,
         }
     }
 }
@@ -144,13 +148,12 @@ where
     quantum_types::stage_timers::inc_grid(grid.points.len() as u64, pre_grid.batches.len() as u64);
     let e_nn = molecule.nuclear_repulsion_energy();
 
-    let mut density = build_sad_density(molecule, basis, backend)?;
+    let mut density = Matrix64::zeros(n_basis, n_basis);
     let mut eps = vec![0.0; n_indep];
     let mut mo = Matrix64::zeros(n_basis, n_indep);
-    let mut diis = DiisExtrapolator::new(config.diis_subspace);
-    let mut prev_energy = 0.0;
     let mut cycles = Vec::with_capacity(32);
     let mut converged = false;
+    let mut prev_energy = 0.0;
     let mut final_xc_energy = 0.0;
     let mut final_ne_grid = 0.0;
 
@@ -178,124 +181,187 @@ where
         _ => None,
     };
 
-    for cycle in 1..=config.max_cycles {
-        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-            return Err(EngineError::Numerical(
-                "calculation cancelled by caller".into(),
-            ));
-        }
-        quantum_types::stage_timers::inc_scf_cycles(1);
+    let try_reuse = config.reuse_guess.is_some() && scf_core::guess_reuse_enabled();
+    let attempts: &[bool] = if try_reuse { &[true, false] } else { &[false] };
 
-        let (j_mat, k_mat) = if let Some(ref cache) = eri_cache {
-            cache.contract_jk(basis, &density)?
-        } else {
-            build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?
-        };
-        let k_lr_mat = match rsh {
-            Some((omega, cx_sr, cx_lr)) if (cx_lr - cx_sr).abs() > 1.0e-15 => {
-                let (_, k_lr) = if let Some(ref rsh_cache) = rsh_eri_cache {
-                    rsh_cache.contract_jk(basis, &density)?
+    for &use_reuse in attempts {
+        let projected = if use_reuse {
+            if let Some(ref reuse) = config.reuse_guess {
+                if let Some(c_prime) = scf_core::project_occupied_orbitals(
+                    &reuse.c_occ_alpha,
+                    &one_e.overlap,
+                    backend,
+                )? {
+                    let cc = backend.matmul(&c_prime, &c_prime.transpose())?;
+                    Some(scale_mat(&cc, 2.0))
                 } else {
-                    let k =
-                        build_k_lr_direct(basis, &schwarz, &density, config.eri_threshold, omega)?;
-                    (Matrix64::zeros(n_basis, n_basis), k)
-                };
-                Some((cx_lr - cx_sr, k_lr))
-            }
-            _ => None,
-        };
-        let (e_xc, ne_grid, v_xc) =
-            evaluate_vxc_restricted_pre(&pre_grid, &density, config.functional, backend)?;
-
-        let (f_orth, total_energy, elec_energy, delta_e, max_diis_err) = {
-            let _la = quantum_types::stage_timers::scope(
-                quantum_types::stage_timers::Stage::DiisAndLinearAlgebra,
-            );
-            let mut fock = Matrix64::zeros(n_basis, n_basis);
-            let mut h_plus_jk = Matrix64::zeros(n_basis, n_basis);
-            for r in 0..n_basis {
-                for c in 0..n_basis {
-                    let k_lr_term = k_lr_mat
-                        .as_ref()
-                        .map_or(0.0, |(c_lr, m)| c_lr * m.get(r, c));
-                    let k_eff = 0.5 * (c_hf * k_mat.get(r, c) + k_lr_term);
-                    let h_jk = one_e.core_hamiltonian.get(r, c) + 0.5 * (j_mat.get(r, c) - k_eff);
-                    h_plus_jk.set(r, c, h_jk);
-                    fock.set(
-                        r,
-                        c,
-                        one_e.core_hamiltonian.get(r, c) + j_mat.get(r, c) - k_eff + v_xc.get(r, c),
-                    );
+                    None
                 }
+            } else {
+                None
             }
+        } else {
+            None
+        };
+        if use_reuse && projected.is_none() {
+            continue;
+        }
+        density = match projected {
+            Some(p) => p,
+            None => build_sad_density(molecule, basis, backend)?,
+        };
+        eps.fill(0.0);
+        mo = Matrix64::zeros(n_basis, n_indep);
+        let mut diis = DiisExtrapolator::new(config.diis_subspace);
+        prev_energy = 0.0;
+        cycles.clear();
+        converged = false;
+        final_xc_energy = 0.0;
+        final_ne_grid = 0.0;
+        let mut diverged = false;
+        let max_attempt_cycles = if use_reuse && config.max_cycles > 32 {
+            32
+        } else {
+            config.max_cycles
+        };
 
-            let mut elec_energy = density.frobenius_dot(&h_plus_jk)? + e_xc;
-            if let Some(ext) = ext_pot {
-                let (e_ext, v_ext) = ext.evaluate(&to_row_major(&density), n_basis)?;
-                elec_energy += e_ext;
-                let v_mat = Matrix64::from_row_major(n_basis, n_basis, &v_ext)?;
+        for cycle in 1..=max_attempt_cycles {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                return Err(EngineError::Numerical(
+                    "calculation cancelled by caller".into(),
+                ));
+            }
+            quantum_types::stage_timers::inc_scf_cycles(1);
+
+            let (j_mat, k_mat) = if let Some(ref cache) = eri_cache {
+                cache.contract_jk(basis, &density)?
+            } else {
+                build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?
+            };
+            let k_lr_mat = match rsh {
+                Some((omega, cx_sr, cx_lr)) if (cx_lr - cx_sr).abs() > 1.0e-15 => {
+                    let (_, k_lr) = if let Some(ref rsh_cache) = rsh_eri_cache {
+                        rsh_cache.contract_jk(basis, &density)?
+                    } else {
+                        let k = build_k_lr_direct(
+                            basis,
+                            &schwarz,
+                            &density,
+                            config.eri_threshold,
+                            omega,
+                        )?;
+                        (Matrix64::zeros(n_basis, n_basis), k)
+                    };
+                    Some((cx_lr - cx_sr, k_lr))
+                }
+                _ => None,
+            };
+            let (e_xc, ne_grid, v_xc) =
+                evaluate_vxc_restricted_pre(&pre_grid, &density, config.functional, backend)?;
+
+            let (f_orth, total_energy, elec_energy, delta_e, max_diis_err) = {
+                let _la = quantum_types::stage_timers::scope(
+                    quantum_types::stage_timers::Stage::DiisAndLinearAlgebra,
+                );
+                let mut fock = Matrix64::zeros(n_basis, n_basis);
+                let mut h_plus_jk = Matrix64::zeros(n_basis, n_basis);
                 for r in 0..n_basis {
                     for c in 0..n_basis {
-                        fock.set(r, c, fock.get(r, c) + v_mat.get(r, c));
+                        let k_lr_term = k_lr_mat
+                            .as_ref()
+                            .map_or(0.0, |(c_lr, m)| c_lr * m.get(r, c));
+                        let k_eff = 0.5 * (c_hf * k_mat.get(r, c) + k_lr_term);
+                        let h_jk =
+                            one_e.core_hamiltonian.get(r, c) + 0.5 * (j_mat.get(r, c) - k_eff);
+                        h_plus_jk.set(r, c, h_jk);
+                        fock.set(
+                            r,
+                            c,
+                            one_e.core_hamiltonian.get(r, c) + j_mat.get(r, c) - k_eff
+                                + v_xc.get(r, c),
+                        );
                     }
                 }
-            }
-            let total_energy = elec_energy + e_nn;
-            let delta_e = if cycle == 1 {
-                elec_energy
-            } else {
-                total_energy - prev_energy
+
+                let mut elec_energy = density.frobenius_dot(&h_plus_jk)? + e_xc;
+                if let Some(ext) = ext_pot {
+                    let (e_ext, v_ext) = ext.evaluate(&to_row_major(&density), n_basis)?;
+                    elec_energy += e_ext;
+                    let v_mat = Matrix64::from_row_major(n_basis, n_basis, &v_ext)?;
+                    for r in 0..n_basis {
+                        for c in 0..n_basis {
+                            fock.set(r, c, fock.get(r, c) + v_mat.get(r, c));
+                        }
+                    }
+                }
+                let total_energy = elec_energy + e_nn;
+                let delta_e = if cycle == 1 {
+                    elec_energy
+                } else {
+                    total_energy - prev_energy
+                };
+
+                let fps = backend.matmul(&fock, &density)?.matmul(&one_e.overlap)?;
+                let err_ao = sub_mats(&fps, &fps.transpose());
+                let err_orth = ortho.x.transpose().matmul(&err_ao)?.matmul(&ortho.x)?;
+                let (maybe_f, max_diis_err) = diis.push_and_extrapolate(fock.clone(), err_orth);
+                let f_step = maybe_f.unwrap_or(fock);
+
+                let f_orth = backend
+                    .matmul(&ortho.x.transpose(), &f_step)?
+                    .matmul(&ortho.x)?;
+                (f_orth, total_energy, elec_energy, delta_e, max_diis_err)
             };
+            let eig = {
+                let _diag = quantum_types::stage_timers::scope(
+                    quantum_types::stage_timers::Stage::Diagonalization,
+                );
+                backend.symmetric_eigh(&f_orth)?
+            };
+            let (new_mo, new_density) = {
+                let _dens = quantum_types::stage_timers::scope(
+                    quantum_types::stage_timers::Stage::DensityBuild,
+                );
+                let new_mo = backend.matmul(&ortho.x, &eig.eigenvectors)?;
+                let new_density = build_closed_density(&new_mo, n_occ, backend)?;
+                (new_mo, new_density)
+            };
+            let rms_dp = rms_diff(&new_density, &density);
 
-            let fps = backend.matmul(&fock, &density)?.matmul(&one_e.overlap)?;
-            let err_ao = sub_mats(&fps, &fps.transpose());
-            let err_orth = ortho.x.transpose().matmul(&err_ao)?.matmul(&ortho.x)?;
-            let (maybe_f, max_diis_err) = diis.push_and_extrapolate(fock.clone(), err_orth);
-            let f_step = maybe_f.unwrap_or(fock);
+            let rec = ScfCycleRecord {
+                cycle,
+                electronic_energy_ha: elec_energy,
+                total_energy_ha: total_energy,
+                delta_energy_ha: delta_e,
+                rms_density_change: rms_dp,
+                max_diis_error: max_diis_err,
+            };
+            on_cycle(&rec);
+            cycles.push(rec);
 
-            let f_orth = backend
-                .matmul(&ortho.x.transpose(), &f_step)?
-                .matmul(&ortho.x)?;
-            (f_orth, total_energy, elec_energy, delta_e, max_diis_err)
-        };
-        let eig = {
-            let _diag = quantum_types::stage_timers::scope(
-                quantum_types::stage_timers::Stage::Diagonalization,
-            );
-            backend.symmetric_eigh(&f_orth)?
-        };
-        let (new_mo, new_density) = {
-            let _dens = quantum_types::stage_timers::scope(
-                quantum_types::stage_timers::Stage::DensityBuild,
-            );
-            let new_mo = backend.matmul(&ortho.x, &eig.eigenvectors)?;
-            let new_density = build_closed_density(&new_mo, n_occ, backend)?;
-            (new_mo, new_density)
-        };
-        let rms_dp = rms_diff(&new_density, &density);
+            eps = eig.eigenvalues;
+            mo = new_mo;
+            density = new_density;
+            prev_energy = total_energy;
+            final_xc_energy = e_xc;
+            final_ne_grid = ne_grid;
 
-        let rec = ScfCycleRecord {
-            cycle,
-            electronic_energy_ha: elec_energy,
-            total_energy_ha: total_energy,
-            delta_energy_ha: delta_e,
-            rms_density_change: rms_dp,
-            max_diis_error: max_diis_err,
-        };
-        on_cycle(&rec);
-        cycles.push(rec);
-
-        eps = eig.eigenvalues;
-        mo = new_mo;
-        density = new_density;
-        prev_energy = total_energy;
-        final_xc_energy = e_xc;
-        final_ne_grid = ne_grid;
-
-        if cycle > 1 && delta_e.abs() < config.energy_tol && rms_dp < config.density_rms_tol {
-            converged = true;
-            break;
+            if cycle > 1 && delta_e.abs() < config.energy_tol && rms_dp < config.density_rms_tol {
+                converged = true;
+                break;
+            }
+            if use_reuse
+                && (!total_energy.is_finite() || ((2..=4).contains(&cycle) && delta_e > 0.25))
+            {
+                diverged = true;
+                break;
+            }
         }
+
+        if use_reuse && (diverged || !converged) {
+            continue;
+        }
+        break;
     }
 
     if !converged {
@@ -403,18 +469,16 @@ where
     quantum_types::stage_timers::inc_grid(grid.points.len() as u64, pre_grid.batches.len() as u64);
     let e_nn = molecule.nuclear_repulsion_energy();
 
-    let p_sad = build_sad_density(molecule, basis, backend)?;
-    let mut pa = scale_mat(&p_sad, (n_alpha as f64) / (n_elec as f64));
-    let mut pb = scale_mat(&p_sad, (n_beta as f64) / (n_elec as f64));
+    let mut pa = Matrix64::zeros(n_basis, n_basis);
+    let mut pb = Matrix64::zeros(n_basis, n_basis);
 
     let mut eps_a = vec![0.0; n_indep];
     let mut eps_b = vec![0.0; n_indep];
     let mut ca = Matrix64::zeros(n_basis, n_indep);
     let mut cb = Matrix64::zeros(n_basis, n_indep);
-    let mut diis = DiisExtrapolator::new(config.diis_subspace);
-    let mut prev_energy = 0.0;
     let mut cycles = Vec::with_capacity(32);
     let mut converged = false;
+    let mut prev_energy = 0.0;
     let mut final_xc_energy = 0.0;
     let mut final_ne_grid = 0.0;
     let c_hf = config.functional.hf_exchange_fraction();
@@ -441,147 +505,221 @@ where
         _ => None,
     };
 
-    for cycle in 1..=config.max_cycles {
-        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-            return Err(EngineError::Numerical(
-                "calculation cancelled by caller".into(),
-            ));
-        }
-        quantum_types::stage_timers::inc_scf_cycles(1);
+    let try_reuse = config.reuse_guess.is_some() && scf_core::guess_reuse_enabled();
+    let attempts: &[bool] = if try_reuse { &[true, false] } else { &[false] };
 
-        let (j_a, k_a) = if let Some(ref cache) = eri_cache {
-            cache.contract_jk(basis, &pa)?
-        } else {
-            build_jk_direct(basis, &schwarz, &pa, config.eri_threshold)?
-        };
-        let (j_b, k_b) = if let Some(ref cache) = eri_cache {
-            cache.contract_jk(basis, &pb)?
-        } else {
-            build_jk_direct(basis, &schwarz, &pb, config.eri_threshold)?
-        };
-        let k_lr_ab = match rsh {
-            Some((omega, cx_sr, cx_lr)) if (cx_lr - cx_sr).abs() > 1.0e-15 => {
-                let (k_lr_a, k_lr_b) = if let Some(ref rsh_cache) = rsh_eri_cache {
-                    (
-                        rsh_cache.contract_jk(basis, &pa)?.1,
-                        rsh_cache.contract_jk(basis, &pb)?.1,
-                    )
-                } else {
-                    (
-                        build_k_lr_direct(basis, &schwarz, &pa, config.eri_threshold, omega)?,
-                        build_k_lr_direct(basis, &schwarz, &pb, config.eri_threshold, omega)?,
-                    )
+    for &use_reuse in attempts {
+        let projected = if use_reuse {
+            if let Some(ref reuse) = config.reuse_guess {
+                let pa_opt = scf_core::project_occupied_orbitals(
+                    &reuse.c_occ_alpha,
+                    &one_e.overlap,
+                    backend,
+                )?;
+                let pb_opt = match &reuse.c_occ_beta {
+                    Some(cb_occ) => {
+                        scf_core::project_occupied_orbitals(cb_occ, &one_e.overlap, backend)?
+                    }
+                    None if n_beta == 0 => Some(Matrix64::zeros(n_basis, 0)),
+                    None => None,
                 };
-                Some((cx_lr - cx_sr, k_lr_a, k_lr_b))
+                match (pa_opt, pb_opt) {
+                    (Some(ca_p), Some(cb_p)) => Some((
+                        backend.matmul(&ca_p, &ca_p.transpose())?,
+                        backend.matmul(&cb_p, &cb_p.transpose())?,
+                    )),
+                    _ => None,
+                }
+            } else {
+                None
             }
-            _ => None,
+        } else {
+            None
         };
-        let (e_xc, ne_grid, v_xca, v_xcb) =
-            evaluate_vxc_unrestricted_pre(&pre_grid, &pa, &pb, config.functional, backend)?;
-
-        let mut fa = Matrix64::zeros(n_basis, n_basis);
-        let mut fb = Matrix64::zeros(n_basis, n_basis);
-        let mut p_tot = Matrix64::zeros(n_basis, n_basis);
-        let mut e_one_coul_x = 0.0;
-        for r in 0..n_basis {
-            for c in 0..n_basis {
-                let pa_rc = pa.get(r, c);
-                let pb_rc = pb.get(r, c);
-                let pt_rc = pa_rc + pb_rc;
-                p_tot.set(r, c, pt_rc);
-                let h = one_e.core_hamiltonian.get(r, c);
-                let jt = j_a.get(r, c) + j_b.get(r, c);
-                let ka_lr = k_lr_ab.as_ref().map_or(0.0, |(d, ma, _)| d * ma.get(r, c));
-                let kb_lr = k_lr_ab.as_ref().map_or(0.0, |(d, _, mb)| d * mb.get(r, c));
-                let ka_eff = c_hf * k_a.get(r, c) + ka_lr;
-                let kb_eff = c_hf * k_b.get(r, c) + kb_lr;
-                e_one_coul_x += pt_rc * (h + 0.5 * jt) - 0.5 * (pa_rc * ka_eff + pb_rc * kb_eff);
-                fa.set(r, c, h + jt - ka_eff + v_xca.get(r, c));
-                fb.set(r, c, h + jt - kb_eff + v_xcb.get(r, c));
-            }
+        if use_reuse && projected.is_none() {
+            continue;
         }
+        (pa, pb) = match projected {
+            Some(pair) => pair,
+            None => {
+                let p_sad = build_sad_density(molecule, basis, backend)?;
+                (
+                    scale_mat(&p_sad, (n_alpha as f64) / (n_elec as f64)),
+                    scale_mat(&p_sad, (n_beta as f64) / (n_elec as f64)),
+                )
+            }
+        };
+        eps_a.fill(0.0);
+        eps_b.fill(0.0);
+        ca = Matrix64::zeros(n_basis, n_indep);
+        cb = Matrix64::zeros(n_basis, n_indep);
+        let mut diis = DiisExtrapolator::new(config.diis_subspace);
+        prev_energy = 0.0;
+        cycles.clear();
+        converged = false;
+        final_xc_energy = 0.0;
+        final_ne_grid = 0.0;
+        let mut diverged = false;
+        let max_attempt_cycles = if use_reuse && config.max_cycles > 32 {
+            32
+        } else {
+            config.max_cycles
+        };
 
-        let mut elec_energy = e_one_coul_x + e_xc;
-        if let Some(ext) = ext_pot {
-            let (e_ext, v_ext) = ext.evaluate(&to_row_major(&p_tot), n_basis)?;
-            elec_energy += e_ext;
-            let v_mat = Matrix64::from_row_major(n_basis, n_basis, &v_ext)?;
+        for cycle in 1..=max_attempt_cycles {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                return Err(EngineError::Numerical(
+                    "calculation cancelled by caller".into(),
+                ));
+            }
+            quantum_types::stage_timers::inc_scf_cycles(1);
+
+            let (j_a, k_a) = if let Some(ref cache) = eri_cache {
+                cache.contract_jk(basis, &pa)?
+            } else {
+                build_jk_direct(basis, &schwarz, &pa, config.eri_threshold)?
+            };
+            let (j_b, k_b) = if let Some(ref cache) = eri_cache {
+                cache.contract_jk(basis, &pb)?
+            } else {
+                build_jk_direct(basis, &schwarz, &pb, config.eri_threshold)?
+            };
+            let k_lr_ab = match rsh {
+                Some((omega, cx_sr, cx_lr)) if (cx_lr - cx_sr).abs() > 1.0e-15 => {
+                    let (k_lr_a, k_lr_b) = if let Some(ref rsh_cache) = rsh_eri_cache {
+                        (
+                            rsh_cache.contract_jk(basis, &pa)?.1,
+                            rsh_cache.contract_jk(basis, &pb)?.1,
+                        )
+                    } else {
+                        (
+                            build_k_lr_direct(basis, &schwarz, &pa, config.eri_threshold, omega)?,
+                            build_k_lr_direct(basis, &schwarz, &pb, config.eri_threshold, omega)?,
+                        )
+                    };
+                    Some((cx_lr - cx_sr, k_lr_a, k_lr_b))
+                }
+                _ => None,
+            };
+            let (e_xc, ne_grid, v_xca, v_xcb) =
+                evaluate_vxc_unrestricted_pre(&pre_grid, &pa, &pb, config.functional, backend)?;
+
+            let mut fa = Matrix64::zeros(n_basis, n_basis);
+            let mut fb = Matrix64::zeros(n_basis, n_basis);
+            let mut p_tot = Matrix64::zeros(n_basis, n_basis);
+            let mut e_one_coul_x = 0.0;
             for r in 0..n_basis {
                 for c in 0..n_basis {
-                    let v = v_mat.get(r, c);
-                    fa.set(r, c, fa.get(r, c) + v);
-                    fb.set(r, c, fb.get(r, c) + v);
+                    let pa_rc = pa.get(r, c);
+                    let pb_rc = pb.get(r, c);
+                    let pt_rc = pa_rc + pb_rc;
+                    p_tot.set(r, c, pt_rc);
+                    let h = one_e.core_hamiltonian.get(r, c);
+                    let jt = j_a.get(r, c) + j_b.get(r, c);
+                    let ka_lr = k_lr_ab.as_ref().map_or(0.0, |(d, ma, _)| d * ma.get(r, c));
+                    let kb_lr = k_lr_ab.as_ref().map_or(0.0, |(d, _, mb)| d * mb.get(r, c));
+                    let ka_eff = c_hf * k_a.get(r, c) + ka_lr;
+                    let kb_eff = c_hf * k_b.get(r, c) + kb_lr;
+                    e_one_coul_x +=
+                        pt_rc * (h + 0.5 * jt) - 0.5 * (pa_rc * ka_eff + pb_rc * kb_eff);
+                    fa.set(r, c, h + jt - ka_eff + v_xca.get(r, c));
+                    fb.set(r, c, h + jt - kb_eff + v_xcb.get(r, c));
                 }
             }
+
+            let mut elec_energy = e_one_coul_x + e_xc;
+            if let Some(ext) = ext_pot {
+                let (e_ext, v_ext) = ext.evaluate(&to_row_major(&p_tot), n_basis)?;
+                elec_energy += e_ext;
+                let v_mat = Matrix64::from_row_major(n_basis, n_basis, &v_ext)?;
+                for r in 0..n_basis {
+                    for c in 0..n_basis {
+                        let v = v_mat.get(r, c);
+                        fa.set(r, c, fa.get(r, c) + v);
+                        fb.set(r, c, fb.get(r, c) + v);
+                    }
+                }
+            }
+            let total_energy = elec_energy + e_nn;
+            let delta_e = if cycle == 1 {
+                elec_energy
+            } else {
+                total_energy - prev_energy
+            };
+
+            let err_a = ortho
+                .x
+                .transpose()
+                .matmul(&sub_mats(
+                    &backend.matmul(&fa, &pa)?.matmul(&one_e.overlap)?,
+                    &backend
+                        .matmul(&fa, &pa)?
+                        .matmul(&one_e.overlap)?
+                        .transpose(),
+                ))?
+                .matmul(&ortho.x)?;
+            let err_b = ortho
+                .x
+                .transpose()
+                .matmul(&sub_mats(
+                    &backend.matmul(&fb, &pb)?.matmul(&one_e.overlap)?,
+                    &backend
+                        .matmul(&fb, &pb)?
+                        .matmul(&one_e.overlap)?
+                        .transpose(),
+                ))?
+                .matmul(&ortho.x)?;
+
+            let (maybe_f, max_diis_err) =
+                diis.push_and_extrapolate(stack_vert(&fa, &fb), stack_vert(&err_a, &err_b));
+            let (fa_s, fb_s) = match maybe_f {
+                Some(ref st) => split_vert(st, n_basis),
+                None => (fa, fb),
+            };
+
+            let (ea, new_ca) = solve_one(&fa_s, &ortho.x, backend)?;
+            let (eb, new_cb) = solve_one(&fb_s, &ortho.x, backend)?;
+            let new_pa = build_occ_dens(&new_ca, n_alpha, backend)?;
+            let new_pb = build_occ_dens(&new_cb, n_beta, backend)?;
+            let rms_dp = 0.5 * (rms_diff(&new_pa, &pa) + rms_diff(&new_pb, &pb));
+
+            let rec = ScfCycleRecord {
+                cycle,
+                electronic_energy_ha: elec_energy,
+                total_energy_ha: total_energy,
+                delta_energy_ha: delta_e,
+                rms_density_change: rms_dp,
+                max_diis_error: max_diis_err,
+            };
+            on_cycle(&rec);
+            cycles.push(rec);
+
+            eps_a = ea;
+            eps_b = eb;
+            ca = new_ca;
+            cb = new_cb;
+            pa = new_pa;
+            pb = new_pb;
+            prev_energy = total_energy;
+            final_xc_energy = e_xc;
+            final_ne_grid = ne_grid;
+
+            if cycle > 1 && delta_e.abs() < config.energy_tol && rms_dp < config.density_rms_tol {
+                converged = true;
+                break;
+            }
+            if use_reuse
+                && (!total_energy.is_finite() || ((2..=4).contains(&cycle) && delta_e > 0.25))
+            {
+                diverged = true;
+                break;
+            }
         }
-        let total_energy = elec_energy + e_nn;
-        let delta_e = if cycle == 1 {
-            elec_energy
-        } else {
-            total_energy - prev_energy
-        };
 
-        let err_a = ortho
-            .x
-            .transpose()
-            .matmul(&sub_mats(
-                &backend.matmul(&fa, &pa)?.matmul(&one_e.overlap)?,
-                &backend
-                    .matmul(&fa, &pa)?
-                    .matmul(&one_e.overlap)?
-                    .transpose(),
-            ))?
-            .matmul(&ortho.x)?;
-        let err_b = ortho
-            .x
-            .transpose()
-            .matmul(&sub_mats(
-                &backend.matmul(&fb, &pb)?.matmul(&one_e.overlap)?,
-                &backend
-                    .matmul(&fb, &pb)?
-                    .matmul(&one_e.overlap)?
-                    .transpose(),
-            ))?
-            .matmul(&ortho.x)?;
-
-        let (maybe_f, max_diis_err) =
-            diis.push_and_extrapolate(stack_vert(&fa, &fb), stack_vert(&err_a, &err_b));
-        let (fa_s, fb_s) = match maybe_f {
-            Some(ref st) => split_vert(st, n_basis),
-            None => (fa, fb),
-        };
-
-        let (ea, new_ca) = solve_one(&fa_s, &ortho.x, backend)?;
-        let (eb, new_cb) = solve_one(&fb_s, &ortho.x, backend)?;
-        let new_pa = build_occ_dens(&new_ca, n_alpha, backend)?;
-        let new_pb = build_occ_dens(&new_cb, n_beta, backend)?;
-        let rms_dp = 0.5 * (rms_diff(&new_pa, &pa) + rms_diff(&new_pb, &pb));
-
-        let rec = ScfCycleRecord {
-            cycle,
-            electronic_energy_ha: elec_energy,
-            total_energy_ha: total_energy,
-            delta_energy_ha: delta_e,
-            rms_density_change: rms_dp,
-            max_diis_error: max_diis_err,
-        };
-        on_cycle(&rec);
-        cycles.push(rec);
-
-        eps_a = ea;
-        eps_b = eb;
-        ca = new_ca;
-        cb = new_cb;
-        pa = new_pa;
-        pb = new_pb;
-        prev_energy = total_energy;
-        final_xc_energy = e_xc;
-        final_ne_grid = ne_grid;
-
-        if cycle > 1 && delta_e.abs() < config.energy_tol && rms_dp < config.density_rms_tol {
-            converged = true;
-            break;
+        if use_reuse && (diverged || !converged) {
+            continue;
         }
+        break;
     }
 
     if !converged {
