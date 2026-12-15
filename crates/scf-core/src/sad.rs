@@ -128,6 +128,8 @@ fn compute_spherical_atom_density(
             }
         }
 
+        let _setup =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::SetupAndBasis);
         let f_orth = backend
             .matmul(&ortho.x.transpose(), &fock)?
             .matmul(&ortho.x)?;

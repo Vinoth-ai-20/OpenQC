@@ -527,6 +527,9 @@ pub fn execute_multi_step_deck_with_options(
                         counters.scf_cycle = cyc.cycle;
                         counters.cumulative_scf_cycles += 1;
                         if let Some(lw) = &log_writer {
+                            let _io = quantum_types::stage_timers::scope(
+                                quantum_types::stage_timers::Stage::IoAndLogging,
+                            );
                             lw.write_line(format!(
                                 "  SCF Cycle {:>3}: E = {:18.12} Eh | dE = {:10.3e} | RMS(dP) = {:9.2e}",
                                 cyc.cycle,

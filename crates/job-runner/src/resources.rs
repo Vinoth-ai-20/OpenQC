@@ -81,10 +81,15 @@ impl RuntimeResourceBudget {
 
     /// Execute `f` inside a scoped `rayon` thread pool sized to `self.effective_threads`.
     pub fn run_in_thread_pool<T: Send>(&self, f: impl FnOnce() -> Result<T> + Send) -> Result<T> {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(self.effective_threads)
-            .build()
-            .map_err(|e| EngineError::Io(format!("failed to build rayon thread pool: {e}")))?;
+        let pool = {
+            let _setup = quantum_types::stage_timers::scope(
+                quantum_types::stage_timers::Stage::SetupAndBasis,
+            );
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(self.effective_threads)
+                .build()
+                .map_err(|e| EngineError::Io(format!("failed to build rayon thread pool: {e}")))?
+        };
         pool.install(f)
     }
 }
