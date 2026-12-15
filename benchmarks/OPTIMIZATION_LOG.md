@@ -112,6 +112,49 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 | `water_rhf_sp` | `0.3380` | `0.0868` | `0.0136` | `3.89×` | `0.2828 -> 0.0177` *(target `< 0.1s`)* | `0.2607 -> 0.0013` |
 | `water_rhf_freq` | `2.1297` | `0.9568` | `0.0558` | `2.23×` | `1.6515 -> 0.4159` | `1.2782 -> 0.1273` |
 
+---
+
+## Step J — ERI Kernel (Shell-Pair Data, Tabulated Taylor Boys, & Hermite Specialization)
+
+- **Commit:** Step J (parent `34f2cf6`)
+- **Changes:** Replaced per-quartet Boys evaluation with a 6th-order tabulated Taylor interpolation ($\Delta T = 1/16$, 577 points) + downward recurrence + asymptotic expansion (`boys.rs`, keeping `boys_array_ref` under `#[cfg(test)]`); added precomputed `ShellPairTable` / `ShellPairData` (Hermite $E$ coefficients, product centers, norms, radial bounds), primitive-pair screening, and `(ss|ss)`, `(ps|ss)`/`(sp|ss)`, and `(AB|ss)` fast paths (`two_electron.rs`, wired into `InCoreEriCache::try_build` and `build_jk_direct_omega`); specialized `HermiteCoulombTable::compute_scaled_into` for $l_{\max} \le 3$ without vector zero-fills (`hermite.rs`).
+- **Tests:** `boys_matches_reference_across_full_range` ($\le 10^{-14}$ rel across $[0, 2000]$), `eri_new_vs_old_kernel_parity` ($\le 10^{-13}$ up to `d` shells on water, benzene, CH3, conventional and `erf`), `validation-runner --slow`: 41 passed, 0 failed.
+
+| Case | Before (`3b1a867`, s) | After Step J (s) | Spread (s) | Speedup | ERI Stage (Before -> After, s) | ERI Cache Build (Before -> After, s) |
+|---|---:|---:|---:|---:|---:|---:|
+| `benzene_rhf_sp_t1` (1T) | `17.0201` | `5.8974` | `0.4982` | `2.89×` | `16.6710 -> 5.8030` | `13.3972 -> 2.8828` *(target `<= 6s`)* |
+| `benzene_rhf_sp` (12T) | `3.2474` | `1.4061` | `0.3593` | `2.31×` | `3.0815 -> 1.2621` | `2.3793 -> 0.5897` |
+| `benzene_b3lyp_sp` (12T) | `8.6362` | `6.1608` | `0.2385` | `1.40×` | `3.0816 -> 1.2861` | `2.4699 -> 0.6327` |
+| `glycine_b3lyp_sp` (12T) | `5.7734` | `6.3619` *(no change vs 0.9974s spread)* | `0.6013` | `0.91×` | `1.8701 -> 1.0546` | `1.0695 -> 0.2483` |
+
+### Per-Class ERI Kernel Profile (`benzene` / 6-31G(d), single-threaded)
+
+| Class | Quartets | Before (`us/q`) | After Step J (`us/q`) | Speedup |
+|---|---:|---:|---:|---:|
+| `(0000)` | 96,747 | `11.317` | `0.442` | `25.60×` |
+| `(1000)` | 159,240 | `15.265` | `1.768` | `8.63×` |
+| `(1010)` | 64,959 | `19.095` | `3.740` | `5.11×` |
+| `(1100)` | 34,782 | `23.096` | `4.843` | `4.77×` |
+| `(1110)` | 28,080 | `26.142` | `7.715` | `3.39×` |
+| `(1111)` | 3,081 | `32.067` | `18.995` | `1.69×` |
+| `(2000)` | 78,768 | `15.948` | `2.547` | `6.26×` |
+| `(2010)` | 64,608 | `17.802` | `4.146` | `4.29×` |
+| `(2011)` | 14,040 | `22.385` | `10.556` | `2.12×` |
+| `(2020)` | 16,020 | `14.886` | `6.143` | `2.42×` |
+| `(2100)` | 31,992 | `26.947` | `5.865` | `4.59×` |
+| `(2110)` | 25,920 | `28.683` | `11.130` | `2.58×` |
+| `(2111)` | 5,616 | `32.109` | `19.946` | `1.61×` |
+| `(2120)` | 12,960 | `23.158` | `11.996` | `1.93×` |
+| `(2121)` | 2,628 | `30.029` | `21.205` | `1.42×` |
+| `(2200)` | 9,285 | `31.049` | `7.703` | `4.03×` |
+| `(2210)` | 7,560 | `31.966` | `11.696` | `2.73×` |
+| `(2211)` | 1,638 | `31.986` | `19.853` | `1.61×` |
+| `(2220)` | 3,780 | `24.861` | `12.623` | `1.97×` |
+| `(2221)` | 1,512 | `28.512` | `20.676` | `1.38×` |
+| `(2222)` | 231 | `27.471` | `20.500` | `1.34×` |
+| **TOTAL** | **663,447** | **18.467 (`12.252s`)** | **4.222 (`2.801s`)** | **4.37×** |
+
+
 
 
 

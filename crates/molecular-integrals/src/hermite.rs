@@ -181,21 +181,99 @@ impl HermiteCoulombTable {
         scratch: &mut HermiteRScratch,
     ) -> usize {
         let dim = l_max + 1;
+        let r0_len = dim * dim * dim;
+        if scratch.r0.len() < r0_len {
+            scratch.r0.resize(r0_len, 0.0);
+        }
+
+        let r2 = pc[0] * pc[0] + pc[1] * pc[1] + pc[2] * pc[2];
+        if l_max <= 3 {
+            let mut f = [0.0_f64; 4];
+            boys_array(l_max, p * r2, &mut f[..=l_max]);
+            let a = -2.0 * p;
+            let s0 = scale * f[0];
+            if l_max == 0 {
+                scratch.r0[0] = s0;
+                return 1;
+            }
+            let s1 = scale * a * f[1];
+            let x = pc[0];
+            let y = pc[1];
+            let z = pc[2];
+            if l_max == 1 {
+                // dim = 2: idx = (t * 2 + u) * 2 + v
+                let r = &mut scratch.r0;
+                r[0] = s0;
+                r[1] = z * s1;
+                r[2] = y * s1;
+                r[4] = x * s1;
+                return 2;
+            }
+            let s2 = scale * a * a * f[2];
+            let xx = x * x;
+            let yy = y * y;
+            let zz = z * z;
+            if l_max == 2 {
+                // dim = 3: idx = (t * 3 + u) * 3 + v
+                let r = &mut scratch.r0;
+                r[0] = s0;
+                r[1] = z * s1;
+                r[2] = zz * s2 + s1;
+                r[3] = y * s1;
+                r[4] = y * z * s2;
+                r[6] = yy * s2 + s1;
+                r[9] = x * s1;
+                r[10] = x * z * s2;
+                r[12] = x * y * s2;
+                r[18] = xx * s2 + s1;
+                return 3;
+            }
+            // l_max == 3, dim = 4: idx = (t * 4 + u) * 4 + v
+            let s3 = scale * a * a * a * f[3];
+            let xx_s3_s2 = xx * s3 + s2;
+            let yy_s3_s2 = yy * s3 + s2;
+            let zz_s3_s2 = zz * s3 + s2;
+            let r = &mut scratch.r0;
+            r[0] = s0;
+            r[1] = z * s1;
+            r[2] = zz * s2 + s1;
+            r[3] = z * zz_s3_s2 + 2.0 * z * s2;
+            r[4] = y * s1;
+            r[5] = y * z * s2;
+            r[6] = y * zz_s3_s2;
+            r[8] = yy * s2 + s1;
+            r[9] = z * yy_s3_s2;
+            r[12] = y * yy_s3_s2 + 2.0 * y * s2;
+            r[16] = x * s1;
+            r[17] = x * z * s2;
+            r[18] = x * zz_s3_s2;
+            r[20] = x * y * s2;
+            r[21] = x * y * z * s3;
+            r[24] = x * yy_s3_s2;
+            r[32] = xx * s2 + s1;
+            r[33] = z * xx_s3_s2;
+            r[36] = y * xx_s3_s2;
+            r[48] = x * xx_s3_s2 + 2.0 * x * s2;
+            return 4;
+        }
+
         let stride_m = 1;
         let stride_v = dim * stride_m;
         let stride_u = dim * stride_v;
         let stride_t = dim * stride_u;
-        scratch.table.clear();
-        scratch.table.resize(dim * stride_t, 0.0);
+        let table_len = dim * stride_t;
+        if scratch.table.len() < table_len {
+            scratch.table.resize(table_len, 0.0);
+        }
         let table = &mut scratch.table;
 
         let idx =
             |t: usize, u: usize, v: usize, m: usize| t * stride_t + u * stride_u + v * stride_v + m;
 
-        let r2 = pc[0] * pc[0] + pc[1] * pc[1] + pc[2] * pc[2];
-        scratch.f_vals.clear();
-        scratch.f_vals.resize(l_max + 1, 0.0);
-        boys_array(l_max, p * r2, &mut scratch.f_vals);
+        if scratch.f_vals.len() < dim {
+            scratch.f_vals.resize(dim, 0.0);
+        }
+        boys_array(l_max, p * r2, &mut scratch.f_vals[..dim]);
 
         let mut neg_2p_pow = scale;
         for m in 0..=l_max {
@@ -241,8 +319,6 @@ impl HermiteCoulombTable {
         }
 
         // Compact only m=0 slice for fast lookups
-        scratch.r0.clear();
-        scratch.r0.resize(dim * dim * dim, 0.0);
         for t in 0..=l_max {
             for u in 0..=(l_max - t) {
                 for v in 0..=(l_max - t - u) {

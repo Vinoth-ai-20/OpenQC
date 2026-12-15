@@ -6,6 +6,7 @@ use linear_algebra::Matrix64;
 use quantum_types::Result;
 use rayon::prelude::*;
 
+use crate::boys::{boys_array, boys0};
 use crate::hermite::{HermiteCoulombTable, HermiteRScratch, hermite_e_1d_into};
 use crate::spherical::cartesian_to_spherical_matrix;
 
@@ -109,6 +110,508 @@ pub fn shell_quartet_eri_omega(
     let mut scratch = EriScratch::default();
     let out = shell_quartet_eri_omega_into(sa, sb, sc, sd, omega, &mut scratch)?;
     Ok(out.to_vec())
+}
+
+const TWO_PI_25: f64 = 34.986_836_655_249_726; // 2 * pi^(5/2)
+
+#[derive(Clone)]
+struct PrimPairData {
+    p: f64,
+    inv_p: f64,
+    px: f64,
+    py: f64,
+    pz: f64,
+    ss_w: f64,
+    bound: f64,
+    ex: Vec<f64>,
+    ey: Vec<f64>,
+    ez: Vec<f64>,
+    norms: Vec<f64>,
+}
+
+struct ShellPairData {
+    la: usize,
+    lb: usize,
+    nca: usize,
+    ncb: usize,
+    j_dim: usize,
+    t_dim: usize,
+    tuples_a: Vec<[u8; 3]>,
+    tuples_b: Vec<[u8; 3]>,
+    prims: Vec<PrimPairData>,
+}
+
+struct ShellPairTable {
+    n_shells: usize,
+    pairs: Vec<ShellPairData>,
+}
+
+impl ShellPairTable {
+    fn build(basis: &BasisSet) -> Self {
+        let ns = basis.shells.len();
+        let mut idx_pairs = Vec::with_capacity(ns * (ns + 1) / 2);
+        for i in 0..ns {
+            for j in 0..=i {
+                idx_pairs.push((i, j));
+            }
+        }
+        let pairs: Vec<ShellPairData> = idx_pairs
+            .into_par_iter()
+            .map(|(i, j)| build_shell_pair_data(&basis.shells[i], &basis.shells[j]))
+            .collect();
+        Self {
+            n_shells: ns,
+            pairs,
+        }
+    }
+
+    #[inline]
+    fn get(&self, i: usize, j: usize) -> &ShellPairData {
+        debug_assert!(i >= j && i < self.n_shells);
+        &self.pairs[i * (i + 1) / 2 + j]
+    }
+}
+
+fn build_shell_pair_data(sa: &ContractedShell, sb: &ContractedShell) -> ShellPairData {
+    let la = sa.angular_momentum.0 as usize;
+    let lb = sb.angular_momentum.0 as usize;
+    let tuples_a = cartesian_tuples(sa.angular_momentum.0);
+    let tuples_b = cartesian_tuples(sb.angular_momentum.0);
+    let nca = tuples_a.len();
+    let ncb = tuples_b.len();
+    let a_pos = sa.center_bohr.0;
+    let b_pos = sb.center_bohr.0;
+    let j_dim = lb + 1;
+    let t_dim = la + lb + 1;
+    let mut prims = Vec::with_capacity(sa.primitives.len() * sb.primitives.len());
+    let mut ex_buf = Vec::new();
+    let mut ey_buf = Vec::new();
+    let mut ez_buf = Vec::new();
+
+    for pa in &sa.primitives {
+        for pb in &sb.primitives {
+            let p = pa.exponent + pb.exponent;
+            let inv_p = 1.0 / p;
+            let px = (pa.exponent * a_pos[0] + pb.exponent * b_pos[0]) * inv_p;
+            let py = (pa.exponent * a_pos[1] + pb.exponent * b_pos[1]) * inv_p;
+            let pz = (pa.exponent * a_pos[2] + pb.exponent * b_pos[2]) * inv_p;
+            hermite_e_1d_into(
+                la,
+                lb,
+                pa.exponent,
+                pb.exponent,
+                a_pos[0],
+                b_pos[0],
+                &mut ex_buf,
+            );
+            hermite_e_1d_into(
+                la,
+                lb,
+                pa.exponent,
+                pb.exponent,
+                a_pos[1],
+                b_pos[1],
+                &mut ey_buf,
+            );
+            hermite_e_1d_into(
+                la,
+                lb,
+                pa.exponent,
+                pb.exponent,
+                a_pos[2],
+                b_pos[2],
+                &mut ez_buf,
+            );
+
+            let wab = pa.coefficient * pb.coefficient;
+            let mut norms = Vec::with_capacity(nca * ncb);
+            let mut max_w = 0.0_f64;
+            for &[ax, ay, az] in &tuples_a {
+                let na = cartesian_normalization(pa.exponent, ax, ay, az);
+                for &[bx, by, bz] in &tuples_b {
+                    let nb = cartesian_normalization(pb.exponent, bx, by, bz);
+                    let w = wab * na * nb;
+                    norms.push(w);
+                    max_w = max_w.max(w.abs());
+                }
+            }
+            let max_ex = ex_buf.iter().fold(0.0_f64, |m, &v| m.max(v.abs()));
+            let max_ey = ey_buf.iter().fold(0.0_f64, |m, &v| m.max(v.abs()));
+            let max_ez = ez_buf.iter().fold(0.0_f64, |m, &v| m.max(v.abs()));
+            let scale_l = (1.0 + p).powi(((la + lb) as i32) / 2 + 1);
+            let bound = max_w * max_ex * max_ey * max_ez * inv_p * scale_l;
+            let ss_w = if la == 0 && lb == 0 {
+                norms[0] * ex_buf[0] * ey_buf[0] * ez_buf[0]
+            } else {
+                0.0
+            };
+            prims.push(PrimPairData {
+                p,
+                inv_p,
+                px,
+                py,
+                pz,
+                ss_w,
+                bound,
+                ex: ex_buf.clone(),
+                ey: ey_buf.clone(),
+                ez: ez_buf.clone(),
+                norms,
+            });
+        }
+    }
+
+    ShellPairData {
+        la,
+        lb,
+        nca,
+        ncb,
+        j_dim,
+        t_dim,
+        tuples_a,
+        tuples_b,
+        prims,
+    }
+}
+
+/// Fast shell-quartet evaluation using precomputed [`ShellPairData`], tabulated Boys,
+/// primitive-pair screening, and specialized `(ss|ss)` and `(AB|ss)` kernels.
+#[allow(clippy::too_many_arguments)]
+fn shell_quartet_from_pairs_into<'a>(
+    sa: &ContractedShell,
+    sb: &ContractedShell,
+    sc: &ContractedShell,
+    sd: &ContractedShell,
+    pair_ab: &ShellPairData,
+    pair_cd: &ShellPairData,
+    omega: Option<f64>,
+    scratch: &'a mut EriScratch,
+) -> Result<&'a [f64]> {
+    let nca = pair_ab.nca;
+    let ncb = pair_ab.ncb;
+    let ncc = pair_cd.nca;
+    let ncd = pair_cd.ncb;
+    let n_cart = nca * ncb * ncc * ncd;
+    scratch.cart.clear();
+    scratch.cart.resize(n_cart, 0.0);
+
+    let la = pair_ab.la;
+    let lb = pair_ab.lb;
+    let lc = pair_cd.la;
+    let ld = pair_cd.lb;
+
+    if la == 0 && lb == 0 && lc == 0 && ld == 0 {
+        let mut sum = 0.0_f64;
+        for ab in &pair_ab.prims {
+            for cd in &pair_cd.prims {
+                if ab.bound * cd.bound < 1.0e-18 {
+                    continue;
+                }
+                let pq = ab.p + cd.p;
+                let pre = TWO_PI_25 * ab.inv_p * cd.inv_p / pq.sqrt();
+                let rho = ab.p * cd.p / pq;
+                let dx = ab.px - cd.px;
+                let dy = ab.py - cd.py;
+                let dz = ab.pz - cd.pz;
+                let d2 = dx * dx + dy * dy + dz * dz;
+                let f0 = match omega {
+                    None => boys0(rho * d2),
+                    Some(w) => {
+                        let w2 = w * w;
+                        let s = w2 / (w2 + rho);
+                        boys0(rho * d2 * s) * s.sqrt()
+                    }
+                };
+                sum += ab.ss_w * cd.ss_w * pre * f0;
+            }
+        }
+        scratch.cart[0] = sum;
+        return Ok(&scratch.cart);
+    }
+
+    let l_ab = la + lb;
+    let l_cd = lc + ld;
+    let l_tot = l_ab + l_cd;
+
+    // Specialized fast path for (ps|ss) and (sp|ss): l_ab == 1 && l_cd == 0
+    if l_ab == 1 && l_cd == 0 {
+        let jab = pair_ab.j_dim;
+        let tab = pair_ab.t_dim;
+        let mut f_buf = [0.0_f64; 2];
+        for ab in &pair_ab.prims {
+            let ex0 = ab.ex[0];
+            let ey0 = ab.ey[0];
+            let ez0 = ab.ez[0];
+            let (e1x0, e1x1, e1y0, e1y1, e1z0, e1z1) = if la == 1 {
+                (
+                    ab.ex[jab * tab],
+                    ab.ex[jab * tab + 1],
+                    ab.ey[jab * tab],
+                    ab.ey[jab * tab + 1],
+                    ab.ez[jab * tab],
+                    ab.ez[jab * tab + 1],
+                )
+            } else {
+                (
+                    ab.ex[tab],
+                    ab.ex[tab + 1],
+                    ab.ey[tab],
+                    ab.ey[tab + 1],
+                    ab.ez[tab],
+                    ab.ez[tab + 1],
+                )
+            };
+            let w0 = ab.norms[0] * ey0 * ez0;
+            let w1 = ab.norms[1] * ex0 * ez0;
+            let w2 = ab.norms[2] * ex0 * ey0;
+            for cd in &pair_cd.prims {
+                let pq = ab.p + cd.p;
+                let prefactor = TWO_PI_25 * ab.inv_p * cd.inv_p / pq.sqrt();
+                if ab.bound * cd.bound * prefactor < 1.0e-16 {
+                    continue;
+                }
+                let rho = ab.p * cd.p / pq;
+                let dx = ab.px - cd.px;
+                let dy = ab.py - cd.py;
+                let dz = ab.pz - cd.pz;
+                let d2 = dx * dx + dy * dy + dz * dz;
+                let (r000, r100, r010, r001) = match omega {
+                    None => {
+                        boys_array(1, rho * d2, &mut f_buf);
+                        let m2r = -2.0 * rho * f_buf[1];
+                        (f_buf[0], dx * m2r, dy * m2r, dz * m2r)
+                    }
+                    Some(w) => {
+                        let w2_om = w * w;
+                        let denom = rho + w2_om;
+                        let p_eff = rho * w2_om / denom;
+                        let scale = (w2_om / denom).sqrt();
+                        boys_array(1, p_eff * d2, &mut f_buf);
+                        let m2r = -2.0 * p_eff * scale * f_buf[1];
+                        (scale * f_buf[0], dx * m2r, dy * m2r, dz * m2r)
+                    }
+                };
+                let wcd = cd.ss_w * prefactor;
+                scratch.cart[0] += wcd * w0 * (e1x0 * r000 + e1x1 * r100);
+                scratch.cart[1] += wcd * w1 * (e1y0 * r000 + e1y1 * r010);
+                scratch.cart[2] += wcd * w2 * (e1z0 * r000 + e1z1 * r001);
+            }
+        }
+        return Ok(&scratch.cart);
+    }
+
+    if l_cd == 0 {
+        let jab = pair_ab.j_dim;
+        let tab = pair_ab.t_dim;
+        for ab in &pair_ab.prims {
+            for cd in &pair_cd.prims {
+                let pq = ab.p + cd.p;
+                let prefactor = TWO_PI_25 * ab.inv_p * cd.inv_p / pq.sqrt();
+                if ab.bound * cd.bound * prefactor < 1.0e-16 {
+                    continue;
+                }
+                let rho = ab.p * cd.p / pq;
+                let p_minus_q = [ab.px - cd.px, ab.py - cd.py, ab.pz - cd.pz];
+                let r_dim = match omega {
+                    Some(w) => HermiteCoulombTable::compute_erf_attenuated_into(
+                        l_tot,
+                        rho,
+                        p_minus_q,
+                        w,
+                        &mut scratch.r_scratch,
+                    ),
+                    None => HermiteCoulombTable::compute_into(
+                        l_tot,
+                        rho,
+                        p_minus_q,
+                        &mut scratch.r_scratch,
+                    ),
+                };
+                let wabcd = cd.ss_w * prefactor;
+                let r_data = &scratch.r_scratch.r0;
+                for (ia, &[ax, ay, az]) in pair_ab.tuples_a.iter().enumerate() {
+                    let ax = ax as usize;
+                    let ay = ay as usize;
+                    let az = az as usize;
+                    for (ib, &[bx, by, bz]) in pair_ab.tuples_b.iter().enumerate() {
+                        let wab_norm = ab.norms[ia * ncb + ib] * wabcd;
+                        if wab_norm.abs() < 1.0e-22 {
+                            continue;
+                        }
+                        let bx = bx as usize;
+                        let by = by as usize;
+                        let bz = bz as usize;
+                        let mut sum = 0.0_f64;
+                        for t in 0..=(ax + bx) {
+                            let et = wab_norm * ab.ex[(ax * jab + bx) * tab + t];
+                            if et.abs() < 1.0e-22 {
+                                continue;
+                            }
+                            for u in 0..=(ay + by) {
+                                let etu = et * ab.ey[(ay * jab + by) * tab + u];
+                                if etu.abs() < 1.0e-22 {
+                                    continue;
+                                }
+                                let r_row = (t * r_dim + u) * r_dim;
+                                for v in 0..=(az + bz) {
+                                    sum +=
+                                        etu * ab.ez[(az * jab + bz) * tab + v] * r_data[r_row + v];
+                                }
+                            }
+                        }
+                        scratch.cart[ia * ncb + ib] += sum;
+                    }
+                }
+            }
+        }
+    } else {
+        let jab = pair_ab.j_dim;
+        let tab = pair_ab.t_dim;
+        let jcd = pair_cd.j_dim;
+        let tcd = pair_cd.t_dim;
+        let dim_ab = l_ab + 1;
+        let cd_len = ncc * ncd * dim_ab * dim_ab * dim_ab;
+
+        for ab in &pair_ab.prims {
+            for cd in &pair_cd.prims {
+                let pq = ab.p + cd.p;
+                let prefactor = TWO_PI_25 * ab.inv_p * cd.inv_p / pq.sqrt();
+                if ab.bound * cd.bound * prefactor < 1.0e-16 {
+                    continue;
+                }
+                let rho = ab.p * cd.p / pq;
+                let p_minus_q = [ab.px - cd.px, ab.py - cd.py, ab.pz - cd.pz];
+                let r_dim = match omega {
+                    Some(w) => HermiteCoulombTable::compute_erf_attenuated_into(
+                        l_tot,
+                        rho,
+                        p_minus_q,
+                        w,
+                        &mut scratch.r_scratch,
+                    ),
+                    None => HermiteCoulombTable::compute_into(
+                        l_tot,
+                        rho,
+                        p_minus_q,
+                        &mut scratch.r_scratch,
+                    ),
+                };
+
+                if scratch.cd_terms.len() < cd_len {
+                    scratch.cd_terms.resize(cd_len, 0.0);
+                }
+                scratch.cd_terms[..cd_len].fill(0.0);
+                let r_data = &scratch.r_scratch.r0;
+                for (ic, &[cx, cy, cz]) in pair_cd.tuples_a.iter().enumerate() {
+                    let cx = cx as usize;
+                    let cy = cy as usize;
+                    let cz = cz as usize;
+                    for (id, &[dx, dy, dz]) in pair_cd.tuples_b.iter().enumerate() {
+                        let wcd_norm = prefactor * cd.norms[ic * ncd + id];
+                        let base_cd = (ic * ncd + id) * dim_ab * dim_ab * dim_ab;
+                        let dx = dx as usize;
+                        let dy = dy as usize;
+                        let dz = dz as usize;
+                        for tau in 0..=(cx + dx) {
+                            let sign_t = if tau % 2 == 0 { 1.0 } else { -1.0 };
+                            let etau = sign_t * cd.ex[(cx * jcd + dx) * tcd + tau];
+                            if etau.abs() < 1.0e-22 {
+                                continue;
+                            }
+                            for nu in 0..=(cy + dy) {
+                                let sign_u = if nu % 2 == 0 { 1.0 } else { -1.0 };
+                                let enu = sign_u * cd.ey[(cy * jcd + dy) * tcd + nu];
+                                if enu.abs() < 1.0e-22 {
+                                    continue;
+                                }
+                                for phi in 0..=(cz + dz) {
+                                    let sign_v = if phi % 2 == 0 { 1.0 } else { -1.0 };
+                                    let w_herm = wcd_norm
+                                        * etau
+                                        * enu
+                                        * sign_v
+                                        * cd.ez[(cz * jcd + dz) * tcd + phi];
+                                    if w_herm.abs() < 1.0e-20 {
+                                        continue;
+                                    }
+                                    for t in 0..=l_ab {
+                                        for u in 0..=(l_ab - t) {
+                                            let r_off =
+                                                ((t + tau) * r_dim + (u + nu)) * r_dim + phi;
+                                            let c_off = base_cd + (t * dim_ab + u) * dim_ab;
+                                            for v in 0..=(l_ab - t - u) {
+                                                scratch.cd_terms[c_off + v] +=
+                                                    w_herm * r_data[r_off + v];
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                for (ia, &[ax, ay, az]) in pair_ab.tuples_a.iter().enumerate() {
+                    let ax = ax as usize;
+                    let ay = ay as usize;
+                    let az = az as usize;
+                    for (ib, &[bx, by, bz]) in pair_ab.tuples_b.iter().enumerate() {
+                        let wab_norm = ab.norms[ia * ncb + ib];
+                        let ab_stride = (ia * ncb + ib) * ncc * ncd;
+                        let bx = bx as usize;
+                        let by = by as usize;
+                        let bz = bz as usize;
+                        for t in 0..=(ax + bx) {
+                            let et = wab_norm * ab.ex[(ax * jab + bx) * tab + t];
+                            if et.abs() < 1.0e-22 {
+                                continue;
+                            }
+                            for u in 0..=(ay + by) {
+                                let etu = et * ab.ey[(ay * jab + by) * tab + u];
+                                if etu.abs() < 1.0e-22 {
+                                    continue;
+                                }
+                                for v in 0..=(az + bz) {
+                                    let etuv = etu * ab.ez[(az * jab + bz) * tab + v];
+                                    if etuv.abs() < 1.0e-20 {
+                                        continue;
+                                    }
+                                    let tuv_off = (t * dim_ab + u) * dim_ab + v;
+                                    for icd in 0..(ncc * ncd) {
+                                        let c_off = icd * dim_ab * dim_ab * dim_ab + tuv_off;
+                                        scratch.cart[ab_stride + icd] +=
+                                            etuv * scratch.cd_terms[c_off];
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let needs = [
+        sa.is_spherical && sa.angular_momentum.0 >= 2,
+        sb.is_spherical && sb.angular_momentum.0 >= 2,
+        sc.is_spherical && sc.angular_momentum.0 >= 2,
+        sd.is_spherical && sd.angular_momentum.0 >= 2,
+    ];
+    if !needs[0] && !needs[1] && !needs[2] && !needs[3] {
+        return Ok(&scratch.cart);
+    }
+    scratch.sph_out = transform_quartet_if_spherical(
+        sa,
+        sb,
+        sc,
+        sd,
+        nca,
+        ncb,
+        ncc,
+        ncd,
+        std::mem::take(&mut scratch.cart),
+    )?;
+    Ok(&scratch.sph_out)
 }
 
 /// Evaluate shell quartet $(AB|CD)$ into `scratch` without per-quartet heap allocations.
@@ -635,6 +1138,7 @@ fn build_jk_direct_omega(
             }
         }
     }
+    let pair_table = ShellPairTable::build(basis);
     let computed = quartets.len() as u64;
     let screened = total_8fold.saturating_sub(computed);
     quantum_types::stage_timers::inc_eri_quartets(total_8fold, screened, computed);
@@ -686,7 +1190,16 @@ fn build_jk_direct_omega(
                     let sj = &basis.shells[j];
                     let sk = &basis.shells[k];
                     let sl = &basis.shells[l];
-                    let block = shell_quartet_eri_omega_into(si, sj, sk, sl, omega, &mut scratch)?;
+                    let block = shell_quartet_from_pairs_into(
+                        si,
+                        sj,
+                        sk,
+                        sl,
+                        pair_table.get(i, j),
+                        pair_table.get(k, l),
+                        omega,
+                        &mut scratch,
+                    )?;
 
                     let oi = basis.shell_ao_offsets[i];
                     let oj = basis.shell_ao_offsets[j];
@@ -928,6 +1441,7 @@ impl InCoreEriCache {
             chunks.push(&quartets[start..]);
         }
 
+        let pair_table = ShellPairTable::build(basis);
         let chunk_outputs: Vec<(Vec<CachedQuartetBlock>, Vec<f64>)> = chunks
             .into_par_iter()
             .map(|chunk| -> Result<(Vec<CachedQuartetBlock>, Vec<f64>)> {
@@ -943,7 +1457,16 @@ impl InCoreEriCache {
                     let sj = &basis.shells[j];
                     let sk = &basis.shells[k];
                     let sl = &basis.shells[l];
-                    let block = shell_quartet_eri_omega_into(si, sj, sk, sl, omega, &mut scratch)?;
+                    let block = shell_quartet_from_pairs_into(
+                        si,
+                        sj,
+                        sk,
+                        sl,
+                        pair_table.get(i, j),
+                        pair_table.get(k, l),
+                        omega,
+                        &mut scratch,
+                    )?;
                     let offset = local_data.len();
                     local_data.extend_from_slice(block);
                     local_blocks.push(CachedQuartetBlock {
@@ -1106,6 +1629,214 @@ pub fn try_build_eri_cache(
             quantum_types::stage_timers::record_eri_cache_disabled(needed_bytes, budget_bytes);
             eprintln!("ERI cache disabled: needs {needed_bytes}, budget {budget_bytes}");
             Ok(None)
+        }
+    }
+}
+
+#[cfg(test)]
+mod step_j_tests {
+    use super::*;
+    use molecule_model::{Atom, Molecule};
+    use quantum_types::{Charge, Element, SpinMultiplicity};
+    use std::collections::BTreeMap;
+
+    fn mol_from_angstrom_mult(atoms: &[(&str, f64, f64, f64)], mult: u16) -> Molecule {
+        let mut out = Vec::with_capacity(atoms.len());
+        for &(sym, x, y, z) in atoms {
+            let el = Element::from_symbol(sym).expect("el");
+            out.push(Atom::from_angstrom(el, [x, y, z]));
+        }
+        Molecule::new("test", out, Charge(0), SpinMultiplicity(mult)).expect("mol")
+    }
+
+    fn mol_from_angstrom(atoms: &[(&str, f64, f64, f64)]) -> Molecule {
+        mol_from_angstrom_mult(atoms, 1)
+    }
+
+    #[test]
+    fn profile_eri_classes() {
+        let benzene = mol_from_angstrom(&[
+            ("C", 0.000000, 1.396200, 0.0),
+            ("C", 1.209145, 0.698100, 0.0),
+            ("C", 1.209145, -0.698100, 0.0),
+            ("C", 0.000000, -1.396200, 0.0),
+            ("C", -1.209145, -0.698100, 0.0),
+            ("C", -1.209145, 0.698100, 0.0),
+            ("H", 0.000000, 2.479200, 0.0),
+            ("H", 2.147050, 1.239600, 0.0),
+            ("H", 2.147050, -1.239600, 0.0),
+            ("H", 0.000000, -2.479200, 0.0),
+            ("H", -2.147050, -1.239600, 0.0),
+            ("H", -2.147050, 1.239600, 0.0),
+        ]);
+        let glycine = mol_from_angstrom(&[
+            ("H", 0.1622, -1.0628, 1.5533),
+            ("C", 0.3567, -0.0905, 1.0501),
+            ("H", -0.0181, 0.6975, 1.7355),
+            ("N", 1.7875, 0.1811, 0.7976),
+            ("H", 2.2858, 0.1158, 1.6592),
+            ("H", 2.1579, -0.4801, 0.1480),
+            ("C", -0.4086, -0.0874, -0.2553),
+            ("O", -0.1765, -0.7075, -1.2773),
+            ("O", -1.5162, 0.6883, -0.2681),
+            ("H", -1.9411, 0.6382, -1.1188),
+        ]);
+
+        for (label, mol) in [("benzene", &benzene), ("glycine", &glycine)] {
+            let basis = basis_sets::load_builtin_basis("6-31G(d)", mol, None).expect("basis");
+            let schwarz = SchwarzMatrix::compute(&basis).expect("schwarz");
+            let pair_table = ShellPairTable::build(&basis);
+            let n_shells = basis.shells.len();
+            let mut stats: BTreeMap<[u8; 4], (usize, f64)> = BTreeMap::new();
+            let mut scratch = EriScratch::default();
+            let mut sum_acc = 0.0;
+            for i in 0..n_shells {
+                for j in 0..=i {
+                    let ij = i * (i + 1) / 2 + j;
+                    for k in 0..n_shells {
+                        for l in 0..=k {
+                            let kl = k * (k + 1) / 2 + l;
+                            if ij < kl || schwarz.get(i, j) * schwarz.get(k, l) < 1.0e-12 {
+                                continue;
+                            }
+                            let mut am = [
+                                basis.shells[i].angular_momentum.0,
+                                basis.shells[j].angular_momentum.0,
+                                basis.shells[k].angular_momentum.0,
+                                basis.shells[l].angular_momentum.0,
+                            ];
+                            if am[0] < am[1] {
+                                am.swap(0, 1);
+                            }
+                            if am[2] < am[3] {
+                                am.swap(2, 3);
+                            }
+                            if (am[0], am[1]) < (am[2], am[3]) {
+                                am.swap(0, 2);
+                                am.swap(1, 3);
+                            }
+                            let t0 = std::time::Instant::now();
+                            let block = shell_quartet_from_pairs_into(
+                                &basis.shells[i],
+                                &basis.shells[j],
+                                &basis.shells[k],
+                                &basis.shells[l],
+                                pair_table.get(i, j),
+                                pair_table.get(k, l),
+                                None,
+                                &mut scratch,
+                            )
+                            .expect("eri");
+                            let us = t0.elapsed().as_nanos() as f64 / 1000.0;
+                            sum_acc += block[0];
+                            let entry = stats.entry(am).or_insert((0, 0.0));
+                            entry.0 += 1;
+                            entry.1 += us;
+                        }
+                    }
+                }
+            }
+            std::hint::black_box(sum_acc);
+            eprintln!("=== ERI class profile: {label} 6-31G(d) ===");
+            let mut tot_cnt = 0;
+            let mut tot_us = 0.0;
+            for (am, (cnt, us)) in stats {
+                tot_cnt += cnt;
+                tot_us += us;
+                eprintln!(
+                    "  ({}{}{}{}): {:>7} quartets | {:>8.2} ms | {:>6.3} us/quartet",
+                    am[0],
+                    am[1],
+                    am[2],
+                    am[3],
+                    cnt,
+                    us / 1000.0,
+                    us / cnt as f64
+                );
+            }
+            eprintln!(
+                "  TOTAL: {tot_cnt} quartets | {:.2} ms | {:.3} us/quartet",
+                tot_us / 1000.0,
+                tot_us / tot_cnt as f64
+            );
+        }
+    }
+
+    #[test]
+    fn eri_new_vs_old_kernel_parity() {
+        let water = mol_from_angstrom(&[
+            ("O", 0.0, 0.0, 0.1173),
+            ("H", 0.0, 0.7572, -0.4692),
+            ("H", 0.0, -0.7572, -0.4692),
+        ]);
+        let ch3 = mol_from_angstrom_mult(
+            &[
+                ("C", 0.0, 0.0, 0.0),
+                ("H", 1.079, 0.0, 0.0),
+                ("H", -0.5395, 0.934441, 0.0),
+                ("H", -0.5395, -0.934441, 0.0),
+            ],
+            2,
+        );
+        let benzene = mol_from_angstrom(&[
+            ("C", 0.000000, 1.396200, 0.0),
+            ("C", 1.209145, 0.698100, 0.0),
+            ("C", 1.209145, -0.698100, 0.0),
+            ("C", 0.000000, -1.396200, 0.0),
+            ("C", -1.209145, -0.698100, 0.0),
+            ("C", -1.209145, 0.698100, 0.0),
+            ("H", 0.000000, 2.479200, 0.0),
+            ("H", 2.147050, 1.239600, 0.0),
+            ("H", 2.147050, -1.239600, 0.0),
+            ("H", 0.000000, -2.479200, 0.0),
+            ("H", -2.147050, -1.239600, 0.0),
+            ("H", -2.147050, 1.239600, 0.0),
+        ]);
+        for (label, mol) in [("water", &water), ("ch3", &ch3), ("benzene", &benzene)] {
+            let basis = basis_sets::load_builtin_basis("6-31G(d)", mol, None).expect("basis");
+            let pair_table = ShellPairTable::build(&basis);
+            let ns = basis.shells.len();
+            let mut scratch_new = EriScratch::default();
+            let mut scratch_ref = EriScratch::default();
+            let step = if ns > 12 { 3 } else { 1 };
+            for omega in [None, Some(0.3)] {
+                let mut max_diff = 0.0_f64;
+                for i in (0..ns).step_by(step) {
+                    for j in (0..=i).step_by(step) {
+                        for k in (0..=i).step_by(step) {
+                            for l in (0..=k).step_by(step) {
+                                let b_new = shell_quartet_from_pairs_into(
+                                    &basis.shells[i],
+                                    &basis.shells[j],
+                                    &basis.shells[k],
+                                    &basis.shells[l],
+                                    pair_table.get(i, j),
+                                    pair_table.get(k, l),
+                                    omega,
+                                    &mut scratch_new,
+                                )
+                                .expect("new");
+                                let b_ref = shell_quartet_eri_omega_into(
+                                    &basis.shells[i],
+                                    &basis.shells[j],
+                                    &basis.shells[k],
+                                    &basis.shells[l],
+                                    omega,
+                                    &mut scratch_ref,
+                                )
+                                .expect("ref");
+                                for (&vn, &vr) in b_new.iter().zip(b_ref.iter()) {
+                                    max_diff = max_diff.max((vn - vr).abs());
+                                }
+                            }
+                        }
+                    }
+                }
+                assert!(
+                    max_diff <= 1.0e-13,
+                    "{label} (omega={omega:?}): new vs ref max_diff = {max_diff:.3e} > 1e-13"
+                );
+            }
         }
     }
 }
