@@ -57,7 +57,7 @@ def generate_markdown(baseline_path: Path, current_path: Path) -> str:
         f"{host.get('physical_cores')} physical cores / {host.get('logical_threads')} logical threads, "
         f"{host.get('ram_mb')} MiB RAM, GPU: `{host.get('gpu')}`",
         f"- **OpenQC Version:** `{curr.get('openqc_version')}` (commit `{curr.get('git_commit')}`{dirty_str})",
-        f"- **Baseline:** commit `873d8f3` ([{baseline_path.name}](results/{baseline_path.name}))",
+        f"- **Baseline:** commit `873d8f3` ([{baseline_path.name}](results/{baseline_path.name})) — *note: this file records `git_commit: 126d67d` because the baseline benchmark run completed immediately before `873d8f3` was committed.*",
         f"- **Methodology:** {curr.get('warmup_runs', 0)} warm-up run + {curr.get('repeats')} measured runs per case; "
         f"min, median, and spread (`max - min`) reported. Differences smaller than `max(baseline_spread, current_spread)` are marked `no change`.",
         "",
@@ -68,7 +68,18 @@ def generate_markdown(baseline_path: Path, current_path: Path) -> str:
     ]
 
     ov = curr.get("timer_overhead_check", {})
-    if ov.get("timers_off_cli_secs"):
+    if ov.get("method") == "micro_benchmark":
+        lines.extend(
+            [
+                f"Micro-benchmark (`--bench-timers`, {ov['iterations']} iterations) scaled by timer calls on `{ov['case_id']}`:",
+                "",
+                "| Cost / Call (ns) | Job Timer Calls | Estimated Overhead (s) | Job Median Wall (s) | Overhead (%) |",
+                "|---:|---:|---:|---:|---:|",
+                f"| `{ov['ns_per_call']:.2f}` | `{ov['job_timer_calls']}` | `{ov['estimated_overhead_secs']:.6f}` | `{ov['job_median_wall_secs']:.4f}` | `{ov['overhead_percent']:.4f}%` |",
+                "",
+            ]
+        )
+    elif ov.get("timers_off_cli_secs"):
         lines.extend(
             [
                 f"Measured on `{ov['case_id']}` (`OPENQC_TIMERS=0` vs `1`, {len(ov['timers_off_cli_secs'])} repeats):",

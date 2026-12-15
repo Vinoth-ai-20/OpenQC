@@ -77,6 +77,28 @@ fn dispatch(args: &[String]) -> Result<()> {
         println!("openqc {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    if args[0] == "--bench-timers" {
+        const N: usize = 500_000;
+        quantum_types::stage_timers::reset();
+        let t0 = Instant::now();
+        for _ in 0..N {
+            let _g = quantum_types::stage_timers::scope(
+                quantum_types::stage_timers::Stage::XcEvaluation,
+            );
+            std::hint::black_box(&_g);
+        }
+        let elapsed_ns = t0.elapsed().as_nanos() as f64;
+        let ns_per_call = elapsed_ns / (N as f64);
+        println!(
+            "{}",
+            serde_json::json!({
+                "iterations": N,
+                "elapsed_ns": elapsed_ns,
+                "ns_per_call": ns_per_call,
+            })
+        );
+        return Ok(());
+    }
     match args[0].as_str() {
         "--rpc" => rpc::run_rpc_server(),
         "capabilities" => cmd_capabilities(&args[1..]),

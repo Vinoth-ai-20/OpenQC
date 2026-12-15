@@ -256,7 +256,8 @@ def main() -> int:
     parser.add_argument("--machine-id", help="Override machine identifier for result filename")
     parser.add_argument("--repeats", type=int, help="Override repeat count (default from bench.toml)")
     parser.add_argument("--cases", help="Comma-separated list of case IDs to run (default: all)")
-    parser.add_argument("--no-overhead", action="store_true", help="Skip the OPENQC_TIMERS=0/1 overhead check")
+    parser.add_argument("--no-overhead", action="store_true", help="Skip the timer overhead micro-benchmark")
+    parser.add_argument("--allow-dirty", action="store_true", help="Allow running on a dirty git working tree (labels output as -dirty)")
     args = parser.parse_args()
 
     openqc_bin = resolve_openqc_bin(args.bin)
@@ -271,9 +272,24 @@ def main() -> int:
     git_commit = subprocess.check_output(
         ["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, text=True
     ).strip()
-    git_dirty = bool(
-        subprocess.check_output(["git", "status", "--porcelain"], cwd=REPO_ROOT, text=True).strip()
-    )
+    porcelain = subprocess.check_output(
+        ["git", "status", "--porcelain"], cwd=REPO_ROOT, text=True
+    ).splitlines()
+    dirty_entries = []
+    for line in porcelain:
+        if not line.strip():
+            continue
+        p = line[3:].strip().strip('"').replace("\\", "/")
+        if p.startswith("benchmarks/results/") or p == "benchmarks/REPORT.md":
+            continue
+        dirty_entries.append(line)
+    git_dirty = bool(dirty_entries)
+    if git_dirty and not args.allow_dirty:
+        print("ERROR: git working tree has uncommitted changes outside benchmarks/results/ and benchmarks/REPORT.md:")
+        for e in dirty_entries:
+            print(f"  {e}")
+        print("Commit or stash changes, or pass --allow-dirty to label the results file as dirty.")
+        return 1
 
     cases_to_run: list[dict] = []
     for c in cfg["cases"]:
@@ -351,24 +367,38 @@ def main() -> int:
             )
 
         if args.no_overhead:
-            t_off, t_on, med_off, med_on, overhead_pct = [], [], 0.0, 0.0, 0.0
+            overhead_payload = {"skipped": True}
         else:
-            # Measure timer overhead on benzene_b3lyp_sp (OPENQC_TIMERS=0 vs 1) with 1 warm-up
-            ov_case = next(c for c in cfg["cases"] if c["id"] == "benzene_b3lyp_sp")
-            ov_gjf = build_gjf(ov_case, molecules, None)
-            _ = run_once(openqc_bin, ov_gjf, "cpu", False, tmp_dir)
-            t_off = [run_once(openqc_bin, ov_gjf, "cpu", False, tmp_dir)["cli_wall_secs"] for _ in range(repeats)]
-            t_on = [run_once(openqc_bin, ov_gjf, "cpu", True, tmp_dir)["cli_wall_secs"] for _ in range(repeats)]
-            med_off = statistics.median(t_off)
-            med_on = statistics.median(t_on)
-            overhead_pct = 100.0 * (med_on - med_off) / med_off if med_off > 0 else 0.0
-            print(
-                f"[overhead benzene_b3lyp_sp] OPENQC_TIMERS=0 median={med_off:.4f}s, "
-                f"OPENQC_TIMERS=1 median={med_on:.4f}s, diff={overhead_pct:+.2f}%"
+            bench_out = json.loads(
+                subprocess.check_output([str(openqc_bin), "--bench-timers"], text=True).strip()
             )
+            ns_per_call = float(bench_out["ns_per_call"])
+            ref_case = next(
+                (r for r in results if r["id"] == "benzene_b3lyp_sp"),
+                results[0],
+            )
+            total_calls = sum(int(s["calls"]) for s in ref_case["timings"]["stages"])
+            est_secs = (total_calls * ns_per_call) / 1.0e9
+            wall_s = float(ref_case["median_wall_secs"])
+            overhead_pct = 100.0 * est_secs / wall_s if wall_s > 0 else 0.0
+            print(
+                f"[overhead micro-bench] {ns_per_call:.2f} ns/call x {total_calls} calls "
+                f"= {est_secs:.6f}s on {ref_case['id']} ({wall_s:.4f}s) -> {overhead_pct:.4f}%"
+            )
+            overhead_payload = {
+                "method": "micro_benchmark",
+                "case_id": ref_case["id"],
+                "iterations": int(bench_out["iterations"]),
+                "ns_per_call": ns_per_call,
+                "job_timer_calls": total_calls,
+                "estimated_overhead_secs": est_secs,
+                "job_median_wall_secs": wall_s,
+                "overhead_percent": overhead_pct,
+            }
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = RESULTS_DIR / f"{machine_id}-{today}-{git_commit}.json"
+    dirty_suffix = "-dirty" if git_dirty else ""
+    out_path = RESULTS_DIR / f"{machine_id}-{today}-{git_commit}{dirty_suffix}.json"
     out_payload = {
         "machine_id": machine_id,
         "date": today,
@@ -378,14 +408,7 @@ def main() -> int:
         "host": host,
         "warmup_runs": 1,
         "repeats": repeats,
-        "timer_overhead_check": {
-            "case_id": "benzene_b3lyp_sp",
-            "timers_off_cli_secs": t_off,
-            "timers_on_cli_secs": t_on,
-            "median_off_secs": med_off,
-            "median_on_secs": med_on,
-            "overhead_percent": overhead_pct,
-        },
+        "timer_overhead_check": overhead_payload,
         "cases": results,
     }
     out_path.write_text(json.dumps(out_payload, indent=2) + "\n", encoding="utf-8")
