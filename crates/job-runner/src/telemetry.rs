@@ -96,8 +96,9 @@ pub fn spawn_job_telemetry_sampler(
 
     thread::spawn(move || {
         let wall_timer = Instant::now();
-        let hardware = probe_hardware_snapshot();
-        let has_nvidia = has_nvidia_smi();
+        let use_gpu_probes = !backend.eq_ignore_ascii_case("CpuReference");
+        let hardware = probe_hardware_snapshot(use_gpu_probes);
+        let has_nvidia = use_gpu_probes && has_nvidia_smi();
 
         let mut cpu_mhz_sum = 0.0_f64;
         let mut cpu_mhz_cnt = 0_usize;
@@ -127,15 +128,17 @@ pub fn spawn_job_telemetry_sampler(
 
         loop {
             let early_finalize = finish_rx.try_recv().ok();
+            let stopped = early_finalize.is_some() || stop_worker.load(Ordering::Relaxed);
             let now = Instant::now();
             let dt_secs = now.duration_since(last_sample_time).as_secs_f64().max(0.05);
             last_sample_time = now;
-            if early_finalize.is_none() {
+            if !stopped {
                 sample_count += 1;
 
                 #[cfg(target_os = "windows")]
                 let pdh = if !stop_worker.load(Ordering::Relaxed)
-                    && (sample_count == 1 || sample_count.is_multiple_of(5))
+                    && sample_count >= 2
+                    && sample_count.is_multiple_of(5)
                 {
                     sample_windows_pdh_counters()
                 } else {
@@ -172,8 +175,10 @@ pub fn spawn_job_telemetry_sampler(
                         cpu_mhz_cnt += 1;
                         peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
                     }
-                    if let Some(sys_used_mb) =
-                        sample_system_ram_used_mb(hardware.system_ram_total_mb)
+                    if sample_count >= 2
+                        && !stop_worker.load(Ordering::Relaxed)
+                        && let Some(sys_used_mb) =
+                            sample_system_ram_used_mb(hardware.system_ram_total_mb)
                     {
                         peak_system_ram_used_mb = Some(
                             peak_system_ram_used_mb.map_or(sys_used_mb, |v| v.max(sys_used_mb)),
@@ -662,9 +667,10 @@ fn hidden_command(program: &str) -> Command {
     }
 }
 
-fn probe_hardware_snapshot() -> HardwareSnapshot {
-    static HW_CACHE: std::sync::OnceLock<HardwareSnapshot> = std::sync::OnceLock::new();
-    HW_CACHE
+fn probe_hardware_snapshot(include_gpu: bool) -> HardwareSnapshot {
+    static CPU_HW_CACHE: std::sync::OnceLock<HardwareSnapshot> = std::sync::OnceLock::new();
+    static GPU_HW_CACHE: std::sync::OnceLock<HardwareSnapshot> = std::sync::OnceLock::new();
+    let base = CPU_HW_CACHE
         .get_or_init(|| {
             let mut snap = HardwareSnapshot {
                 cpu_logical_threads: std::thread::available_parallelism()
@@ -682,10 +688,18 @@ fn probe_hardware_snapshot() -> HardwareSnapshot {
             #[cfg(target_os = "macos")]
             probe_macos_topology(&mut snap);
 
+            snap
+        })
+        .clone();
+    if !include_gpu {
+        return base;
+    }
+    GPU_HW_CACHE
+        .get_or_init(|| {
+            let mut snap = base;
             if has_nvidia_smi() {
                 probe_nvidia_static(&mut snap);
             }
-
             snap
         })
         .clone()

@@ -537,7 +537,6 @@ pub fn execute_multi_step_deck_with_options(
                                 cyc.delta_energy_ha,
                                 cyc.rms_density_change
                             ));
-                            lw.flush();
                         }
                     }
                     ProgressEvent::OptStep(step) => {
@@ -772,11 +771,12 @@ fn execute_deck_with_control(
                 wait_ctrl(false)?;
                 let mut guard = cb.borrow_mut();
                 let guess_ref = prev_guess.borrow().clone();
-                let ev = evaluate_single_point_with_guess(
+                let ev = evaluate_single_point_with_options(
                     mol,
                     deck,
                     backend,
                     true,
+                    false,
                     cancel,
                     ctrl,
                     *guard,
@@ -901,11 +901,12 @@ fn execute_deck_with_control(
             let cb = RefCell::new(on_progress);
             let freq = compute_frequencies(&deck.molecule, eval0.energy_ha, &fcfg, |mol| {
                 wait_ctrl(false)?;
-                let ev = evaluate_single_point_with_guess(
+                let ev = evaluate_single_point_with_options(
                     mol,
                     deck,
                     backend,
                     true,
+                    false,
                     cancel,
                     ctrl,
                     *cb.borrow_mut(),
@@ -1023,11 +1024,12 @@ fn execute_deck_with_control(
                     wait_ctrl(false)?;
                     let mut guard = cb.borrow_mut();
                     let guess_ref = prev_guess.borrow().clone();
-                    let ev = evaluate_single_point_with_guess(
+                    let ev = evaluate_single_point_with_options(
                         mol,
                         deck,
                         backend,
                         true,
+                        false,
                         cancel,
                         ctrl,
                         *guard,
@@ -1077,11 +1079,12 @@ fn execute_deck_with_control(
                 compute_frequencies(&opt.final_molecule, final_eval.energy_ha, &fcfg, |mol| {
                     wait_ctrl(false)?;
                     let mut guard = cb.borrow_mut();
-                    let ev = evaluate_single_point_with_guess(
+                    let ev = evaluate_single_point_with_options(
                         mol,
                         deck,
                         backend,
                         true,
+                        false,
                         cancel,
                         ctrl,
                         *guard,
@@ -1244,11 +1247,12 @@ fn execute_deck_with_control(
                 run_coordinate_scan(&deck.molecule, &deck.mod_redundant, mode, &opt_cfg, |mol| {
                     wait_ctrl(false)?;
                     let guess_ref = prev_guess.borrow().clone();
-                    let ev = evaluate_single_point_with_guess(
+                    let ev = evaluate_single_point_with_options(
                         mol,
                         deck,
                         backend,
                         true,
+                        false,
                         cancel,
                         ctrl,
                         *cb.borrow_mut(),
@@ -1334,11 +1338,12 @@ fn execute_deck_with_control(
             let irc = run_irc(&deck.molecule, direction, max_points, step_bohr, |mol| {
                 wait_ctrl(false)?;
                 let guess_ref = prev_guess.borrow().clone();
-                let ev = evaluate_single_point_with_guess(
+                let ev = evaluate_single_point_with_options(
                     mol,
                     deck,
                     backend,
                     true,
+                    false,
                     cancel,
                     ctrl,
                     *cb.borrow_mut(),
@@ -1762,11 +1767,12 @@ fn evaluate_single_point(
     ctrl: Option<&ExecutionControl>,
     on_progress: &mut dyn FnMut(ProgressEvent<'_>),
 ) -> Result<SinglePointEval> {
-    evaluate_single_point_with_guess(
+    evaluate_single_point_with_options(
         molecule,
         deck,
         backend,
         need_grad,
+        true,
         cancel,
         ctrl,
         on_progress,
@@ -1780,6 +1786,31 @@ fn evaluate_single_point_with_guess(
     deck: &ParsedJobDeck,
     backend: &dyn ComputeBackend,
     need_grad: bool,
+    cancel: Option<&AtomicBool>,
+    ctrl: Option<&ExecutionControl>,
+    on_progress: &mut dyn FnMut(ProgressEvent<'_>),
+    reuse_guess: Option<&scf_core::OrbitalReuseGuess>,
+) -> Result<SinglePointEval> {
+    evaluate_single_point_with_options(
+        molecule,
+        deck,
+        backend,
+        need_grad,
+        true,
+        cancel,
+        ctrl,
+        on_progress,
+        reuse_guess,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_single_point_with_options(
+    molecule: &Molecule,
+    deck: &ParsedJobDeck,
+    backend: &dyn ComputeBackend,
+    need_grad: bool,
+    need_outputs: bool,
     cancel: Option<&AtomicBool>,
     ctrl: Option<&ExecutionControl>,
     on_progress: &mut dyn FnMut(ProgressEvent<'_>),
@@ -1839,7 +1870,7 @@ fn evaluate_single_point_with_guess(
             } else {
                 None
             };
-            let (log_text, fchk_text, json_payload, checkpoint) = {
+            let (log_text, fchk_text, json_payload, checkpoint) = if need_outputs {
                 let _io = quantum_types::stage_timers::scope(
                     quantum_types::stage_timers::Stage::IoAndLogging,
                 );
@@ -1888,6 +1919,8 @@ fn evaluate_single_point_with_guess(
                     rhf.clone(),
                 ));
                 (log_text, fchk_text, json_payload, checkpoint)
+            } else {
+                (String::new(), None, Value::Null, None)
             };
             let n_cycles = rhf.cycles.len();
             Ok(SinglePointEval {

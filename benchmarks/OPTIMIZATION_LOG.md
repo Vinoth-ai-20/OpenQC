@@ -100,6 +100,19 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 | `glycine_b3lyp_sp` | `14.0529` | `7.0333` (`2.00×`) | `0.3836` | `9.8439 -> 3.4027` *(target `<= 3s`)* | `1.5335 -> 0.7396` | `1563.7` *(was `1701.4`)* |
 | `glycine_b3lyp_force` | `24.0812` | `15.3418` (`1.57×`) | `1.6006` | `11.5785 -> 3.2316` | `1.7350 -> 0.9188` | `1563.7` *(was `1692.3`)* |
 
+---
+
+## Step I — Startup, Telemetry, Thread-Pool, & Per-Geometry Overhead
+
+- **Commit:** Step I (parent `ddae605`)
+- **Changes:** Skipped `nvidia-smi` probes on CPU jobs and deferred heavy Windows `powershell` RAM/PDH polling until `sample_count >= 2` while waking/stopping immediately on `stop_worker` (`telemetry.rs`); cached `rayon::ThreadPool` per thread count (`resources.rs`); cached atomic SAD densities per `(element, spherical, shells, ECP)` (`sad.rs`); added `need_outputs` to skip wasted `format_log`/`format_fchk`/`NativeCheckpoint`/JSON serialization on intermediate `Opt`/`Freq`/`Scan`/`IRC` geometries and removed per-SCF-cycle `lw.flush()` (`job-runner/src/lib.rs`).
+
+| Case (12T) | Before (`3b1a867`, s) | After Step I (s) | Spread (s) | Speedup | Non-Integral Time (Before -> After, s) | `I/O & logging` (Before -> After, s) |
+|---|---:|---:|---:|---:|---:|---:|
+| `water_rhf_sp` | `0.3380` | `0.0868` | `0.0136` | `3.89×` | `0.2828 -> 0.0177` *(target `< 0.1s`)* | `0.2607 -> 0.0013` |
+| `water_rhf_freq` | `2.1297` | `0.9568` | `0.0558` | `2.23×` | `1.6515 -> 0.4159` | `1.2782 -> 0.1273` |
+
+
 
 
 

@@ -10,12 +10,71 @@ use molecular_integrals::{SchwarzMatrix, build_jk_direct, compute_one_electron_i
 use molecule_model::{Atom, Molecule};
 use quantum_types::{Bohr3, Charge, Element, Result, SpinMultiplicity};
 
+type ShellKeyList = Vec<(u8, bool, Vec<(u64, u64)>)>;
+type EcpKeyData = (usize, Vec<(i8, Vec<(i32, u64, u64)>)>);
+
+#[derive(Hash, PartialEq, Eq)]
+struct SadAtomKey {
+    atomic_number: u8,
+    spherical: bool,
+    shells: ShellKeyList,
+    ecp: Option<EcpKeyData>,
+}
+
+fn make_sad_key(
+    z: u8,
+    convention: BasisConvention,
+    shells: &[ContractedShell],
+    ecp: Option<&AtomicEcp>,
+) -> SadAtomKey {
+    let sh = shells
+        .iter()
+        .map(|s| {
+            (
+                s.angular_momentum.0,
+                s.is_spherical,
+                s.primitives
+                    .iter()
+                    .map(|p| (p.exponent.to_bits(), p.coefficient.to_bits()))
+                    .collect(),
+            )
+        })
+        .collect();
+    let ecp_k = ecp.map(|e| {
+        (
+            e.n_core_electrons,
+            e.channels
+                .iter()
+                .map(|ch| {
+                    (
+                        ch.angular_momentum,
+                        ch.terms
+                            .iter()
+                            .map(|t| (t.r_power, t.exponent.to_bits(), t.coefficient.to_bits()))
+                            .collect(),
+                    )
+                })
+                .collect(),
+        )
+    });
+    SadAtomKey {
+        atomic_number: z,
+        spherical: matches!(convention, BasisConvention::Spherical),
+        shells: sh,
+        ecp: ecp_k,
+    }
+}
+
 /// Build the block-diagonal molecular SAD density matrix $P_{\text{SAD}} = \bigoplus_A P^{(Z_A)}$.
 pub fn build_sad_density(
     molecule: &Molecule,
     basis: &BasisSet,
     backend: &dyn ComputeBackend,
 ) -> Result<Matrix64> {
+    use std::sync::{Mutex, OnceLock};
+    static SAD_CACHE: OnceLock<Mutex<HashMap<SadAtomKey, Matrix64>>> = OnceLock::new();
+    let global_cache = SAD_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+
     let n_basis = basis.n_basis();
     let mut p_mol = Matrix64::zeros(n_basis, n_basis);
     let mut cache: HashMap<u8, Matrix64> = HashMap::new();
@@ -41,13 +100,25 @@ pub fn build_sad_density(
                 n_core_electrons: ecp.n_core_electrons,
                 channels: ecp.channels.clone(),
             });
-            let p_atom = compute_spherical_atom_density(
-                atom.element,
-                atom_shells,
-                atom_ecp,
-                basis.convention,
-                backend,
-            )?;
+            let key = make_sad_key(z, basis.convention, &atom_shells, atom_ecp.as_ref());
+            let cached = {
+                let guard = global_cache.lock().unwrap_or_else(|err| err.into_inner());
+                guard.get(&key).cloned()
+            };
+            let p_atom = if let Some(hit) = cached {
+                hit
+            } else {
+                let computed = compute_spherical_atom_density(
+                    atom.element,
+                    atom_shells,
+                    atom_ecp,
+                    basis.convention,
+                    backend,
+                )?;
+                let mut guard = global_cache.lock().unwrap_or_else(|err| err.into_inner());
+                guard.insert(key, computed.clone());
+                computed
+            };
             e.insert(p_atom);
         }
 

@@ -79,16 +79,32 @@ impl RuntimeResourceBudget {
         }
     }
 
-    /// Execute `f` inside a scoped `rayon` thread pool sized to `self.effective_threads`.
+    /// Execute `f` inside a scoped `rayon` thread pool sized to `self.effective_threads`,
+    /// reusing a process-wide cached pool per thread count.
     pub fn run_in_thread_pool<T: Send>(&self, f: impl FnOnce() -> Result<T> + Send) -> Result<T> {
+        use std::collections::HashMap;
+        use std::sync::{Arc, Mutex, OnceLock};
+        static POOLS: OnceLock<Mutex<HashMap<usize, Arc<rayon::ThreadPool>>>> = OnceLock::new();
+        let map = POOLS.get_or_init(|| Mutex::new(HashMap::new()));
         let pool = {
-            let _setup = quantum_types::stage_timers::scope(
-                quantum_types::stage_timers::Stage::SetupAndBasis,
-            );
-            rayon::ThreadPoolBuilder::new()
-                .num_threads(self.effective_threads)
-                .build()
-                .map_err(|e| EngineError::Io(format!("failed to build rayon thread pool: {e}")))?
+            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(existing) = guard.get(&self.effective_threads) {
+                Arc::clone(existing)
+            } else {
+                let _setup = quantum_types::stage_timers::scope(
+                    quantum_types::stage_timers::Stage::SetupAndBasis,
+                );
+                let built = Arc::new(
+                    rayon::ThreadPoolBuilder::new()
+                        .num_threads(self.effective_threads)
+                        .build()
+                        .map_err(|e| {
+                            EngineError::Io(format!("failed to build rayon thread pool: {e}"))
+                        })?,
+                );
+                guard.insert(self.effective_threads, Arc::clone(&built));
+                built
+            }
         };
         pool.install(f)
     }
