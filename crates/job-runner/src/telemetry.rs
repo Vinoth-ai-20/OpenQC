@@ -126,138 +126,150 @@ pub fn spawn_job_telemetry_sampler(
         let mut sample_count = 0_usize;
 
         loop {
+            let early_finalize = finish_rx.try_recv().ok();
             let now = Instant::now();
             let dt_secs = now.duration_since(last_sample_time).as_secs_f64().max(0.05);
             last_sample_time = now;
-            sample_count += 1;
+            if early_finalize.is_none() {
+                sample_count += 1;
 
-            #[cfg(target_os = "windows")]
-            let pdh = if !stop_worker.load(Ordering::Relaxed)
-                && (sample_count == 1 || sample_count.is_multiple_of(5))
-            {
-                sample_windows_pdh_counters()
-            } else {
-                None
-            };
-            #[cfg(not(target_os = "windows"))]
-            let pdh: Option<(Option<f64>, Option<f64>, Option<f64>)> = None;
-
-            if let Some((perf_pct, _util_pct, avail_mb)) = pdh {
-                if let (Some(base_mhz), Some(perf)) = (hardware.cpu_max_mhz, perf_pct) {
-                    let mhz = base_mhz * (perf / 100.0);
-                    cpu_mhz_sum += mhz;
-                    cpu_mhz_cnt += 1;
-                    peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
-                } else if let Some(mhz) = sample_cpu_current_mhz(hardware.cpu_max_mhz) {
-                    cpu_mhz_sum += mhz;
-                    cpu_mhz_cnt += 1;
-                    peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
-                }
-                if let (Some(total), Some(avail)) = (hardware.system_ram_total_mb, avail_mb) {
-                    let used = (total - avail).max(0.0);
-                    peak_system_ram_used_mb =
-                        Some(peak_system_ram_used_mb.map_or(used, |v| v.max(used)));
-                } else if let Some(sys_used_mb) =
-                    sample_system_ram_used_mb(hardware.system_ram_total_mb)
+                #[cfg(target_os = "windows")]
+                let pdh = if !stop_worker.load(Ordering::Relaxed)
+                    && (sample_count == 1 || sample_count.is_multiple_of(5))
                 {
-                    peak_system_ram_used_mb =
-                        Some(peak_system_ram_used_mb.map_or(sys_used_mb, |v| v.max(sys_used_mb)));
-                }
-            } else {
-                if let Some(mhz) = sample_cpu_current_mhz(hardware.cpu_max_mhz) {
-                    cpu_mhz_sum += mhz;
-                    cpu_mhz_cnt += 1;
-                    peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
-                }
-                if let Some(sys_used_mb) = sample_system_ram_used_mb(hardware.system_ram_total_mb) {
-                    peak_system_ram_used_mb =
-                        Some(peak_system_ram_used_mb.map_or(sys_used_mb, |v| v.max(sys_used_mb)));
-                }
-            }
+                    sample_windows_pdh_counters()
+                } else {
+                    None
+                };
+                #[cfg(not(target_os = "windows"))]
+                let pdh: Option<(Option<f64>, Option<f64>, Option<f64>)> = None;
 
-            if let Some(p) = current_pid
-                && let Some(proc_mb) = sample_process_ram_mb(p)
-            {
-                peak_process_ram_mb = Some(peak_process_ram_mb.map_or(proc_mb, |v| v.max(proc_mb)));
-            }
+                if let Some((perf_pct, _util_pct, avail_mb)) = pdh {
+                    if let (Some(base_mhz), Some(perf)) = (hardware.cpu_max_mhz, perf_pct) {
+                        let mhz = base_mhz * (perf / 100.0);
+                        cpu_mhz_sum += mhz;
+                        cpu_mhz_cnt += 1;
+                        peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
+                    } else if let Some(mhz) = sample_cpu_current_mhz(hardware.cpu_max_mhz) {
+                        cpu_mhz_sum += mhz;
+                        cpu_mhz_cnt += 1;
+                        peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
+                    }
+                    if let (Some(total), Some(avail)) = (hardware.system_ram_total_mb, avail_mb) {
+                        let used = (total - avail).max(0.0);
+                        peak_system_ram_used_mb =
+                            Some(peak_system_ram_used_mb.map_or(used, |v| v.max(used)));
+                    } else if let Some(sys_used_mb) =
+                        sample_system_ram_used_mb(hardware.system_ram_total_mb)
+                    {
+                        peak_system_ram_used_mb = Some(
+                            peak_system_ram_used_mb.map_or(sys_used_mb, |v| v.max(sys_used_mb)),
+                        );
+                    }
+                } else {
+                    if let Some(mhz) = sample_cpu_current_mhz(hardware.cpu_max_mhz) {
+                        cpu_mhz_sum += mhz;
+                        cpu_mhz_cnt += 1;
+                        peak_cpu_mhz = Some(peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
+                    }
+                    if let Some(sys_used_mb) =
+                        sample_system_ram_used_mb(hardware.system_ram_total_mb)
+                    {
+                        peak_system_ram_used_mb = Some(
+                            peak_system_ram_used_mb.map_or(sys_used_mb, |v| v.max(sys_used_mb)),
+                        );
+                    }
+                }
 
-            let mut recorded_hw_cpu_power = false;
-            if let Some(cur_uj) = read_linux_rapl_energy_uj() {
-                if let Some(prev_uj) = prev_rapl_uj
-                    && cur_uj >= prev_uj
+                if let Some(p) = current_pid
+                    && let Some(proc_mb) = sample_process_ram_mb(p)
                 {
-                    let dj = (cur_uj - prev_uj) as f64 / 1_000_000.0;
-                    let w = dj / dt_secs;
-                    cpu_energy_joules += dj;
+                    peak_process_ram_mb =
+                        Some(peak_process_ram_mb.map_or(proc_mb, |v| v.max(proc_mb)));
+                }
+
+                let mut recorded_hw_cpu_power = false;
+                if let Some(cur_uj) = read_linux_rapl_energy_uj() {
+                    if let Some(prev_uj) = prev_rapl_uj
+                        && cur_uj >= prev_uj
+                    {
+                        let dj = (cur_uj - prev_uj) as f64 / 1_000_000.0;
+                        let w = dj / dt_secs;
+                        cpu_energy_joules += dj;
+                        cpu_watts_sum += w;
+                        cpu_watts_cnt += 1;
+                        cpu_peak_watts = Some(cpu_peak_watts.map_or(w, |p| p.max(w)));
+                        cpu_power_is_estimated = false;
+                        recorded_hw_cpu_power = true;
+                    }
+                    prev_rapl_uj = Some(cur_uj);
+                }
+
+                if !recorded_hw_cpu_power
+                    && hardware.has_windows_hwmon_power
+                    && let Some(w) = sample_windows_hwmon_cpu_watts()
+                {
+                    cpu_energy_joules += w * dt_secs;
                     cpu_watts_sum += w;
                     cpu_watts_cnt += 1;
                     cpu_peak_watts = Some(cpu_peak_watts.map_or(w, |p| p.max(w)));
                     cpu_power_is_estimated = false;
                     recorded_hw_cpu_power = true;
                 }
-                prev_rapl_uj = Some(cur_uj);
-            }
 
-            if !recorded_hw_cpu_power
-                && hardware.has_windows_hwmon_power
-                && let Some(w) = sample_windows_hwmon_cpu_watts()
-            {
-                cpu_energy_joules += w * dt_secs;
-                cpu_watts_sum += w;
-                cpu_watts_cnt += 1;
-                cpu_peak_watts = Some(cpu_peak_watts.map_or(w, |p| p.max(w)));
-                cpu_power_is_estimated = false;
-                recorded_hw_cpu_power = true;
-            }
-
-            if !recorded_hw_cpu_power && let Some((perf_pct, Some(util_pct), _)) = pdh {
-                let tdp = hardware.cpu_tdp_watts.unwrap_or_else(|| {
-                    estimate_cpu_tdp_watts(
-                        hardware.cpu_model.as_deref(),
-                        hardware.cpu_physical_cores,
-                    )
-                });
-                let w = estimate_cpu_power_watts(tdp, util_pct, perf_pct.unwrap_or(100.0));
-                cpu_energy_joules += w * dt_secs;
-                cpu_watts_sum += w;
-                cpu_watts_cnt += 1;
-                cpu_peak_watts = Some(cpu_peak_watts.map_or(w, |p| p.max(w)));
-                cpu_power_is_estimated = true;
-            }
-
-            if has_nvidia && let Some((gpu_mhz, gpu_w, vram_mb)) = sample_nvidia_gpu() {
-                if let Some(m) = gpu_mhz {
-                    gpu_mhz_peak = Some(gpu_mhz_peak.map_or(m, |p| p.max(m)));
+                if !recorded_hw_cpu_power && let Some((perf_pct, Some(util_pct), _)) = pdh {
+                    let tdp = hardware.cpu_tdp_watts.unwrap_or_else(|| {
+                        estimate_cpu_tdp_watts(
+                            hardware.cpu_model.as_deref(),
+                            hardware.cpu_physical_cores,
+                        )
+                    });
+                    let w = estimate_cpu_power_watts(tdp, util_pct, perf_pct.unwrap_or(100.0));
+                    cpu_energy_joules += w * dt_secs;
+                    cpu_watts_sum += w;
+                    cpu_watts_cnt += 1;
+                    cpu_peak_watts = Some(cpu_peak_watts.map_or(w, |p| p.max(w)));
+                    cpu_power_is_estimated = true;
                 }
-                if let Some(v) = vram_mb {
-                    gpu_vram_peak = Some(gpu_vram_peak.map_or(v, |p| p.max(v)));
-                }
-                if let Some(w) = gpu_w {
-                    gpu_peak_watts = Some(gpu_peak_watts.map_or(w, |p| p.max(w)));
-                    gpu_watts_sum += w;
-                    gpu_watts_cnt += 1;
-                    gpu_energy_joules += w * dt_secs;
-                }
-            }
 
-            let finalize_msg = match finish_rx.recv_timeout(Duration::from_millis(400)) {
-                Ok(upd) => Some(upd),
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    if stop_worker.load(Ordering::Relaxed) {
-                        Some(TelemetryFinalize {
-                            status_label: "Finished".to_string(),
-                            wall_secs: wall_timer.elapsed().as_secs_f64(),
-                            pid: current_pid,
-                        })
-                    } else {
-                        None
+                if has_nvidia && let Some((gpu_mhz, gpu_w, vram_mb)) = sample_nvidia_gpu() {
+                    if let Some(m) = gpu_mhz {
+                        gpu_mhz_peak = Some(gpu_mhz_peak.map_or(m, |p| p.max(m)));
+                    }
+                    if let Some(v) = vram_mb {
+                        gpu_vram_peak = Some(gpu_vram_peak.map_or(v, |p| p.max(v)));
+                    }
+                    if let Some(w) = gpu_w {
+                        gpu_peak_watts = Some(gpu_peak_watts.map_or(w, |p| p.max(w)));
+                        gpu_watts_sum += w;
+                        gpu_watts_cnt += 1;
+                        gpu_energy_joules += w * dt_secs;
                     }
                 }
-                Err(mpsc::RecvTimeoutError::Disconnected) => Some(TelemetryFinalize {
-                    status_label: "Finished".to_string(),
-                    wall_secs: wall_timer.elapsed().as_secs_f64(),
-                    pid: current_pid,
-                }),
+            }
+
+            let finalize_msg = if early_finalize.is_some() {
+                early_finalize
+            } else {
+                match finish_rx.recv_timeout(Duration::from_millis(400)) {
+                    Ok(upd) => Some(upd),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        if stop_worker.load(Ordering::Relaxed) {
+                            Some(TelemetryFinalize {
+                                status_label: "Finished".to_string(),
+                                wall_secs: wall_timer.elapsed().as_secs_f64(),
+                                pid: current_pid,
+                            })
+                        } else {
+                            None
+                        }
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => Some(TelemetryFinalize {
+                        status_label: "Finished".to_string(),
+                        wall_secs: wall_timer.elapsed().as_secs_f64(),
+                        pid: current_pid,
+                    }),
+                }
             };
 
             if let Some(upd) = finalize_msg {
@@ -681,57 +693,17 @@ fn probe_hardware_snapshot() -> HardwareSnapshot {
 
 #[cfg(target_os = "windows")]
 fn probe_windows_topology(snap: &mut HardwareSnapshot) {
-    let script = concat!(
-        "$c = Get-CimInstance Win32_Processor | Select-Object -First 1;",
-        "$o = Get-CimInstance Win32_OperatingSystem;",
-        "$g = Get-CimInstance Win32_VideoController | Select-Object -First 1;",
-        "Write-Output ('CPU_NAME=' + $c.Name);",
-        "Write-Output ('CPU_CORES=' + $c.NumberOfCores);",
-        "Write-Output ('CPU_THREADS=' + $c.NumberOfLogicalProcessors);",
-        "Write-Output ('CPU_MAX_MHZ=' + $c.MaxClockSpeed);",
-        "Write-Output ('RAM_KB=' + $o.TotalVisibleMemorySize);",
-        "Write-Output ('GPU_NAME=' + $g.Name);",
-        "Write-Output ('GPU_RAM=' + $g.AdapterRAM);",
-        "$hw = Get-CimInstance -Namespace root\\LibreHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object {$_.SensorType -eq 'Power' -and $_.Name -match 'Package|CPU'} | Select-Object -First 1;",
-        "if (-not $hw) { $hw = Get-CimInstance -Namespace root\\OpenHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object {$_.SensorType -eq 'Power' -and $_.Name -match 'Package|CPU'} | Select-Object -First 1; }",
-        "if ($hw) { Write-Output 'HWMON_POWER=1'; }; exit 0"
-    );
-    if let Ok(out) = hidden_command("powershell")
-        .args(["-NoProfile", "-Command", script])
-        .output()
-        && out.status.success()
+    let (ram_mb, cores) = compute_backend::host_ram_mb_and_physical_cores();
+    if ram_mb.is_some() {
+        snap.system_ram_total_mb = ram_mb;
+    }
+    if cores.is_some() {
+        snap.cpu_physical_cores = cores;
+    }
+    if let Ok(proc_id) = std::env::var("PROCESSOR_IDENTIFIER")
+        && !proc_id.trim().is_empty()
     {
-        let text = String::from_utf8_lossy(&out.stdout);
-        for line in text.lines() {
-            if let Some((k, v)) = line.split_once('=') {
-                let val = v.trim();
-                match k.trim() {
-                    "CPU_NAME" if !val.is_empty() => snap.cpu_model = Some(val.to_string()),
-                    "CPU_CORES" => snap.cpu_physical_cores = val.parse().ok(),
-                    "CPU_THREADS" => {
-                        if let Ok(n) = val.parse::<u32>() {
-                            snap.cpu_logical_threads = Some(n);
-                        }
-                    }
-                    "CPU_MAX_MHZ" => snap.cpu_max_mhz = val.parse().ok(),
-                    "RAM_KB" => {
-                        if let Ok(kb) = val.parse::<f64>() {
-                            snap.system_ram_total_mb = Some(kb / 1024.0);
-                        }
-                    }
-                    "GPU_NAME" if !val.is_empty() => snap.gpu_name = Some(val.to_string()),
-                    "GPU_RAM" => {
-                        if let Ok(bytes) = val.parse::<f64>()
-                            && bytes > 0.0
-                        {
-                            snap.gpu_vram_total_mb = Some(bytes / (1024.0 * 1024.0));
-                        }
-                    }
-                    "HWMON_POWER" if val == "1" => snap.has_windows_hwmon_power = true,
-                    _ => {}
-                }
-            }
-        }
+        snap.cpu_model = Some(proc_id.trim().to_string());
     }
     snap.cpu_tdp_watts = Some(estimate_cpu_tdp_watts(
         snap.cpu_model.as_deref(),
@@ -804,10 +776,13 @@ fn probe_macos_topology(snap: &mut HardwareSnapshot) {
 }
 
 fn has_nvidia_smi() -> bool {
-    hidden_command("nvidia-smi")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
+    static HAS_NV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HAS_NV.get_or_init(|| {
+        hidden_command("nvidia-smi")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    })
 }
 
 fn probe_nvidia_static(snap: &mut HardwareSnapshot) {

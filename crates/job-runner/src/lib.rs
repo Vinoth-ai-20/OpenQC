@@ -598,7 +598,7 @@ pub fn execute_multi_step_deck_with_options(
     let completed_telemetry = {
         let _io =
             quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::IoAndLogging);
-        tel_rx.recv_timeout(Duration::from_secs(15)).ok()
+        tel_rx.recv_timeout(Duration::from_secs(2)).ok()
     };
     if let Some(peak_bytes) = telemetry::current_peak_process_ram_bytes() {
         quantum_types::stage_timers::record_peak_memory_bytes(peak_bytes);

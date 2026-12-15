@@ -174,6 +174,84 @@ pub fn discover_all_capabilities() -> Vec<DeviceCapabilities> {
     list
 }
 
+/// Return `(total_physical_ram_mb, physical_cores)` using fast OS APIs (zero subprocesses).
+pub fn host_ram_mb_and_physical_cores() -> (Option<f64>, Option<u32>) {
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        #[allow(non_snake_case)]
+        struct MemoryStatusEx {
+            dwLength: u32,
+            dwMemoryLoad: u32,
+            ullTotalPhys: u64,
+            ullAvailPhys: u64,
+            ullTotalPageFile: u64,
+            ullAvailPageFile: u64,
+            ullTotalVirtual: u64,
+            ullAvailVirtual: u64,
+            ullAvailExtendedVirtual: u64,
+        }
+        unsafe extern "system" {
+            fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
+            fn GetLogicalProcessorInformation(buffer: *mut u8, returned_length: *mut u32) -> i32;
+        }
+        let mut ms = std::mem::MaybeUninit::<MemoryStatusEx>::zeroed();
+        let ram_mb = unsafe {
+            (*ms.as_mut_ptr()).dwLength = std::mem::size_of::<MemoryStatusEx>() as u32;
+            if GlobalMemoryStatusEx(ms.as_mut_ptr()) != 0 {
+                Some(ms.assume_init().ullTotalPhys as f64 / (1024.0 * 1024.0))
+            } else {
+                None
+            }
+        };
+        let mut len: u32 = 0;
+        unsafe {
+            GetLogicalProcessorInformation(std::ptr::null_mut(), &mut len);
+        }
+        let cores = if len > 0 {
+            let mut buf = vec![0u8; len as usize];
+            let ok = unsafe { GetLogicalProcessorInformation(buf.as_mut_ptr(), &mut len) };
+            if ok != 0 {
+                let rec_sz = if std::mem::size_of::<usize>() == 8 {
+                    32
+                } else {
+                    24
+                };
+                let rel_off = if std::mem::size_of::<usize>() == 8 {
+                    8
+                } else {
+                    4
+                };
+                let mut cnt = 0u32;
+                for off in (0..(len as usize)).step_by(rec_sz) {
+                    if off + rel_off + 4 <= buf.len() {
+                        let rel = u32::from_le_bytes([
+                            buf[off + rel_off],
+                            buf[off + rel_off + 1],
+                            buf[off + rel_off + 2],
+                            buf[off + rel_off + 3],
+                        ]);
+                        if rel == 0 {
+                            cnt += 1;
+                        }
+                    }
+                }
+                (cnt > 0).then_some(cnt)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        (ram_mb, cores)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        (None, None)
+    }
+}
+
 /// Return peak resident/working-set memory in bytes for the current process using OS APIs.
 pub fn current_peak_process_ram_bytes() -> Option<u64> {
     #[cfg(target_os = "windows")]

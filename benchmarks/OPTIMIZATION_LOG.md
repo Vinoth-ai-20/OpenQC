@@ -29,3 +29,17 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 | `XC evaluation` (s) | `86.6850` | `9.8227` (`8.83×` faster) |
 | CUDA H2D / D2H bytes | `54.40 GB` / `5.37 GB` | `4.98 MB` / `3.08 MB` |
 
+---
+
+## Step C — Telemetry Off Critical Path & Per-Process Host Cache
+
+- **Commit:** Step C (parent `6404f20`)
+- **Changes:** Checked `finish_rx.try_recv()` before running PDH/system-RAM/GPU polling in `telemetry.rs`; capped finalize wait at `2s` (`job-runner/src/lib.rs`); cached `has_nvidia_smi()` in `OnceLock`; replaced PowerShell `Get-CimInstance` Windows topology probe with zero-subprocess Win32 `GlobalMemoryStatusEx` + `GetLogicalProcessorInformation` (`compute-backend/src/lib.rs`).
+
+| Metric (`water_rhf_sp`, 12T) | Before (`873d8f3`) | After (Step C) |
+|---|---:|---:|
+| Median wall (s) | `2.1075` | `0.3603` (`5.85×` faster) |
+| `I/O & logging` (s) | `1.8487` | `0.0488` (`37.9×` faster) |
+| Non-integral time (s) | `1.8834` | `0.0814` (`< 0.5s` target met) |
+
+
