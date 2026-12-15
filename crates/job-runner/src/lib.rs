@@ -529,11 +529,12 @@ pub fn execute_multi_step_deck_with_options(
                                 quantum_types::stage_timers::Stage::IoAndLogging,
                             );
                             lw.write_line(format!(
-                                "  SCF Cycle {:>3}: E = {:18.12} Eh | dE = {:10.3e} | RMS(dP) = {:9.2e}",
+                                "  SCF Cycle {:>3}: E = {:18.12} Eh | dE = {:10.3e} | RMS(dP) = {:9.2e} | [F,D] = {:9.2e}",
                                 cyc.cycle,
                                 cyc.total_energy_ha,
                                 cyc.delta_energy_ha,
-                                cyc.rms_density_change
+                                cyc.rms_density_change,
+                                cyc.max_diis_error
                             ));
                         }
                     }
