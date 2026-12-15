@@ -1,0 +1,110 @@
+# OpenQC Performance Benchmark Suite (fixed geometries)
+
+[settings]
+repeats = 3
+thread_scaling = [1, 2, 4, 6, 12]
+
+[molecules.h2o]
+charge = 0
+multiplicity = 1
+atoms = [
+  ["O", 0.000000000000, 0.000000000000, 0.117297420569],
+  ["H", 0.000000000000, 0.757199671081, -0.469168514187],
+  ["H", 0.000000000000, -0.757199671081, -0.469168514187],
+]
+
+[molecules.benzene]
+charge = 0
+multiplicity = 1
+atoms = [
+  ["C", 0.000000, 1.396000, 0.000000],
+  ["C", 1.208971, 0.698000, 0.000000],
+  ["C", 1.208971, -0.698000, 0.000000],
+  ["C", 0.000000, -1.396000, 0.000000],
+  ["C", -1.208971, -0.698000, 0.000000],
+  ["C", -1.208971, 0.698000, 0.000000],
+  ["H", 0.000000, 2.482000, 0.000000],
+  ["H", 2.149475, 1.241000, 0.000000],
+  ["H", 2.149475, -1.241000, 0.000000],
+  ["H", 0.000000, -2.482000, 0.000000],
+  ["H", -2.149475, -1.241000, 0.000000],
+  ["H", -2.149475, 1.241000, 0.000000],
+]
+
+[[cases]]
+id = "water_rhf_sp"
+molecule = "h2o"
+method = "RHF"
+basis = "6-31G(d)"
+job = "SP"
+backend = "cpu"
+
+[[cases]]
+id = "benzene_rhf_sp"
+molecule = "benzene"
+method = "RHF"
+basis = "6-31G(d)"
+job = "SP"
+backend = "cpu"
+
+[[cases]]
+id = "benzene_b3lyp_sp"
+molecule = "benzene"
+method = "B3LYP"
+basis = "6-31G(d)"
+job = "SP"
+backend = "cpu"
+
+[[cases]]
+id = "benzene_b3lyp_force"
+molecule = "benzene"
+method = "B3LYP"
+basis = "6-31G(d)"
+job = "Force"
+backend = "cpu"
+
+[[cases]]
+id = "water_rhf_freq"
+molecule = "h2o"
+method = "RHF"
+basis = "6-31G(d)"
+job = "Freq"
+backend = "cpu"
+
+[[cases]]
+id = "glycine_b3lyp_sp"
+xyz_file = "benchmarks/molecules/glycine.xyz"
+charge = 0
+multiplicity = 1
+method = "B3LYP"
+basis = "6-31G(d)"
+job = "SP"
+backend = "cpu"
+
+[[cases]]
+id = "glycine_b3lyp_force"
+xyz_file = "benchmarks/molecules/glycine.xyz"
+charge = 0
+multiplicity = 1
+method = "B3LYP"
+basis = "6-31G(d)"
+job = "Force"
+backend = "cpu"
+
+[[cases]]
+id = "benzene_rhf_sp_cuda"
+molecule = "benzene"
+method = "RHF"
+basis = "6-31G(d)"
+job = "SP"
+backend = "cuda"
+requires_gpu = true
+
+[[cases]]
+id = "benzene_b3lyp_sp_cuda"
+molecule = "benzene"
+method = "B3LYP"
+basis = "6-31G(d)"
+job = "SP"
+backend = "cuda"
+requires_gpu = true

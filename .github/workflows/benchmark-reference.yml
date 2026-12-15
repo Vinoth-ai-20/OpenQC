@@ -1,0 +1,114 @@
+name: Benchmark Reference (PySCF vs OpenQC)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark-compare:
+    name: PySCF vs OpenQC Benchmark (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          auto-update-conda: true
+          use-mamba: true
+          mamba-version: "*"
+          activate-environment: qc-bench
+          python-version: "3.11"
+          channels: conda-forge
+          channel-priority: strict
+      - name: Install PySCF and NumPy
+        shell: bash -el {0}
+        run: |
+          mamba install -y -c conda-forge pyscf numpy
+      - name: Build OpenQC release CLI
+        run: cargo build --release --locked --bin openqc
+      - name: Run PySCF vs OpenQC SCF-only & wall-time comparison
+        shell: bash -el {0}
+        run: |
+          python - <<'PY'
+          import json, os, subprocess, tempfile, time, tomllib
+          from pathlib import Path
+          from pyscf import dft, gto, lib, scf
+
+          cfg = tomllib.loads(Path("benchmarks/bench.toml").read_text(encoding="utf-8"))
+          mols = cfg["molecules"]
+          nthreads = os.cpu_count() or 2
+          lib.num_threads(nthreads)
+
+          scf_stages = {
+              "eri_jk_build", "dft_grid_build", "ao_values_on_grid",
+              "xc_evaluation", "diagonalization", "diis_and_linear_algebra", "density_build",
+          }
+
+          rows = []
+          with tempfile.TemporaryDirectory() as td:
+              td_p = Path(td)
+              for c in cfg["cases"]:
+                  if c.get("requires_gpu") or "xyz_file" in c:
+                      continue
+                  mol_d = mols[c["molecule"]]
+                  atom_str = "; ".join(f"{s} {x} {y} {z}" for s, x, y, z in mol_d["atoms"])
+                  pmol = gto.M(
+                      atom=atom_str,
+                      basis="6-31g*",
+                      charge=mol_d["charge"],
+                      spin=mol_d["multiplicity"] - 1,
+                      cart=True,
+                      verbose=0,
+                  )
+                  t0 = time.perf_counter()
+                  if c["method"] == "RHF":
+                      mf = scf.RHF(pmol)
+                  else:
+                      mf = dft.RKS(pmol)
+                      mf.xc = "b3lyp"
+                      mf.grids.atom_grid = (99, 590)
+                      mf.grids.prune = None
+                  mf.conv_tol = 1e-8
+                  mf.kernel()
+                  pyscf_scf_s = time.perf_counter() - t0
+
+                  job_kw = "" if c["job"] == "SP" else f" {c['job']}"
+                  gjf = td_p / f"{c['id']}.gjf"
+                  tjson = td_p / f"{c['id']}.timings.json"
+                  gjf.write_text(
+                      f"%nprocshared={nthreads}\n#P {c['method']}/{c['basis']}{job_kw}\n\n{c['id']}\n\n"
+                      f"{mol_d['charge']} {mol_d['multiplicity']}\n"
+                      + "\n".join(f"{s} {x} {y} {z}" for s, x, y, z in mol_d["atoms"])
+                      + "\n\n",
+                      encoding="utf-8",
+                  )
+                  subprocess.run(
+                      ["./target/release/openqc", "run", str(gjf), "--backend", "cpu", "--timings-json", str(tjson)],
+                      check=True,
+                  )
+                  snap = json.loads(tjson.read_text(encoding="utf-8"))
+                  openqc_scf_s = sum(s["wall_secs"] for s in snap["stages"] if s["key"] in scf_stages)
+                  rows.append({
+                      "id": c["id"],
+                      "threads": nthreads,
+                      "pyscf_scf_secs": pyscf_scf_s,
+                      "openqc_scf_secs": openqc_scf_s,
+                      "openqc_total_wall_secs": snap["total_wall_secs"],
+                  })
+                  print(f"{c['id']}: PySCF SCF={pyscf_scf_s:.4f}s | OpenQC SCF={openqc_scf_s:.4f}s")
+
+          out_dir = Path("benchmarks/results")
+          out_dir.mkdir(parents=True, exist_ok=True)
+          (out_dir / "ci-ubuntu-pyscf-vs-openqc.json").write_text(
+              json.dumps({"threads": nthreads, "cases": rows}, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-reference-results
+          path: benchmarks/results/**

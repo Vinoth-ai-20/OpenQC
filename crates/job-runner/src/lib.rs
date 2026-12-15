@@ -2454,8 +2454,11 @@ pub fn parse_cube_kind(s: &str, n_occ: usize) -> Result<CubeKind> {
 mod acceptance_tests {
     use super::*;
 
+    static TEST_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn nprocshared_6_runs_and_reports_6_threads() {
+        let _guard = TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let gjf = "%mem=2GB\n%nprocshared=6\n#P RHF/STO-3G\n\nH2 NProc6\n\n0 1\nH 0.0 0.0 0.0\nH 0.0 0.0 0.74\n\n";
         let steps = input_parser::parse_multi_step_gjf(gjf).expect("parse gjf");
         let backend =
@@ -2501,6 +2504,7 @@ mod acceptance_tests {
 
     #[test]
     fn completed_cancelled_and_failed_logs_end_with_exactly_one_telemetry_report() {
+        let _guard = TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let gjf = "%mem=1GB\n%nprocshared=2\n#P RHF/STO-3G\n\nH2 CancelFail\n\n0 1\nH 0.0 0.0 0.0\nH 0.0 0.0 0.74\n\n";
         let steps = input_parser::parse_multi_step_gjf(gjf).expect("parse gjf");
         let backend =
@@ -2585,6 +2589,7 @@ mod acceptance_tests {
 
     #[test]
     fn stage_timings_block_and_sum_within_five_percent() {
+        let _guard = TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let gjf = "#P RHF/6-31G(d)\n\nH2O Timings\n\n0 1\nO 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n\n";
         let steps = input_parser::parse_multi_step_gjf(gjf).expect("parse gjf");
         let backend =
