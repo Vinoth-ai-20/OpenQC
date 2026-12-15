@@ -256,22 +256,20 @@ pub fn current_peak_process_ram_bytes() -> Option<u64> {
 /// Create a live [`ComputeBackend`] matching `request`.
 pub fn create_compute_backend(request: BackendRequest) -> Result<Box<dyn ComputeBackend>> {
     match request {
-        BackendRequest::Cpu => Ok(Box::new(CpuReferenceBackend::detect())),
+        BackendRequest::Cpu | BackendRequest::Auto => Ok(Box::new(CpuReferenceBackend::detect())),
         BackendRequest::Cuda | BackendRequest::CudaRequired => require_gpu_backend(0),
-        BackendRequest::Auto => {
-            if !probe_cuda_devices().is_empty()
-                && let Ok(cuda) = CudaComputeBackend::new(0)
-            {
-                return Ok(Box::new(cuda));
-            }
-            Ok(Box::new(CpuReferenceBackend::detect()))
-        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_backend_defaults_to_cpu_reference() {
+        let backend = create_compute_backend(BackendRequest::Auto).expect("auto backend");
+        assert_eq!(backend.capabilities().backend, BackendKind::CpuReference);
+    }
 
     #[test]
     fn probes_host_capabilities_and_verifies_cuda_fp64_parity_if_present() {

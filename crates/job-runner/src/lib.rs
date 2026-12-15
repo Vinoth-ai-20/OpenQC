@@ -458,6 +458,16 @@ pub fn execute_multi_step_deck_with_options(
                     }
                 }
                 lw.flush();
+                if caps.backend != compute_backend::BackendKind::CpuReference
+                    && matches!(
+                        steps[start_step].method,
+                        CalculationMethod::Dft { .. } | CalculationMethod::Tddft { .. }
+                    )
+                {
+                    lw.write_line(
+                        " Note: DFT XC evaluation runs on CPU (per-batch GPU XC transfers disabled).",
+                    );
+                }
                 Some(lw)
             }
             None => None,
@@ -1901,6 +1911,11 @@ fn evaluate_single_point(
                 None
             };
             let mut log_text = format_log_dft(&deck_mol, &basis, backend.capabilities(), &dft);
+            if backend.capabilities().backend != compute_backend::BackendKind::CpuReference {
+                log_text.push_str(
+                    "\nNote: DFT XC evaluation runs on CPU (per-batch GPU XC transfers disabled).\n",
+                );
+            }
             let fchk_text = Some(format_fchk_dft(
                 &deck.title,
                 &basis_name,
@@ -2667,5 +2682,32 @@ mod acceptance_tests {
                 st.wall_secs
             );
         }
+    }
+
+    #[test]
+    fn cuda_dft_runs_xc_on_cpu_and_logs_notice() {
+        let _guard = TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(backend) = compute_backend::create_compute_backend(BackendRequest::Cuda) else {
+            return;
+        };
+        let gjf = "#P B3LYP/STO-3G\n\nH2O CUDA DFT\n\n0 1\nO 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n\n";
+        let steps = input_parser::parse_multi_step_gjf(gjf).expect("parse gjf");
+        let opts = ExecutionOptions::default();
+        let mut noop = |_: ProgressEvent<'_>| {};
+        let executed = execute_multi_step_deck_with_options(
+            &steps,
+            0,
+            backend.as_ref(),
+            None,
+            &opts,
+            &mut noop,
+        )
+        .expect("execute");
+        assert!(
+            executed.log_text.contains("DFT XC evaluation runs on CPU"),
+            "missing CPU XC notice in CUDA DFT log"
+        );
+        let snap = latest_stage_timings().expect("timings");
+        assert!(snap.counters.cuda_h2d_bytes < 5_000_000);
     }
 }

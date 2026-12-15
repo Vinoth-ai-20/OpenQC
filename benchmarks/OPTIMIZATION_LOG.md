@@ -15,3 +15,17 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 | `peak_memory_bytes` (MB) | `0.0` | `65.06` |
 | `host.physical_cores` / `ram_mb` | `null` / `null` | `6` / `31596.1` |
 | `distinct_physical_cores_in_use` | `null` | `6` |
+
+---
+
+## Step B — Backend Default (`Auto` = CPU) & DFT XC on CPU
+
+- **Commit:** Step B (parent `4a70d72`)
+- **Changes:** `BackendRequest::Auto` defaults to `CpuReference` (`compute-backend/src/lib.rs`); `eval_vxc_batches` in `dft-core/src/ks.rs` always runs in parallel on CPU (`par_iter` with `CpuReferenceBackend`), logging `"Note: DFT XC evaluation runs on CPU (per-batch GPU XC transfers disabled)."` when a GPU backend is requested.
+
+| Metric (`benzene_b3lyp_sp_cuda`, 12T) | Before (`873d8f3`) | After (Step B) |
+|---|---:|---:|
+| Median wall (s) | `119.5340` | `47.7711` (`2.50×` faster) |
+| `XC evaluation` (s) | `86.6850` | `9.8227` (`8.83×` faster) |
+| CUDA H2D / D2H bytes | `54.40 GB` / `5.37 GB` | `4.98 MB` / `3.08 MB` |
+

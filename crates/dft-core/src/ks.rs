@@ -926,62 +926,48 @@ fn evaluate_vxc_spin_pair_pre(
     );
     let n = pre.n_basis;
     let is_cpu = backend.capabilities().backend == compute_backend::BackendKind::CpuReference;
-    let (e_tot, ne_tot, va_acc, vb_acc) = if is_cpu {
-        pre.batches
-            .par_iter()
-            .map(|batch| {
-                let _busy = quantum_types::stage_timers::thread_busy_scope(
-                    quantum_types::stage_timers::Stage::XcEvaluation,
-                );
-                quantum_types::check_cancelled(None)?;
-                eval_batch_vxc(batch, n, da, db, func, polarized, backend)
-            })
-            .try_reduce(
-                || {
-                    (
-                        0.0,
-                        0.0,
-                        vec![0.0_f64; n * n],
-                        if polarized {
-                            vec![0.0_f64; n * n]
-                        } else {
-                            Vec::new()
-                        },
-                    )
-                },
-                |(ea, nea, mut vaa, mut vba), (eb, neb, vab, vbb)| {
-                    for i in 0..vaa.len() {
-                        vaa[i] += vab[i];
-                    }
-                    for i in 0..vba.len() {
-                        vba[i] += vbb[i];
-                    }
-                    Ok((ea + eb, nea + neb, vaa, vba))
-                },
-            )?
+    let cpu_fallback = if is_cpu {
+        None
     } else {
-        let mut e_acc = 0.0;
-        let mut ne_acc = 0.0;
-        let mut va = vec![0.0_f64; n * n];
-        let mut vb = if polarized {
-            vec![0.0_f64; n * n]
-        } else {
-            Vec::new()
-        };
-        for batch in &pre.batches {
-            quantum_types::check_cancelled(None)?;
-            let (eb, neb, vab, vbb) = eval_batch_vxc(batch, n, da, db, func, polarized, backend)?;
-            e_acc += eb;
-            ne_acc += neb;
-            for i in 0..va.len() {
-                va[i] += vab[i];
-            }
-            for i in 0..vb.len() {
-                vb[i] += vbb[i];
-            }
-        }
-        (e_acc, ne_acc, va, vb)
+        Some(compute_backend::CpuReferenceBackend::detect())
     };
+    let xc_backend: &dyn ComputeBackend = match &cpu_fallback {
+        Some(cpu) => cpu,
+        None => backend,
+    };
+    let (e_tot, ne_tot, va_acc, vb_acc) = pre
+        .batches
+        .par_iter()
+        .map(|batch| {
+            let _busy = quantum_types::stage_timers::thread_busy_scope(
+                quantum_types::stage_timers::Stage::XcEvaluation,
+            );
+            quantum_types::check_cancelled(None)?;
+            eval_batch_vxc(batch, n, da, db, func, polarized, xc_backend)
+        })
+        .try_reduce(
+            || {
+                (
+                    0.0,
+                    0.0,
+                    vec![0.0_f64; n * n],
+                    if polarized {
+                        vec![0.0_f64; n * n]
+                    } else {
+                        Vec::new()
+                    },
+                )
+            },
+            |(ea, nea, mut vaa, mut vba), (eb, neb, vab, vbb)| {
+                for i in 0..vaa.len() {
+                    vaa[i] += vab[i];
+                }
+                for i in 0..vba.len() {
+                    vba[i] += vbb[i];
+                }
+                Ok((ea + eb, nea + neb, vaa, vba))
+            },
+        )?;
 
     let va_mat = Matrix64::from_row_major(n, n, &va_acc)?;
     let vb_mat = if polarized {
