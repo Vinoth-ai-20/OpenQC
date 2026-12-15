@@ -30,13 +30,14 @@ jobs:
           mamba install -y -c conda-forge pyscf numpy
       - name: Build OpenQC release CLI
         run: cargo build --release --locked --bin openqc
-      - name: Run PySCF vs OpenQC SCF-only & wall-time comparison
+      - name: Run PySCF vs OpenQC comparison
         shell: bash -el {0}
         run: |
           python - <<'PY'
-          import json, os, subprocess, tempfile, time, tomllib
+          import json, os, platform, subprocess, tempfile, time, tomllib
           from pathlib import Path
           from pyscf import dft, gto, lib, scf
+          from pyscf.hessian import thermo
 
           cfg = tomllib.loads(Path("benchmarks/bench.toml").read_text(encoding="utf-8"))
           mols = cfg["molecules"]
@@ -48,19 +49,47 @@ jobs:
               "xc_evaluation", "diagonalization", "diis_and_linear_algebra", "density_build",
           }
 
+          def load_atoms(case):
+              if "xyz_file" in case:
+                  lines = Path(case["xyz_file"]).read_text(encoding="utf-8").splitlines()
+                  n = int(lines[0].strip())
+                  atoms = []
+                  for ln in lines[2:2 + n]:
+                      sym, x, y, z = ln.split()[:4]
+                      atoms.append([sym, float(x), float(y), float(z)])
+                  return atoms, 0, 1
+              m = mols[case["molecule"]]
+              return m["atoms"], m["charge"], m["multiplicity"]
+
+          cpu_model = platform.processor()
+          if Path("/proc/cpuinfo").is_file():
+              for ln in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+                  if ln.startswith("model name"):
+                      cpu_model = ln.split(":", 1)[1].strip()
+                      break
+          ram_mb = None
+          if Path("/proc/meminfo").is_file():
+              for ln in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+                  if ln.startswith("MemTotal:"):
+                      ram_mb = round(int(ln.split()[1]) / 1024.0, 1)
+                      break
+
+          openqc_ver = subprocess.check_output(["./target/release/openqc", "--version"], text=True).strip()
+          git_commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
+
           rows = []
           with tempfile.TemporaryDirectory() as td:
               td_p = Path(td)
               for c in cfg["cases"]:
-                  if c.get("requires_gpu") or "xyz_file" in c:
+                  if c.get("requires_gpu"):
                       continue
-                  mol_d = mols[c["molecule"]]
-                  atom_str = "; ".join(f"{s} {x} {y} {z}" for s, x, y, z in mol_d["atoms"])
+                  atoms, charge, mult = load_atoms(c)
+                  atom_str = "; ".join(f"{s} {x} {y} {z}" for s, x, y, z in atoms)
                   pmol = gto.M(
                       atom=atom_str,
                       basis="6-31g*",
-                      charge=mol_d["charge"],
-                      spin=mol_d["multiplicity"] - 1,
+                      charge=charge,
+                      spin=mult - 1,
                       cart=True,
                       verbose=0,
                   )
@@ -76,13 +105,20 @@ jobs:
                   mf.kernel()
                   pyscf_scf_s = time.perf_counter() - t0
 
+                  if c["job"] == "Force":
+                      mf.nuc_grad_method().kernel()
+                  elif c["job"] == "Freq":
+                      hess = mf.Hessian().kernel()
+                      thermo.harmonic_analysis(pmol, hess)
+                  pyscf_total_s = time.perf_counter() - t0
+
                   job_kw = "" if c["job"] == "SP" else f" {c['job']}"
                   gjf = td_p / f"{c['id']}.gjf"
                   tjson = td_p / f"{c['id']}.timings.json"
                   gjf.write_text(
                       f"%nprocshared={nthreads}\n#P {c['method']}/{c['basis']}{job_kw}\n\n{c['id']}\n\n"
-                      f"{mol_d['charge']} {mol_d['multiplicity']}\n"
-                      + "\n".join(f"{s} {x} {y} {z}" for s, x, y, z in mol_d["atoms"])
+                      f"{charge} {mult}\n"
+                      + "\n".join(f"{s} {x} {y} {z}" for s, x, y, z in atoms)
                       + "\n\n",
                       encoding="utf-8",
                   )
@@ -94,17 +130,33 @@ jobs:
                   openqc_scf_s = sum(s["wall_secs"] for s in snap["stages"] if s["key"] in scf_stages)
                   rows.append({
                       "id": c["id"],
+                      "job": c["job"],
                       "threads": nthreads,
                       "pyscf_scf_secs": pyscf_scf_s,
+                      "pyscf_total_secs": pyscf_total_s,
                       "openqc_scf_secs": openqc_scf_s,
                       "openqc_total_wall_secs": snap["total_wall_secs"],
                   })
-                  print(f"{c['id']}: PySCF SCF={pyscf_scf_s:.4f}s | OpenQC SCF={openqc_scf_s:.4f}s")
+                  print(
+                      f"{c['id']}: PySCF total={pyscf_total_s:.4f}s (SCF={pyscf_scf_s:.4f}s) | "
+                      f"OpenQC total={snap['total_wall_secs']:.4f}s (SCF={openqc_scf_s:.4f}s)"
+                  )
 
           out_dir = Path("benchmarks/results")
           out_dir.mkdir(parents=True, exist_ok=True)
           (out_dir / "ci-ubuntu-pyscf-vs-openqc.json").write_text(
-              json.dumps({"threads": nthreads, "cases": rows}, indent=2) + "\n", encoding="utf-8"
+              json.dumps({
+                  "host": {
+                      "os": platform.platform(),
+                      "cpu_model": cpu_model,
+                      "logical_threads": nthreads,
+                      "ram_mb": ram_mb,
+                  },
+                  "openqc_version": openqc_ver,
+                  "git_commit": git_commit,
+                  "threads": nthreads,
+                  "cases": rows,
+              }, indent=2) + "\n", encoding="utf-8"
           )
           PY
       - uses: actions/upload-artifact@v4

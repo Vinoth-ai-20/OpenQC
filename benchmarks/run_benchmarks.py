@@ -271,6 +271,9 @@ def main() -> int:
     git_commit = subprocess.check_output(
         ["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, text=True
     ).strip()
+    git_dirty = bool(
+        subprocess.check_output(["git", "status", "--porcelain"], cwd=REPO_ROOT, text=True).strip()
+    )
 
     cases_to_run: list[dict] = []
     for c in cfg["cases"]:
@@ -307,6 +310,8 @@ def main() -> int:
         tmp_dir = Path(td)
         for case in cases_to_run:
             gjf = build_gjf(case, molecules, case.get("nproc"))
+            warm = run_once(openqc_bin, gjf, case["backend"], True, tmp_dir)
+            print(f"[{case['id']}] warmup: wall={warm['total_wall_secs']:.4f}s cli={warm['cli_wall_secs']:.4f}s")
             runs = []
             for r_idx in range(repeats):
                 run_res = run_once(openqc_bin, gjf, case["backend"], True, tmp_dir)
@@ -316,6 +321,10 @@ def main() -> int:
                 )
             runs_sorted = sorted(runs, key=lambda x: x["total_wall_secs"])
             median_run = runs_sorted[len(runs_sorted) // 2]
+            wall_vals = [r["total_wall_secs"] for r in runs]
+            min_wall = min(wall_vals)
+            max_wall = max(wall_vals)
+            spread_wall = max_wall - min_wall
             req_threads = int(case.get("nproc", max_threads))
             phys_c = host.get("physical_cores")
             distinct_phys = min(req_threads, int(phys_c)) if phys_c else None
@@ -329,9 +338,12 @@ def main() -> int:
                     "nproc": req_threads,
                     "requested_threads": req_threads,
                     "distinct_physical_cores_in_use": distinct_phys,
-                    "wall_secs_all": [r["total_wall_secs"] for r in runs],
+                    "wall_secs_all": wall_vals,
                     "cli_wall_secs_all": [r["cli_wall_secs"] for r in runs],
+                    "min_wall_secs": min_wall,
                     "median_wall_secs": median_run["total_wall_secs"],
+                    "max_wall_secs": max_wall,
+                    "spread_wall_secs": spread_wall,
                     "median_cli_wall_secs": median_run["cli_wall_secs"],
                     "total_energy_ha": median_run["total_energy_ha"],
                     "timings": median_run["timings"],
@@ -341,9 +353,10 @@ def main() -> int:
         if args.no_overhead:
             t_off, t_on, med_off, med_on, overhead_pct = [], [], 0.0, 0.0, 0.0
         else:
-            # Measure timer overhead on benzene_b3lyp_sp (OPENQC_TIMERS=0 vs 1)
+            # Measure timer overhead on benzene_b3lyp_sp (OPENQC_TIMERS=0 vs 1) with 1 warm-up
             ov_case = next(c for c in cfg["cases"] if c["id"] == "benzene_b3lyp_sp")
             ov_gjf = build_gjf(ov_case, molecules, None)
+            _ = run_once(openqc_bin, ov_gjf, "cpu", False, tmp_dir)
             t_off = [run_once(openqc_bin, ov_gjf, "cpu", False, tmp_dir)["cli_wall_secs"] for _ in range(repeats)]
             t_on = [run_once(openqc_bin, ov_gjf, "cpu", True, tmp_dir)["cli_wall_secs"] for _ in range(repeats)]
             med_off = statistics.median(t_off)
@@ -355,13 +368,15 @@ def main() -> int:
             )
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = RESULTS_DIR / f"{machine_id}-{today}.json"
+    out_path = RESULTS_DIR / f"{machine_id}-{today}-{git_commit}.json"
     out_payload = {
         "machine_id": machine_id,
         "date": today,
         "openqc_version": openqc_ver,
         "git_commit": git_commit,
+        "git_dirty": git_dirty,
         "host": host,
+        "warmup_runs": 1,
         "repeats": repeats,
         "timer_overhead_check": {
             "case_id": "benzene_b3lyp_sp",
