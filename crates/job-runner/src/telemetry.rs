@@ -756,6 +756,7 @@ fn read_linux_rapl_energy_uj() -> Option<u64> {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn estimate_cpu_tdp_watts(cpu_model: Option<&str>, physical_cores: Option<u32>) -> f64 {
     if let Some(model) = cpu_model {
         let up = model.to_ascii_uppercase();
