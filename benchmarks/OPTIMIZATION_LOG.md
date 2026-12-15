@@ -86,6 +86,21 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 | `ch3_uhf_opt` (test) | `11.00` mean cycles/pt | `8.62` mean cycles/pt | `dE = 1.14e-13 Eh` |
 | `water_b3lyp_opt` (test) | `9.00` mean cycles/pt | `7.33` mean cycles/pt | `dE = 2.84e-14 Eh` |
 
+---
+
+## Step H — Spatially Compact Morton XC Batching, AO Screening, & Budgeted AO Cache
+
+- **Commit:** Step H (parent `005f0d2`)
+- **Changes:** Added 3D Morton (Z-order) sorting within each atomic grid (`XC_BATCH_SIZE = 384`, `grid.rs`); added conservative shell radial cutoff bounds (`shell_cutoff_radii`, default `1e-12`) and batch bounding-box active AO filtering (`batch_active_shells_and_aos`) in both `ks.rs` and `grad.rs`; compacted `PrecomputedGridAo` to `p x m` dense blocks with runtime `ao_cache_budget_bytes` (`effective_ram_bytes / 4`) and per-batch recompute fallback; replaced per-batch heap allocations with `XcThreadScratch` + sequential `faer` slice `matmul_slice_seq`/`matmul_at_b_slice_seq` + symmetric scatter (`scatter_sym_add`) and stack buffers in `eval_shell_and_grad`; added `xc_screening_matches_unscreened_and_recompute_fallback` test.
+
+| Case (12T) | Before (`87a92fd`, s) | After Step H (s) | Spread (s) | XC Stage (Before -> After, s) | AO Stage (Before -> After, s) | Peak RAM (MB) |
+|---|---:|---:|---:|---:|---:|---:|
+| `benzene_b3lyp_sp` | `16.1493` | `8.5448` (`1.89×`) | `1.0567` | `9.7415 -> 3.2650` | `2.2852 -> 0.9562` | `2304.3` *(was `2411.8`)* |
+| `benzene_b3lyp_force` | `29.6572` | `22.9444` (`1.29×`) | `3.3271` | `9.6624 -> 2.8858` | `2.1456 -> 0.9569` | `2304.1` *(was `2417.4`)* |
+| `glycine_b3lyp_sp` | `14.0529` | `7.0333` (`2.00×`) | `0.3836` | `9.8439 -> 3.4027` *(target `<= 3s`)* | `1.5335 -> 0.7396` | `1563.7` *(was `1701.4`)* |
+| `glycine_b3lyp_force` | `24.0812` | `15.3418` (`1.57×`) | `1.6006` | `11.5785 -> 3.2316` | `1.7350 -> 0.9188` | `1563.7` *(was `1692.3`)* |
+
+
 
 
 

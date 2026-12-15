@@ -4,7 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use basis_sets::{BasisSet, ContractedShell, cartesian_normalization, cartesian_tuples};
 use compute_backend::ComputeBackend;
-use linear_algebra::{DEFAULT_OVERLAP_THRESHOLD, Matrix64};
+use linear_algebra::{
+    DEFAULT_OVERLAP_THRESHOLD, Matrix64, matmul_at_b_slice_seq, matmul_slice_seq,
+};
 use molecular_integrals::{
     SchwarzMatrix, build_jk_direct, build_k_lr_direct, cartesian_to_spherical_matrix,
     compute_one_electron_integrals,
@@ -39,6 +41,12 @@ pub struct DftConfig {
     /// Optional occupied orbitals from a previous geometry for overlap-projected initial guess.
     #[serde(skip)]
     pub reuse_guess: Option<scf_core::OrbitalReuseGuess>,
+    /// Optional memory budget in bytes for the AO-on-grid cache (`None` caches all batches).
+    #[serde(default)]
+    pub ao_cache_budget_bytes: Option<u64>,
+    /// AO basis-function screening threshold per spatial batch (`None` uses default `1e-12`; `Some(0.0)` disables screening).
+    #[serde(default)]
+    pub ao_screen_threshold: Option<f64>,
 }
 
 impl Default for DftConfig {
@@ -55,6 +63,8 @@ impl Default for DftConfig {
             guess: InitialGuess::Sad,
             eri_cache_budget_bytes: None,
             reuse_guess: None,
+            ao_cache_budget_bytes: None,
+            ao_screen_threshold: None,
         }
     }
 }
@@ -85,6 +95,8 @@ pub struct DftResult {
     pub mulliken_charges: Vec<f64>,
     pub dipole_au: [f64; 3],
     pub dipole_debye: f64,
+    #[serde(default)]
+    pub ao_cache_note: String,
 }
 
 /// Execute Restricted Kohn-Sham (RKS) DFT.
@@ -139,11 +151,18 @@ where
             quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::DftGridBuild);
         MolecularGrid::build(molecule, config.grid)
     };
+    let sph_mats = precompute_sph_mats(basis);
     let pre_grid = {
         let _ao =
             quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::AoValuesOnGrid);
-        let sph_mats = precompute_sph_mats(basis);
-        PrecomputedGridAo::build(basis, &sph_mats, &grid.points, config.functional.is_gga())?
+        PrecomputedGridAo::build(
+            basis,
+            &sph_mats,
+            &grid.points,
+            config.functional.is_gga(),
+            config.ao_screen_threshold.unwrap_or(1.0e-12),
+            config.ao_cache_budget_bytes,
+        )?
     };
     quantum_types::stage_timers::inc_grid(grid.points.len() as u64, pre_grid.batches.len() as u64);
     let e_nn = molecule.nuclear_repulsion_energy();
@@ -256,8 +275,14 @@ where
                 }
                 _ => None,
             };
-            let (e_xc, ne_grid, v_xc) =
-                evaluate_vxc_restricted_pre(&pre_grid, &density, config.functional, backend)?;
+            let (e_xc, ne_grid, v_xc) = evaluate_vxc_restricted_pre(
+                &pre_grid,
+                basis,
+                &sph_mats,
+                &density,
+                config.functional,
+                backend,
+            )?;
 
             let (f_orth, total_energy, elec_energy, delta_e, max_diis_err) = {
                 let _la = quantum_types::stage_timers::scope(
@@ -410,6 +435,7 @@ where
         mulliken_charges,
         dipole_au,
         dipole_debye,
+        ao_cache_note: pre_grid.cache_note,
     })
 }
 
@@ -460,11 +486,18 @@ where
             quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::DftGridBuild);
         MolecularGrid::build(molecule, config.grid)
     };
+    let sph_mats = precompute_sph_mats(basis);
     let pre_grid = {
         let _ao =
             quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::AoValuesOnGrid);
-        let sph_mats = precompute_sph_mats(basis);
-        PrecomputedGridAo::build(basis, &sph_mats, &grid.points, config.functional.is_gga())?
+        PrecomputedGridAo::build(
+            basis,
+            &sph_mats,
+            &grid.points,
+            config.functional.is_gga(),
+            config.ao_screen_threshold.unwrap_or(1.0e-12),
+            config.ao_cache_budget_bytes,
+        )?
     };
     quantum_types::stage_timers::inc_grid(grid.points.len() as u64, pre_grid.batches.len() as u64);
     let e_nn = molecule.nuclear_repulsion_energy();
@@ -601,8 +634,15 @@ where
                 }
                 _ => None,
             };
-            let (e_xc, ne_grid, v_xca, v_xcb) =
-                evaluate_vxc_unrestricted_pre(&pre_grid, &pa, &pb, config.functional, backend)?;
+            let (e_xc, ne_grid, v_xca, v_xcb) = evaluate_vxc_unrestricted_pre(
+                &pre_grid,
+                basis,
+                &sph_mats,
+                &pa,
+                &pb,
+                config.functional,
+                backend,
+            )?;
 
             let mut fa = Matrix64::zeros(n_basis, n_basis);
             let mut fb = Matrix64::zeros(n_basis, n_basis);
@@ -773,20 +813,159 @@ where
         mulliken_charges,
         dipole_au,
         dipole_debye,
+        ao_cache_note: pre_grid.cache_note,
     })
+}
+
+/// Conservative radial cutoff per shell: for all distances `r >= r_cut` from the shell
+/// center, all basis function values (and gradients/Hessians when requested) are strictly `< tol`.
+pub(crate) fn shell_cutoff_radii(
+    basis: &BasisSet,
+    tol: f64,
+    need_grad: bool,
+    need_hess: bool,
+) -> Vec<f64> {
+    if tol <= 0.0 || !tol.is_finite() {
+        return vec![f64::INFINITY; basis.shells.len()];
+    }
+    basis
+        .shells
+        .iter()
+        .map(|shell| {
+            let l = shell.angular_momentum.0;
+            let l_i = i32::from(l);
+            let tuples = cartesian_tuples(l);
+            let mut max_norms = Vec::with_capacity(shell.primitives.len());
+            for prim in &shell.primitives {
+                let mut mnorm = 0.0_f64;
+                for &[lx, ly, lz] in &tuples {
+                    mnorm = mnorm.max(cartesian_normalization(prim.exponent, lx, ly, lz));
+                }
+                let sph_scale = if shell.is_spherical && l >= 2 {
+                    (tuples.len() as f64).sqrt()
+                } else {
+                    1.0
+                };
+                max_norms.push(prim.coefficient.abs() * mnorm * sph_scale);
+            }
+            let min_alpha = shell
+                .primitives
+                .iter()
+                .map(|p| p.exponent)
+                .fold(f64::INFINITY, f64::min);
+            let envelope = |r: f64| -> f64 {
+                let r2 = r * r;
+                let mut sum = 0.0;
+                for (prim, &amp) in shell.primitives.iter().zip(max_norms.iter()) {
+                    let e = (-prim.exponent * r2).exp();
+                    let rl = if l == 0 { 1.0 } else { r.powi(l_i) };
+                    let mut val = amp * rl * e;
+                    if need_grad {
+                        let gl = if l > 0 {
+                            f64::from(l) * r.powi(l_i - 1)
+                        } else {
+                            0.0
+                        };
+                        val = val.max(amp * (gl + 2.0 * prim.exponent * r * rl) * e);
+                    }
+                    if need_hess {
+                        let hl = if l > 1 {
+                            f64::from(l) * f64::from(l - 1) * r.powi(l_i - 2)
+                        } else {
+                            0.0
+                        };
+                        let mid = (4.0 * f64::from(l) + 2.0) * prim.exponent * rl;
+                        let hi = 4.0 * prim.exponent * prim.exponent * r2 * rl;
+                        val = val.max(amp * (hl + mid + hi) * e);
+                    }
+                    sum += val;
+                }
+                sum
+            };
+            let r_peak = if min_alpha > 0.0 {
+                (f64::from(l + 2) / (2.0 * min_alpha)).sqrt()
+            } else {
+                0.0
+            };
+            let mut r_hi = r_peak.max(0.5);
+            while r_hi < 200.0 && envelope(r_hi) >= tol {
+                r_hi *= 1.5;
+            }
+            let mut r_lo = r_peak;
+            for _ in 0..16 {
+                let mid = 0.5 * (r_lo + r_hi);
+                if envelope(mid) < tol {
+                    r_hi = mid;
+                } else {
+                    r_lo = mid;
+                }
+            }
+            r_hi
+        })
+        .collect()
+}
+
+/// Active shells & AO column indices for a spatially compact batch of grid points.
+pub(crate) fn batch_active_shells_and_aos(
+    basis: &BasisSet,
+    r_cuts: &[f64],
+    coords: &[[f64; 3]],
+) -> (Vec<usize>, Vec<usize>) {
+    let mut bmin = [f64::INFINITY; 3];
+    let mut bmax = [f64::NEG_INFINITY; 3];
+    for c in coords {
+        for k in 0..3 {
+            bmin[k] = bmin[k].min(c[k]);
+            bmax[k] = bmax[k].max(c[k]);
+        }
+    }
+    let mut active_shells = Vec::new();
+    let mut active_aos = Vec::new();
+    for (s_idx, shell) in basis.shells.iter().enumerate() {
+        let rc = r_cuts[s_idx];
+        if rc.is_finite() {
+            let c = shell.center_bohr.0;
+            let dx = (c[0] - bmax[0]).max(bmin[0] - c[0]).max(0.0);
+            let dy = (c[1] - bmax[1]).max(bmin[1] - c[1]).max(0.0);
+            let dz = (c[2] - bmax[2]).max(bmin[2] - c[2]).max(0.0);
+            if dx * dx + dy * dy + dz * dz > rc * rc {
+                continue;
+            }
+        }
+        active_shells.push(s_idx);
+        let off = basis.shell_ao_offsets[s_idx];
+        let nf = shell.n_functions();
+        active_aos.extend(off..off + nf);
+    }
+    (active_shells, active_aos)
 }
 
 struct GridBatchAo {
     weights: Vec<f64>,
-    phi: Matrix64,
-    gx: Option<Matrix64>,
-    gy: Option<Matrix64>,
-    gz: Option<Matrix64>,
+    active_aos: Vec<usize>,
+    phi: Vec<f64>,
+    gx: Option<Vec<f64>>,
+    gy: Option<Vec<f64>>,
+    gz: Option<Vec<f64>>,
+}
+
+struct GridBatchRecompute {
+    coords: Vec<[f64; 3]>,
+    weights: Vec<f64>,
+    active_shells: Vec<usize>,
+    active_aos: Vec<usize>,
+    need_grad: bool,
+}
+
+enum GridBatchStorage {
+    Cached(GridBatchAo),
+    Recompute(GridBatchRecompute),
 }
 
 struct PrecomputedGridAo {
     n_basis: usize,
-    batches: Vec<GridBatchAo>,
+    batches: Vec<GridBatchStorage>,
+    cache_note: String,
 }
 
 impl PrecomputedGridAo {
@@ -795,212 +974,518 @@ impl PrecomputedGridAo {
         sph_mats: &[Option<(usize, usize, Vec<f64>)>],
         points: &[GridPoint],
         need_grad: bool,
+        ao_screen_tol: f64,
+        budget_bytes: Option<u64>,
     ) -> Result<Self> {
-        const CHUNK_PTS: usize = 2048;
+        let chunk_pts = crate::grid::XC_BATCH_SIZE;
         let n = basis.n_basis();
-        let batches: Result<Vec<GridBatchAo>> = points
-            .par_chunks(CHUNK_PTS)
+        let r_cuts = shell_cutoff_radii(basis, ao_screen_tol, need_grad, false);
+
+        struct BatchPlan<'a> {
+            pts: &'a [GridPoint],
+            active_shells: Vec<usize>,
+            active_aos: Vec<usize>,
+            est_bytes: u64,
+        }
+
+        let plans: Vec<BatchPlan<'_>> = points
+            .par_chunks(chunk_pts)
             .filter_map(|chunk| {
-                let mut weights = Vec::with_capacity(chunk.len());
-                let mut phi_flat = Vec::with_capacity(chunk.len() * n);
-                let mut gx_flat = Vec::new();
-                let mut gy_flat = Vec::new();
-                let mut gz_flat = Vec::new();
-
-                let mut phi_pt = vec![0.0_f64; n];
-                let mut tmp_x = vec![0.0_f64; n];
-                let mut tmp_y = vec![0.0_f64; n];
-                let mut tmp_z = vec![0.0_f64; n];
-
-                for pt in chunk {
-                    eval_ao_and_grad(
-                        pt.coords_bohr,
-                        basis,
-                        sph_mats,
-                        need_grad,
-                        &mut phi_pt,
-                        &mut tmp_x,
-                        &mut tmp_y,
-                        &mut tmp_z,
-                    );
-                    let max_phi = phi_pt.iter().fold(0.0_f64, |m, &v| m.max(v.abs()));
-                    if max_phi < 1.0e-13 {
-                        continue;
-                    }
-                    weights.push(pt.weight);
-                    phi_flat.extend_from_slice(&phi_pt);
-                    if need_grad {
-                        gx_flat.extend_from_slice(&tmp_x);
-                        gy_flat.extend_from_slice(&tmp_y);
-                        gz_flat.extend_from_slice(&tmp_z);
-                    }
-                }
-
-                let p = weights.len();
-                if p == 0 {
+                let coords: Vec<[f64; 3]> = chunk.iter().map(|pt| pt.coords_bohr).collect();
+                let (active_shells, active_aos) =
+                    batch_active_shells_and_aos(basis, &r_cuts, &coords);
+                if active_aos.is_empty() {
                     return None;
                 }
-                let res = (|| -> Result<GridBatchAo> {
-                    Ok(GridBatchAo {
+                let m = active_aos.len();
+                let n_mats = if need_grad { 4_u64 } else { 1_u64 };
+                let est_bytes = (chunk.len() as u64)
+                    .saturating_mul(m as u64)
+                    .saturating_mul(n_mats)
+                    .saturating_mul(8);
+                Some(BatchPlan {
+                    pts: chunk,
+                    active_shells,
+                    active_aos,
+                    est_bytes,
+                })
+            })
+            .collect();
+
+        let budget = budget_bytes.unwrap_or(u64::MAX);
+        let mut used_bytes = 0_u64;
+        let mut total_needed = 0_u64;
+        let mut cached_count = 0_usize;
+        let mut m_sum = 0_usize;
+        let mut cache_flags = Vec::with_capacity(plans.len());
+        for pl in &plans {
+            total_needed = total_needed.saturating_add(pl.est_bytes);
+            m_sum += pl.active_aos.len();
+            if used_bytes.saturating_add(pl.est_bytes) <= budget {
+                used_bytes = used_bytes.saturating_add(pl.est_bytes);
+                cached_count += 1;
+                cache_flags.push(true);
+            } else {
+                cache_flags.push(false);
+            }
+        }
+
+        let total_batches = plans.len();
+        let avg_m = if total_batches > 0 {
+            m_sum as f64 / total_batches as f64
+        } else {
+            0.0
+        };
+        let cache_note = if cached_count == total_batches {
+            format!(
+                "AO-on-grid cache: cached {cached_count}/{total_batches} batches ({:.2} MB, compact m_avg={avg_m:.1}/{n})",
+                used_bytes as f64 / (1024.0 * 1024.0)
+            )
+        } else {
+            let msg = format!(
+                "AO-on-grid cache: cached {cached_count}/{total_batches} batches ({:.2} MB / budget {:.2} MB, needed {:.2} MB); recomputing {} batches on the fly",
+                used_bytes as f64 / (1024.0 * 1024.0),
+                budget as f64 / (1024.0 * 1024.0),
+                total_needed as f64 / (1024.0 * 1024.0),
+                total_batches - cached_count
+            );
+            eprintln!("{msg}");
+            msg
+        };
+
+        let batches: Vec<GridBatchStorage> = plans
+            .into_par_iter()
+            .zip(cache_flags.into_par_iter())
+            .filter_map(|(pl, do_cache)| {
+                let p = pl.pts.len();
+                let m = pl.active_aos.len();
+                if do_cache {
+                    let mut weights = Vec::with_capacity(p);
+                    let mut phi = vec![0.0_f64; p * m];
+                    let mut gx = if need_grad {
+                        vec![0.0_f64; p * m]
+                    } else {
+                        Vec::new()
+                    };
+                    let mut gy = if need_grad {
+                        vec![0.0_f64; p * m]
+                    } else {
+                        Vec::new()
+                    };
+                    let mut gz = if need_grad {
+                        vec![0.0_f64; p * m]
+                    } else {
+                        Vec::new()
+                    };
+                    let mut kept = 0_usize;
+                    for pt in pl.pts {
+                        let row = kept * m;
+                        eval_active_ao_and_grad(
+                            pt.coords_bohr,
+                            basis,
+                            sph_mats,
+                            &pl.active_shells,
+                            need_grad,
+                            &mut phi[row..row + m],
+                            if need_grad {
+                                &mut gx[row..row + m]
+                            } else {
+                                &mut []
+                            },
+                            if need_grad {
+                                &mut gy[row..row + m]
+                            } else {
+                                &mut []
+                            },
+                            if need_grad {
+                                &mut gz[row..row + m]
+                            } else {
+                                &mut []
+                            },
+                        );
+                        let max_phi = phi[row..row + m]
+                            .iter()
+                            .fold(0.0_f64, |mx, &v| mx.max(v.abs()));
+                        if max_phi < 1.0e-13 {
+                            continue;
+                        }
+                        weights.push(pt.weight);
+                        kept += 1;
+                    }
+                    if kept == 0 {
+                        return None;
+                    }
+                    phi.truncate(kept * m);
+                    if need_grad {
+                        gx.truncate(kept * m);
+                        gy.truncate(kept * m);
+                        gz.truncate(kept * m);
+                    }
+                    Some(GridBatchStorage::Cached(GridBatchAo {
                         weights,
-                        phi: Matrix64::from_row_major(p, n, &phi_flat)?,
-                        gx: if need_grad {
-                            Some(Matrix64::from_row_major(p, n, &gx_flat)?)
-                        } else {
-                            None
-                        },
-                        gy: if need_grad {
-                            Some(Matrix64::from_row_major(p, n, &gy_flat)?)
-                        } else {
-                            None
-                        },
-                        gz: if need_grad {
-                            Some(Matrix64::from_row_major(p, n, &gz_flat)?)
-                        } else {
-                            None
-                        },
-                    })
-                })();
-                Some(res)
+                        active_aos: pl.active_aos,
+                        phi,
+                        gx: if need_grad { Some(gx) } else { None },
+                        gy: if need_grad { Some(gy) } else { None },
+                        gz: if need_grad { Some(gz) } else { None },
+                    }))
+                } else {
+                    let mut coords = Vec::with_capacity(p);
+                    let mut weights = Vec::with_capacity(p);
+                    for pt in pl.pts {
+                        coords.push(pt.coords_bohr);
+                        weights.push(pt.weight);
+                    }
+                    Some(GridBatchStorage::Recompute(GridBatchRecompute {
+                        coords,
+                        weights,
+                        active_shells: pl.active_shells,
+                        active_aos: pl.active_aos,
+                        need_grad,
+                    }))
+                }
             })
             .collect();
 
         Ok(Self {
             n_basis: n,
-            batches: batches?,
+            batches,
+            cache_note,
         })
+    }
+}
+
+#[derive(Default)]
+struct XcThreadScratch {
+    phi: Vec<f64>,
+    gx: Vec<f64>,
+    gy: Vec<f64>,
+    gz: Vec<f64>,
+    da_sub: Vec<f64>,
+    db_sub: Vec<f64>,
+    t_a: Vec<f64>,
+    t_b: Vec<f64>,
+    ux: Vec<f64>,
+    uy: Vec<f64>,
+    uz: Vec<f64>,
+    ya: Vec<f64>,
+    yb: Vec<f64>,
+    z_tau: Vec<f64>,
+    ma: Vec<f64>,
+    mb: Vec<f64>,
+    rho_a: Vec<f64>,
+    rho_b: Vec<f64>,
+    gax: Vec<f64>,
+    gay: Vec<f64>,
+    gaz: Vec<f64>,
+    gbx: Vec<f64>,
+    gby: Vec<f64>,
+    gbz: Vec<f64>,
+    tau_a: Vec<f64>,
+    tau_b: Vec<f64>,
+    tau_wa: Vec<f64>,
+    tau_wb: Vec<f64>,
+}
+
+struct XcThreadState {
+    e_tot: f64,
+    ne_tot: f64,
+    va_acc: Vec<f64>,
+    vb_acc: Vec<f64>,
+    scratch: XcThreadScratch,
+}
+
+impl XcThreadState {
+    fn new(n: usize, polarized: bool) -> Self {
+        Self {
+            e_tot: 0.0,
+            ne_tot: 0.0,
+            va_acc: vec![0.0_f64; n * n],
+            vb_acc: if polarized {
+                vec![0.0_f64; n * n]
+            } else {
+                Vec::new()
+            },
+            scratch: XcThreadScratch::default(),
+        }
     }
 }
 
 fn evaluate_vxc_restricted_pre(
     pre: &PrecomputedGridAo,
+    basis: &BasisSet,
+    sph_mats: &[Option<(usize, usize, Vec<f64>)>],
     density: &Matrix64,
     func: XcFunctional,
-    backend: &dyn ComputeBackend,
+    _backend: &dyn ComputeBackend,
 ) -> Result<(f64, f64, Matrix64)> {
     let half_d = scale_mat(density, 0.5);
     let (e_xc, ne_grid, va, _) =
-        evaluate_vxc_spin_pair_pre(pre, &half_d, &half_d, func, false, backend)?;
+        evaluate_vxc_spin_pair_pre(pre, basis, sph_mats, &half_d, &half_d, func, false)?;
     Ok((e_xc, ne_grid, va))
 }
 
 fn evaluate_vxc_unrestricted_pre(
     pre: &PrecomputedGridAo,
+    basis: &BasisSet,
+    sph_mats: &[Option<(usize, usize, Vec<f64>)>],
     pa: &Matrix64,
     pb: &Matrix64,
     func: XcFunctional,
-    backend: &dyn ComputeBackend,
+    _backend: &dyn ComputeBackend,
 ) -> Result<(f64, f64, Matrix64, Matrix64)> {
-    let (e_xc, ne_grid, va, vb_opt) = evaluate_vxc_spin_pair_pre(pre, pa, pb, func, true, backend)?;
+    let (e_xc, ne_grid, va, vb_opt) =
+        evaluate_vxc_spin_pair_pre(pre, basis, sph_mats, pa, pb, func, true)?;
     let vb = vb_opt.unwrap_or_else(|| Matrix64::zeros(pre.n_basis, pre.n_basis));
     Ok((e_xc, ne_grid, va, vb))
 }
 
-fn eval_batch_vxc(
-    batch: &GridBatchAo,
+#[inline]
+fn gather_submatrix(mat: &Matrix64, active: &[usize], out: &mut [f64]) {
+    let m = active.len();
+    for (r, &gr) in active.iter().enumerate() {
+        let row_off = r * m;
+        for (c, &gc) in active.iter().enumerate() {
+            out[row_off + c] = mat.get(gr, gc);
+        }
+    }
+}
+
+#[inline]
+fn scatter_sym_add(ma: &[f64], active: &[usize], n: usize, acc: &mut [f64]) {
+    let m = active.len();
+    for r in 0..m {
+        let gr = active[r];
+        let val_diag = ma[r * m + r] + ma[r * m + r];
+        acc[gr * n + gr] += val_diag;
+        for c in (r + 1)..m {
+            let gc = active[c];
+            let val = ma[r * m + c] + ma[c * m + r];
+            acc[gr * n + gc] += val;
+            acc[gc * n + gr] += val;
+        }
+    }
+}
+
+#[inline]
+fn scatter_add(ma: &[f64], active: &[usize], n: usize, acc: &mut [f64]) {
+    let m = active.len();
+    for (r, &gr) in active.iter().enumerate() {
+        let dst = gr * n;
+        let src = r * m;
+        for (c, &gc) in active.iter().enumerate() {
+            acc[dst + gc] += ma[src + c];
+        }
+    }
+}
+
+#[inline]
+fn row_dot_slice(p: usize, m: usize, a: &[f64], b: &[f64], out: &mut [f64]) {
+    for (g, slot) in out.iter_mut().enumerate().take(p) {
+        let off = g * m;
+        let mut s = 0.0;
+        for u in 0..m {
+            s += a[off + u] * b[off + u];
+        }
+        *slot = s;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_batch_vxc_into(
+    storage: &GridBatchStorage,
+    basis: &BasisSet,
+    sph_mats: &[Option<(usize, usize, Vec<f64>)>],
     n: usize,
     da: &Matrix64,
     db: &Matrix64,
     func: XcFunctional,
     polarized: bool,
-    backend: &dyn ComputeBackend,
-) -> Result<(f64, f64, Vec<f64>, Vec<f64>)> {
-    let p = batch.weights.len();
+    state: &mut XcThreadState,
+) {
     let need_grad = func.is_gga();
     let is_meta = func.is_meta_gga();
-    let mut va_acc = vec![0.0_f64; n * n];
-    let mut vb_acc = if polarized {
-        vec![0.0_f64; n * n]
-    } else {
-        Vec::new()
+    let sc = &mut state.scratch;
+
+    let (weights, active_aos, p, phi, gx_opt, gy_opt, gz_opt) = match storage {
+        GridBatchStorage::Cached(b) => (
+            b.weights.as_slice(),
+            b.active_aos.as_slice(),
+            b.weights.len(),
+            b.phi.as_slice(),
+            b.gx.as_deref(),
+            b.gy.as_deref(),
+            b.gz.as_deref(),
+        ),
+        GridBatchStorage::Recompute(rec) => {
+            let p_raw = rec.weights.len();
+            let m = rec.active_aos.len();
+            sc.phi.resize(p_raw * m, 0.0);
+            if rec.need_grad {
+                sc.gx.resize(p_raw * m, 0.0);
+                sc.gy.resize(p_raw * m, 0.0);
+                sc.gz.resize(p_raw * m, 0.0);
+            }
+            for (g, &coords) in rec.coords.iter().enumerate() {
+                let row = g * m;
+                eval_active_ao_and_grad(
+                    coords,
+                    basis,
+                    sph_mats,
+                    &rec.active_shells,
+                    rec.need_grad,
+                    &mut sc.phi[row..row + m],
+                    if rec.need_grad {
+                        &mut sc.gx[row..row + m]
+                    } else {
+                        &mut []
+                    },
+                    if rec.need_grad {
+                        &mut sc.gy[row..row + m]
+                    } else {
+                        &mut []
+                    },
+                    if rec.need_grad {
+                        &mut sc.gz[row..row + m]
+                    } else {
+                        &mut []
+                    },
+                );
+            }
+            (
+                rec.weights.as_slice(),
+                rec.active_aos.as_slice(),
+                p_raw,
+                &sc.phi[..p_raw * m],
+                if rec.need_grad {
+                    Some(&sc.gx[..p_raw * m])
+                } else {
+                    None
+                },
+                if rec.need_grad {
+                    Some(&sc.gy[..p_raw * m])
+                } else {
+                    None
+                },
+                if rec.need_grad {
+                    Some(&sc.gz[..p_raw * m])
+                } else {
+                    None
+                },
+            )
+        }
     };
-    if p == 0 {
-        return Ok((0.0, 0.0, va_acc, vb_acc));
+
+    let m = active_aos.len();
+    if p == 0 || m == 0 {
+        return;
     }
 
-    let t_a = backend.matmul(&batch.phi, da)?;
-    let rho_a_vec = backend.row_dot(&batch.phi, &t_a)?;
+    sc.da_sub.resize(m * m, 0.0);
+    gather_submatrix(da, active_aos, &mut sc.da_sub[..m * m]);
+    sc.t_a.resize(p * m, 0.0);
+    matmul_slice_seq(p, m, m, phi, &sc.da_sub[..m * m], &mut sc.t_a[..p * m]);
+    sc.rho_a.resize(p, 0.0);
+    row_dot_slice(p, m, phi, &sc.t_a[..p * m], &mut sc.rho_a[..p]);
 
-    let (gax_vec, gay_vec, gaz_vec, tau_a_vec) =
-        if let (Some(gx), Some(gy), Some(gz)) = (&batch.gx, &batch.gy, &batch.gz) {
-            let rx = backend.row_dot(gx, &t_a)?;
-            let ry = backend.row_dot(gy, &t_a)?;
-            let rz = backend.row_dot(gz, &t_a)?;
-            let ta_v = if is_meta {
-                let uax = backend.matmul(gx, da)?;
-                let uay = backend.matmul(gy, da)?;
-                let uaz = backend.matmul(gz, da)?;
-                let txx = backend.row_dot(gx, &uax)?;
-                let tyy = backend.row_dot(gy, &uay)?;
-                let tzz = backend.row_dot(gz, &uaz)?;
-                (0..p).map(|g| 0.5 * (txx[g] + tyy[g] + tzz[g])).collect()
-            } else {
-                Vec::new()
-            };
-            (rx, ry, rz, ta_v)
-        } else {
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new())
-        };
+    if let (Some(gx), Some(gy), Some(gz)) = (gx_opt, gy_opt, gz_opt) {
+        sc.gax.resize(p, 0.0);
+        sc.gay.resize(p, 0.0);
+        sc.gaz.resize(p, 0.0);
+        row_dot_slice(p, m, gx, &sc.t_a[..p * m], &mut sc.gax[..p]);
+        row_dot_slice(p, m, gy, &sc.t_a[..p * m], &mut sc.gay[..p]);
+        row_dot_slice(p, m, gz, &sc.t_a[..p * m], &mut sc.gaz[..p]);
+        if is_meta {
+            sc.ux.resize(p * m, 0.0);
+            sc.uy.resize(p * m, 0.0);
+            sc.uz.resize(p * m, 0.0);
+            matmul_slice_seq(p, m, m, gx, &sc.da_sub[..m * m], &mut sc.ux[..p * m]);
+            matmul_slice_seq(p, m, m, gy, &sc.da_sub[..m * m], &mut sc.uy[..p * m]);
+            matmul_slice_seq(p, m, m, gz, &sc.da_sub[..m * m], &mut sc.uz[..p * m]);
+            sc.tau_a.resize(p, 0.0);
+            for g in 0..p {
+                let off = g * m;
+                let mut s = 0.0;
+                for u in 0..m {
+                    s += gx[off + u] * sc.ux[off + u]
+                        + gy[off + u] * sc.uy[off + u]
+                        + gz[off + u] * sc.uz[off + u];
+                }
+                sc.tau_a[g] = 0.5 * s;
+            }
+        }
+    }
 
-    let (rho_b_vec, gbx_vec, gby_vec, gbz_vec, tau_b_vec) = if polarized {
-        let t_b = backend.matmul(&batch.phi, db)?;
-        let rb = backend.row_dot(&batch.phi, &t_b)?;
-        let (bx, by, bz, tb_v) =
-            if let (Some(gx), Some(gy), Some(gz)) = (&batch.gx, &batch.gy, &batch.gz) {
-                let rx = backend.row_dot(gx, &t_b)?;
-                let ry = backend.row_dot(gy, &t_b)?;
-                let rz = backend.row_dot(gz, &t_b)?;
-                let tb_vec = if is_meta {
-                    let ubx = backend.matmul(gx, db)?;
-                    let uby = backend.matmul(gy, db)?;
-                    let ubz = backend.matmul(gz, db)?;
-                    let txx = backend.row_dot(gx, &ubx)?;
-                    let tyy = backend.row_dot(gy, &uby)?;
-                    let tzz = backend.row_dot(gz, &ubz)?;
-                    (0..p).map(|g| 0.5 * (txx[g] + tyy[g] + tzz[g])).collect()
-                } else {
-                    Vec::new()
-                };
-                (rx, ry, rz, tb_vec)
-            } else {
-                (Vec::new(), Vec::new(), Vec::new(), Vec::new())
-            };
-        (rb, bx, by, bz, tb_v)
-    } else {
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
-    };
+    if polarized {
+        sc.db_sub.resize(m * m, 0.0);
+        gather_submatrix(db, active_aos, &mut sc.db_sub[..m * m]);
+        sc.t_b.resize(p * m, 0.0);
+        matmul_slice_seq(p, m, m, phi, &sc.db_sub[..m * m], &mut sc.t_b[..p * m]);
+        sc.rho_b.resize(p, 0.0);
+        row_dot_slice(p, m, phi, &sc.t_b[..p * m], &mut sc.rho_b[..p]);
+        if let (Some(gx), Some(gy), Some(gz)) = (gx_opt, gy_opt, gz_opt) {
+            sc.gbx.resize(p, 0.0);
+            sc.gby.resize(p, 0.0);
+            sc.gbz.resize(p, 0.0);
+            row_dot_slice(p, m, gx, &sc.t_b[..p * m], &mut sc.gbx[..p]);
+            row_dot_slice(p, m, gy, &sc.t_b[..p * m], &mut sc.gby[..p]);
+            row_dot_slice(p, m, gz, &sc.t_b[..p * m], &mut sc.gbz[..p]);
+            if is_meta {
+                sc.ux.resize(p * m, 0.0);
+                sc.uy.resize(p * m, 0.0);
+                sc.uz.resize(p * m, 0.0);
+                matmul_slice_seq(p, m, m, gx, &sc.db_sub[..m * m], &mut sc.ux[..p * m]);
+                matmul_slice_seq(p, m, m, gy, &sc.db_sub[..m * m], &mut sc.uy[..p * m]);
+                matmul_slice_seq(p, m, m, gz, &sc.db_sub[..m * m], &mut sc.uz[..p * m]);
+                sc.tau_b.resize(p, 0.0);
+                for g in 0..p {
+                    let off = g * m;
+                    let mut s = 0.0;
+                    for u in 0..m {
+                        s += gx[off + u] * sc.ux[off + u]
+                            + gy[off + u] * sc.uy[off + u]
+                            + gz[off + u] * sc.uz[off + u];
+                    }
+                    sc.tau_b[g] = 0.5 * s;
+                }
+            }
+        }
+    }
 
-    let mut e_tot = 0.0_f64;
-    let mut ne_tot = 0.0_f64;
-    let mut ya_flat = vec![0.0_f64; p * n];
-    let mut yb_flat = if polarized {
-        vec![0.0_f64; p * n]
-    } else {
-        Vec::new()
-    };
-    let mut tau_w_a = if is_meta {
-        vec![0.0_f64; p]
-    } else {
-        Vec::new()
-    };
-    let mut tau_w_b = if is_meta && polarized {
-        vec![0.0_f64; p]
-    } else {
-        Vec::new()
-    };
+    sc.ya.resize(p * m, 0.0);
+    if polarized {
+        sc.yb.resize(p * m, 0.0);
+    }
+    if is_meta {
+        sc.tau_wa.resize(p, 0.0);
+        if polarized {
+            sc.tau_wb.resize(p, 0.0);
+        }
+    }
 
     for g in 0..p {
-        let w = batch.weights[g];
-        let ra = rho_a_vec[g];
-        let rb = if polarized { rho_b_vec[g] } else { ra };
-        ne_tot += w * (ra + rb);
+        let w = weights[g];
+        let ra = sc.rho_a[g];
+        let rb = if polarized { sc.rho_b[g] } else { ra };
+        state.ne_tot += w * (ra + rb);
+        let row_off = g * m;
         if ra + rb < 1.0e-18 {
+            sc.ya[row_off..row_off + m].fill(0.0);
+            if polarized {
+                sc.yb[row_off..row_off + m].fill(0.0);
+            }
+            if is_meta {
+                sc.tau_wa[g] = 0.0;
+                if polarized {
+                    sc.tau_wb[g] = 0.0;
+                }
+            }
             continue;
         }
         let (gra, grb, gaa, gab, gbb) = if need_grad {
-            let ga = [2.0 * gax_vec[g], 2.0 * gay_vec[g], 2.0 * gaz_vec[g]];
+            let ga = [2.0 * sc.gax[g], 2.0 * sc.gay[g], 2.0 * sc.gaz[g]];
             let gb = if polarized {
-                [2.0 * gbx_vec[g], 2.0 * gby_vec[g], 2.0 * gbz_vec[g]]
+                [2.0 * sc.gbx[g], 2.0 * sc.gby[g], 2.0 * sc.gbz[g]]
             } else {
                 ga
             };
@@ -1011,197 +1496,172 @@ fn eval_batch_vxc(
         } else {
             ([0.0; 3], [0.0; 3], 0.0, 0.0, 0.0)
         };
-        let ta_val = if is_meta { tau_a_vec[g] } else { 0.0 };
+        let ta_val = if is_meta { sc.tau_a[g] } else { 0.0 };
         let tb_val = if is_meta {
-            if polarized { tau_b_vec[g] } else { ta_val }
+            if polarized { sc.tau_b[g] } else { ta_val }
         } else {
             0.0
         };
 
         let xc = evaluate_xc_point_meta(func, ra, rb, gaa, gab, gbb, ta_val, tb_val);
-        e_tot += w * xc.e_xc;
+        state.e_tot += w * xc.e_xc;
         if is_meta {
-            tau_w_a[g] = 0.5 * w * xc.v_tau_alpha;
+            sc.tau_wa[g] = 0.5 * w * xc.v_tau_alpha;
             if polarized {
-                tau_w_b[g] = 0.5 * w * xc.v_tau_beta;
+                sc.tau_wb[g] = 0.5 * w * xc.v_tau_beta;
             }
         }
 
         let half_w_va = 0.5 * w * xc.v_rho_alpha;
-        let row_off = g * n;
-        if let (Some(gx), Some(gy), Some(gz)) = (&batch.gx, &batch.gy, &batch.gz) {
+        if let (Some(gx), Some(gy), Some(gz)) = (gx_opt, gy_opt, gz_opt) {
             let caa_x = w * (2.0 * xc.v_gamma_aa * gra[0] + xc.v_gamma_ab * grb[0]);
             let caa_y = w * (2.0 * xc.v_gamma_aa * gra[1] + xc.v_gamma_ab * grb[1]);
             let caa_z = w * (2.0 * xc.v_gamma_aa * gra[2] + xc.v_gamma_ab * grb[2]);
-            for u in 0..n {
-                ya_flat[row_off + u] = half_w_va * batch.phi.get(g, u)
-                    + caa_x * gx.get(g, u)
-                    + caa_y * gy.get(g, u)
-                    + caa_z * gz.get(g, u);
+            for u in 0..m {
+                let idx = row_off + u;
+                sc.ya[idx] =
+                    half_w_va * phi[idx] + caa_x * gx[idx] + caa_y * gy[idx] + caa_z * gz[idx];
             }
             if polarized {
                 let half_w_vb = 0.5 * w * xc.v_rho_beta;
                 let cbb_x = w * (2.0 * xc.v_gamma_bb * grb[0] + xc.v_gamma_ab * gra[0]);
                 let cbb_y = w * (2.0 * xc.v_gamma_bb * grb[1] + xc.v_gamma_ab * gra[1]);
                 let cbb_z = w * (2.0 * xc.v_gamma_bb * grb[2] + xc.v_gamma_ab * gra[2]);
-                for u in 0..n {
-                    yb_flat[row_off + u] = half_w_vb * batch.phi.get(g, u)
-                        + cbb_x * gx.get(g, u)
-                        + cbb_y * gy.get(g, u)
-                        + cbb_z * gz.get(g, u);
+                for u in 0..m {
+                    let idx = row_off + u;
+                    sc.yb[idx] =
+                        half_w_vb * phi[idx] + cbb_x * gx[idx] + cbb_y * gy[idx] + cbb_z * gz[idx];
                 }
             }
         } else {
-            for u in 0..n {
-                ya_flat[row_off + u] = half_w_va * batch.phi.get(g, u);
+            for u in 0..m {
+                let idx = row_off + u;
+                sc.ya[idx] = half_w_va * phi[idx];
             }
             if polarized {
                 let half_w_vb = 0.5 * w * xc.v_rho_beta;
-                for u in 0..n {
-                    yb_flat[row_off + u] = half_w_vb * batch.phi.get(g, u);
+                for u in 0..m {
+                    let idx = row_off + u;
+                    sc.yb[idx] = half_w_vb * phi[idx];
                 }
             }
         }
     }
 
-    let ya_mat = Matrix64::from_row_major(p, n, &ya_flat)?;
-    let ma = backend.matmul_at_b(&ya_mat, &batch.phi)?;
-    for r in 0..n {
-        for c in 0..n {
-            va_acc[r * n + c] += ma.get(r, c) + ma.get(c, r);
-        }
-    }
+    sc.ma.resize(m * m, 0.0);
+    matmul_at_b_slice_seq(p, m, m, &sc.ya[..p * m], phi, &mut sc.ma[..m * m]);
+    scatter_sym_add(&sc.ma[..m * m], active_aos, n, &mut state.va_acc);
 
     if polarized {
-        let yb_mat = Matrix64::from_row_major(p, n, &yb_flat)?;
-        let mb = backend.matmul_at_b(&yb_mat, &batch.phi)?;
-        for r in 0..n {
-            for c in 0..n {
-                vb_acc[r * n + c] += mb.get(r, c) + mb.get(c, r);
-            }
-        }
+        sc.mb.resize(m * m, 0.0);
+        matmul_at_b_slice_seq(p, m, m, &sc.yb[..p * m], phi, &mut sc.mb[..m * m]);
+        scatter_sym_add(&sc.mb[..m * m], active_aos, n, &mut state.vb_acc);
     }
 
-    if is_meta && let (Some(gx), Some(gy), Some(gz)) = (&batch.gx, &batch.gy, &batch.gz) {
+    if is_meta && let (Some(gx), Some(gy), Some(gz)) = (gx_opt, gy_opt, gz_opt) {
+        sc.z_tau.resize(p * m, 0.0);
         for gmat in [gx, gy, gz] {
-            let mut z_flat = vec![0.0_f64; p * n];
             for g in 0..p {
-                let s = tau_w_a[g];
+                let s = sc.tau_wa[g];
+                let row = g * m;
                 if s != 0.0 {
-                    for u in 0..n {
-                        z_flat[g * n + u] = s * gmat.get(g, u);
+                    for u in 0..m {
+                        sc.z_tau[row + u] = s * gmat[row + u];
                     }
+                } else {
+                    sc.z_tau[row..row + m].fill(0.0);
                 }
             }
-            let z_mat = Matrix64::from_row_major(p, n, &z_flat)?;
-            let mt = backend.matmul_at_b(&z_mat, gmat)?;
-            for i in 0..n {
-                for j in 0..n {
-                    va_acc[i * n + j] += mt.get(i, j);
-                }
-            }
+            matmul_at_b_slice_seq(p, m, m, &sc.z_tau[..p * m], gmat, &mut sc.ma[..m * m]);
+            scatter_add(&sc.ma[..m * m], active_aos, n, &mut state.va_acc);
             if polarized {
-                let mut zb_flat = vec![0.0_f64; p * n];
                 for g in 0..p {
-                    let s = tau_w_b[g];
+                    let s = sc.tau_wb[g];
+                    let row = g * m;
                     if s != 0.0 {
-                        for u in 0..n {
-                            zb_flat[g * n + u] = s * gmat.get(g, u);
+                        for u in 0..m {
+                            sc.z_tau[row + u] = s * gmat[row + u];
                         }
+                    } else {
+                        sc.z_tau[row..row + m].fill(0.0);
                     }
                 }
-                let zb_mat = Matrix64::from_row_major(p, n, &zb_flat)?;
-                let mtb = backend.matmul_at_b(&zb_mat, gmat)?;
-                for i in 0..n {
-                    for j in 0..n {
-                        vb_acc[i * n + j] += mtb.get(i, j);
-                    }
-                }
+                matmul_at_b_slice_seq(p, m, m, &sc.z_tau[..p * m], gmat, &mut sc.mb[..m * m]);
+                scatter_add(&sc.mb[..m * m], active_aos, n, &mut state.vb_acc);
             }
         }
     }
-
-    Ok((e_tot, ne_tot, va_acc, vb_acc))
 }
 
 fn evaluate_vxc_spin_pair_pre(
     pre: &PrecomputedGridAo,
+    basis: &BasisSet,
+    sph_mats: &[Option<(usize, usize, Vec<f64>)>],
     da: &Matrix64,
     db: &Matrix64,
     func: XcFunctional,
     polarized: bool,
-    backend: &dyn ComputeBackend,
 ) -> Result<(f64, f64, Matrix64, Option<Matrix64>)> {
     let _xc_stage = quantum_types::stage_timers::parallel_scope(
         quantum_types::stage_timers::Stage::XcEvaluation,
     );
     let n = pre.n_basis;
-    let is_cpu = backend.capabilities().backend == compute_backend::BackendKind::CpuReference;
-    let cpu_fallback = if is_cpu {
-        None
-    } else {
-        Some(compute_backend::CpuReferenceBackend::detect())
-    };
-    let xc_backend: &dyn ComputeBackend = match &cpu_fallback {
-        Some(cpu) => cpu,
-        None => backend,
-    };
-    let (e_tot, ne_tot, va_acc, vb_acc) = pre
+    let combined = pre
         .batches
         .par_iter()
-        .map(|batch| {
-            let _busy = quantum_types::stage_timers::thread_busy_scope(
-                quantum_types::stage_timers::Stage::XcEvaluation,
-            );
-            quantum_types::check_cancelled(None)?;
-            eval_batch_vxc(batch, n, da, db, func, polarized, xc_backend)
-        })
-        .try_reduce(
-            || {
-                (
-                    0.0,
-                    0.0,
-                    vec![0.0_f64; n * n],
-                    if polarized {
-                        vec![0.0_f64; n * n]
-                    } else {
-                        Vec::new()
-                    },
-                )
+        .fold(
+            || Ok(XcThreadState::new(n, polarized)),
+            |acc: Result<XcThreadState>, batch| {
+                let mut state = acc?;
+                let _busy = quantum_types::stage_timers::thread_busy_scope(
+                    quantum_types::stage_timers::Stage::XcEvaluation,
+                );
+                quantum_types::check_cancelled(None)?;
+                eval_batch_vxc_into(
+                    batch, basis, sph_mats, n, da, db, func, polarized, &mut state,
+                );
+                Ok(state)
             },
-            |(ea, nea, mut vaa, mut vba), (eb, neb, vab, vbb)| {
-                for i in 0..vaa.len() {
-                    vaa[i] += vab[i];
+        )
+        .try_reduce(
+            || XcThreadState::new(n, polarized),
+            |mut a, b| {
+                a.e_tot += b.e_tot;
+                a.ne_tot += b.ne_tot;
+                for i in 0..a.va_acc.len() {
+                    a.va_acc[i] += b.va_acc[i];
                 }
-                for i in 0..vba.len() {
-                    vba[i] += vbb[i];
+                for i in 0..a.vb_acc.len() {
+                    a.vb_acc[i] += b.vb_acc[i];
                 }
-                Ok((ea + eb, nea + neb, vaa, vba))
+                Ok(a)
             },
         )?;
 
-    let va_mat = Matrix64::from_row_major(n, n, &va_acc)?;
+    let va_mat = Matrix64::from_row_major(n, n, &combined.va_acc)?;
     let vb_mat = if polarized {
-        Some(Matrix64::from_row_major(n, n, &vb_acc)?)
+        Some(Matrix64::from_row_major(n, n, &combined.vb_acc)?)
     } else {
         None
     };
-    Ok((e_tot, ne_tot, va_mat, vb_mat))
+    Ok((combined.e_tot, combined.ne_tot, va_mat, vb_mat))
 }
 
 #[allow(clippy::too_many_arguments)]
-fn eval_ao_and_grad(
+fn eval_active_ao_and_grad(
     r: [f64; 3],
     basis: &BasisSet,
     sph_mats: &[Option<(usize, usize, Vec<f64>)>],
+    active_shells: &[usize],
     need_grad: bool,
     phi_out: &mut [f64],
     gx_out: &mut [f64],
     gy_out: &mut [f64],
     gz_out: &mut [f64],
 ) {
-    for (s_idx, shell) in basis.shells.iter().enumerate() {
-        let off = basis.shell_ao_offsets[s_idx];
+    let mut off = 0_usize;
+    for &s_idx in active_shells {
+        let shell = &basis.shells[s_idx];
         let nf = shell.n_functions();
         eval_shell_and_grad(
             r,
@@ -1209,10 +1669,23 @@ fn eval_ao_and_grad(
             sph_mats[s_idx].as_ref(),
             need_grad,
             &mut phi_out[off..off + nf],
-            &mut gx_out[off..off + nf],
-            &mut gy_out[off..off + nf],
-            &mut gz_out[off..off + nf],
+            if need_grad {
+                &mut gx_out[off..off + nf]
+            } else {
+                &mut []
+            },
+            if need_grad {
+                &mut gy_out[off..off + nf]
+            } else {
+                &mut []
+            },
+            if need_grad {
+                &mut gz_out[off..off + nf]
+            } else {
+                &mut []
+            },
         );
+        off += nf;
     }
 }
 
@@ -1234,10 +1707,28 @@ fn eval_shell_and_grad(
 
     let tuples = cartesian_tuples(shell.angular_momentum.0);
     let nc = tuples.len();
-    let mut c_val = vec![0.0; nc];
-    let mut c_gx = vec![0.0; nc];
-    let mut c_gy = vec![0.0; nc];
-    let mut c_gz = vec![0.0; nc];
+    let mut c_val_buf = [0.0_f64; 28];
+    let mut c_gx_buf = [0.0_f64; 28];
+    let mut c_gy_buf = [0.0_f64; 28];
+    let mut c_gz_buf = [0.0_f64; 28];
+    let mut heap_buf = if nc > 28 {
+        vec![0.0_f64; 4 * nc]
+    } else {
+        Vec::new()
+    };
+    let (c_val, c_gx, c_gy, c_gz): (&mut [f64], &mut [f64], &mut [f64], &mut [f64]) = if nc <= 28 {
+        (
+            &mut c_val_buf[..nc],
+            &mut c_gx_buf[..nc],
+            &mut c_gy_buf[..nc],
+            &mut c_gz_buf[..nc],
+        )
+    } else {
+        let (a, rest) = heap_buf.split_at_mut(nc);
+        let (b, rest) = rest.split_at_mut(nc);
+        let (c, d) = rest.split_at_mut(nc);
+        (a, b, c, d)
+    };
 
     for prim in &shell.primitives {
         let exp_val = (-prim.exponent * r2).exp();
@@ -1300,11 +1791,11 @@ fn eval_shell_and_grad(
             }
         }
     } else {
-        phi_out.copy_from_slice(&c_val);
+        phi_out.copy_from_slice(c_val);
         if need_grad {
-            gx_out.copy_from_slice(&c_gx);
-            gy_out.copy_from_slice(&c_gy);
-            gz_out.copy_from_slice(&c_gz);
+            gx_out.copy_from_slice(c_gx);
+            gy_out.copy_from_slice(c_gy);
+            gz_out.copy_from_slice(c_gz);
         }
     }
 }
@@ -1450,7 +1941,7 @@ pub fn export_dft_xc_grid_samples(
     let is_meta = dft.functional.is_meta_gga();
     let grid = MolecularGrid::build(molecule, grid_level);
     let sph_mats = precompute_sph_mats(basis);
-    let pre = PrecomputedGridAo::build(basis, &sph_mats, &grid.points, need_grad)?;
+    let pre = PrecomputedGridAo::build(basis, &sph_mats, &grid.points, need_grad, 0.0, None)?;
 
     let polarized = dft.beta_density_matrix.is_some();
     let (da, db) = if let Some(ref b_vec) = dft.beta_density_matrix {
@@ -1474,12 +1965,32 @@ pub fn export_dft_xc_grid_samples(
     let mut tau_b = Vec::new();
     let mut e_xc = Vec::new();
 
-    for batch in &pre.batches {
+    for storage in &pre.batches {
+        let GridBatchStorage::Cached(batch) = storage else {
+            continue;
+        };
         let p = batch.weights.len();
-        let t_a = backend.matmul(&batch.phi, &da)?;
-        let ra_vec = backend.row_dot(&batch.phi, &t_a)?;
+        let m = batch.active_aos.len();
+        let phi_mat = Matrix64::from_row_major(p, m, &batch.phi)?;
+        let gx_mat = batch
+            .gx
+            .as_ref()
+            .map(|v| Matrix64::from_row_major(p, m, v))
+            .transpose()?;
+        let gy_mat = batch
+            .gy
+            .as_ref()
+            .map(|v| Matrix64::from_row_major(p, m, v))
+            .transpose()?;
+        let gz_mat = batch
+            .gz
+            .as_ref()
+            .map(|v| Matrix64::from_row_major(p, m, v))
+            .transpose()?;
+        let t_a = backend.matmul(&phi_mat, &da)?;
+        let ra_vec = backend.row_dot(&phi_mat, &t_a)?;
         let (gax_vec, gay_vec, gaz_vec, tau_a_vec) = if need_grad {
-            if let (Some(gx), Some(gy), Some(gz)) = (&batch.gx, &batch.gy, &batch.gz) {
+            if let (Some(gx), Some(gy), Some(gz)) = (&gx_mat, &gy_mat, &gz_mat) {
                 let rx = backend.row_dot(gx, &t_a)?;
                 let ry = backend.row_dot(gy, &t_a)?;
                 let rz = backend.row_dot(gz, &t_a)?;
@@ -1503,10 +2014,10 @@ pub fn export_dft_xc_grid_samples(
         };
 
         let (rb_vec, gbx_vec, gby_vec, gbz_vec, tau_b_vec) = if polarized {
-            let t_b = backend.matmul(&batch.phi, &db)?;
-            let rb = backend.row_dot(&batch.phi, &t_b)?;
+            let t_b = backend.matmul(&phi_mat, &db)?;
+            let rb = backend.row_dot(&phi_mat, &t_b)?;
             if need_grad {
-                if let (Some(gx), Some(gy), Some(gz)) = (&batch.gx, &batch.gy, &batch.gz) {
+                if let (Some(gx), Some(gy), Some(gz)) = (&gx_mat, &gy_mat, &gz_mat) {
                     let rx = backend.row_dot(gx, &t_b)?;
                     let ry = backend.row_dot(gy, &t_b)?;
                     let rz = backend.row_dot(gz, &t_b)?;
@@ -1599,4 +2110,145 @@ fn to_row_major(m: &Matrix64) -> Vec<f64> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod step_h_tests {
+    use super::*;
+    use molecule_model::Atom;
+    use quantum_types::{Charge, Element, SpinMultiplicity};
+
+    fn mol_from_angstrom(atoms: &[(&str, f64, f64, f64)]) -> Molecule {
+        let mut out = Vec::with_capacity(atoms.len());
+        for &(sym, x, y, z) in atoms {
+            let el = Element::from_symbol(sym).expect("valid element");
+            out.push(Atom::from_angstrom(el, [x, y, z]));
+        }
+        Molecule::new("test", out, Charge(0), SpinMultiplicity(1)).expect("valid mol")
+    }
+
+    #[test]
+    fn xc_screening_matches_unscreened_and_recompute_fallback() {
+        let backend = compute_backend::CpuReferenceBackend::detect();
+        let water = mol_from_angstrom(&[
+            ("O", 0.0, 0.0, 0.1173),
+            ("H", 0.0, 0.7572, -0.4692),
+            ("H", 0.0, -0.7572, -0.4692),
+        ]);
+        let benzene = mol_from_angstrom(&[
+            ("C", 0.000000, 1.396200, 0.0),
+            ("C", 1.209145, 0.698100, 0.0),
+            ("C", 1.209145, -0.698100, 0.0),
+            ("C", 0.000000, -1.396200, 0.0),
+            ("C", -1.209145, -0.698100, 0.0),
+            ("C", -1.209145, 0.698100, 0.0),
+            ("H", 0.000000, 2.479200, 0.0),
+            ("H", 2.147050, 1.239600, 0.0),
+            ("H", 2.147050, -1.239600, 0.0),
+            ("H", 0.000000, -2.479200, 0.0),
+            ("H", -2.147050, -1.239600, 0.0),
+            ("H", -2.147050, 1.239600, 0.0),
+        ]);
+        let glycine = mol_from_angstrom(&[
+            ("H", 0.1622, -1.0628, 1.5533),
+            ("C", 0.3567, -0.0905, 1.0501),
+            ("H", -0.0181, 0.6975, 1.7355),
+            ("N", 1.7875, 0.1811, 0.7976),
+            ("H", 2.2858, 0.1158, 1.6592),
+            ("H", 2.1579, -0.4801, 0.1480),
+            ("C", -0.4086, -0.0874, -0.2553),
+            ("O", -0.1765, -0.7075, -1.2773),
+            ("O", -1.5162, 0.6883, -0.2681),
+            ("H", -1.9411, 0.6382, -1.1188),
+        ]);
+
+        for (label, mol) in [
+            ("water", &water),
+            ("benzene", &benzene),
+            ("glycine", &glycine),
+        ] {
+            let basis = basis_sets::load_builtin_basis("6-31G(d)", mol, None).expect("basis");
+            let cfg_screened = DftConfig {
+                functional: XcFunctional::B3lyp,
+                grid: GridLevel::Fine,
+                ao_screen_threshold: Some(1.0e-12),
+                eri_cache_budget_bytes: Some(256 * 1024 * 1024),
+                ..Default::default()
+            };
+            let cfg_unscreened = DftConfig {
+                ao_screen_threshold: Some(0.0),
+                ..cfg_screened.clone()
+            };
+            let r_scr =
+                run_rks(mol, &basis, &backend, &cfg_screened, None, |_| {}).expect("screened");
+            let r_unscr =
+                run_rks(mol, &basis, &backend, &cfg_unscreened, None, |_| {}).expect("unscreened");
+            let de = (r_scr.total_energy_ha - r_unscr.total_energy_ha).abs();
+            assert!(
+                de <= 1.0e-9,
+                "{label}: screened vs unscreened |dE| = {de:.3e} > 1e-9"
+            );
+
+            let grid = MolecularGrid::build(mol, GridLevel::Fine);
+            let p_half = scale_mat(
+                &Matrix64::from_row_major(
+                    r_scr.n_basis,
+                    r_scr.n_basis,
+                    &r_scr.alpha_density_matrix,
+                )
+                .unwrap(),
+                0.5,
+            );
+            let g_scr = crate::grad::xc_gradient_contraction_with_threshold(
+                mol,
+                &basis,
+                &grid,
+                XcFunctional::B3lyp,
+                &p_half,
+                None,
+                1.0e-12,
+            );
+            let g_unscr = crate::grad::xc_gradient_contraction_with_threshold(
+                mol,
+                &basis,
+                &grid,
+                XcFunctional::B3lyp,
+                &p_half,
+                None,
+                0.0,
+            );
+            let max_dg = g_scr
+                .iter()
+                .flatten()
+                .zip(g_unscr.iter().flatten())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f64, f64::max);
+            assert!(
+                max_dg <= 1.0e-7,
+                "{label}: screened vs unscreened XC gradient max |dG| = {max_dg:.3e} > 1e-7"
+            );
+        }
+
+        // Forced low-budget AO cache test (water): proves recompute path matches cached within 1e-9 Eh
+        let basis_w = basis_sets::load_builtin_basis("6-31G(d)", &water, None).expect("basis");
+        let cfg_cached = DftConfig {
+            functional: XcFunctional::B3lyp,
+            grid: GridLevel::Fine,
+            ..Default::default()
+        };
+        let cfg_recompute = DftConfig {
+            ao_cache_budget_bytes: Some(1),
+            ..cfg_cached.clone()
+        };
+        let r_c = run_rks(&water, &basis_w, &backend, &cfg_cached, None, |_| {}).expect("cached");
+        let r_r =
+            run_rks(&water, &basis_w, &backend, &cfg_recompute, None, |_| {}).expect("recompute");
+        assert!(
+            r_r.ao_cache_note.contains("recomputing"),
+            "expected recomputing note, got: {}",
+            r_r.ao_cache_note
+        );
+        let de = (r_c.total_energy_ha - r_r.total_energy_ha).abs();
+        assert!(de <= 1.0e-9, "recompute vs cached |dE| = {de:.3e} > 1e-9");
+    }
 }

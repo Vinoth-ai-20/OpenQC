@@ -2,7 +2,7 @@
 
 use faer::linalg::matmul::matmul;
 use faer::linalg::solvers::Solve;
-use faer::{Accum, Mat, Par, Side};
+use faer::{Accum, Mat, MatMut, MatRef, Par, Side};
 use quantum_types::{EngineError, Result};
 
 /// Default eigenvalue threshold below which overlap basis combinations are dropped
@@ -127,7 +127,42 @@ impl Matrix64 {
         );
         Ok(Self { inner: out })
     }
+}
 
+/// Zero-allocation sequential row-major matrix multiplication $C = A B$ ($m \times k$ by $k \times n$).
+#[inline]
+pub fn matmul_slice_seq(m: usize, k: usize, n: usize, a: &[f64], b: &[f64], out: &mut [f64]) {
+    if m == 0 || k == 0 || n == 0 {
+        return;
+    }
+    quantum_types::stage_timers::record_matmul(m, k, n);
+    let a_ref = MatRef::from_row_major_slice(&a[..m * k], m, k);
+    let b_ref = MatRef::from_row_major_slice(&b[..k * n], k, n);
+    let c_mut = MatMut::from_row_major_slice_mut(&mut out[..m * n], m, n);
+    matmul(c_mut, Accum::Replace, a_ref, b_ref, 1.0, Par::Seq);
+}
+
+/// Zero-allocation sequential row-major matrix multiplication $C = A^T B$ ($k \times m$ transposed by $k \times n$).
+#[inline]
+pub fn matmul_at_b_slice_seq(k: usize, m: usize, n: usize, a: &[f64], b: &[f64], out: &mut [f64]) {
+    if m == 0 || k == 0 || n == 0 {
+        return;
+    }
+    quantum_types::stage_timers::record_matmul(m, k, n);
+    let a_ref = MatRef::from_row_major_slice(&a[..k * m], k, m);
+    let b_ref = MatRef::from_row_major_slice(&b[..k * n], k, n);
+    let c_mut = MatMut::from_row_major_slice_mut(&mut out[..m * n], m, n);
+    matmul(
+        c_mut,
+        Accum::Replace,
+        a_ref.transpose(),
+        b_ref,
+        1.0,
+        Par::Seq,
+    );
+}
+
+impl Matrix64 {
     /// Frobenius dot product $\operatorname{Tr}(A^T B) = \sum_{ij} A_{ij} B_{ij}$.
     pub fn frobenius_dot(&self, other: &Self) -> Result<f64> {
         if self.nrows() != other.nrows() || self.ncols() != other.ncols() {

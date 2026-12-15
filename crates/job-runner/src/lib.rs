@@ -56,6 +56,8 @@ pub fn export_dft_xc_grid_json(
         guess: deck.scf_config.guess,
         eri_cache_budget_bytes: deck.scf_config.eri_cache_budget_bytes,
         reuse_guess: None,
+        ao_cache_budget_bytes: None,
+        ao_screen_threshold: None,
     };
     let cancel = AtomicBool::new(false);
     let dft = if unrestricted {
@@ -1600,6 +1602,11 @@ fn eval_static_polarizability_for_deck(
                     )
                 }),
                 reuse_guess: None,
+                ao_cache_budget_bytes: Some(
+                    RuntimeResourceBudget::from_deck_and_backend(deck, backend).effective_ram_bytes
+                        / 4,
+                ),
+                ao_screen_threshold: None,
             };
             let dft = run_rks_with_ext(&mol_eff, &basis, backend, &dft_cfg, None, cancel, |c| {
                 on_progress(ProgressEvent::ScfCycle(c))
@@ -2100,6 +2107,11 @@ fn evaluate_single_point_with_guess(
                     )
                 }),
                 reuse_guess: reuse_guess.cloned(),
+                ao_cache_budget_bytes: Some(
+                    RuntimeResourceBudget::from_deck_and_backend(deck, backend).effective_ram_bytes
+                        / 4,
+                ),
+                ao_screen_threshold: None,
             };
             let mut dft = if unrestricted {
                 run_uks_with_ext(&mol_eff, &basis, backend, &dft_cfg, ext_pot, cancel, |c| {
@@ -2629,6 +2641,11 @@ fn evaluate_single_point_with_guess(
                     )
                 }),
                 reuse_guess: None,
+                ao_cache_budget_bytes: Some(
+                    RuntimeResourceBudget::from_deck_and_backend(deck, backend).effective_ram_bytes
+                        / 4,
+                ),
+                ao_screen_threshold: None,
             };
             let rks =
                 run_rks_with_ext(&mol_eff, &basis, backend, &dft_cfg, ext_pot, cancel, |c| {

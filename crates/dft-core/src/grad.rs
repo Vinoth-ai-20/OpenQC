@@ -22,6 +22,23 @@ pub fn xc_gradient_contraction(
     p_alpha: &Matrix64,
     p_beta: Option<&Matrix64>,
 ) -> Vec<[f64; 3]> {
+    xc_gradient_contraction_with_threshold(
+        molecule, basis, grid, functional, p_alpha, p_beta, 1.0e-12,
+    )
+}
+
+/// Analytical nuclear XC gradient with configurable AO radial screening threshold
+/// (`0.0` disables screening).
+#[must_use]
+pub fn xc_gradient_contraction_with_threshold(
+    molecule: &Molecule,
+    basis: &BasisSet,
+    grid: &MolecularGrid,
+    functional: XcFunctional,
+    p_alpha: &Matrix64,
+    p_beta: Option<&Matrix64>,
+    ao_screen_tol: f64,
+) -> Vec<[f64; 3]> {
     let n_atoms = molecule.atoms.len();
     let n = basis.n_basis();
     let polarized = p_beta.is_some();
@@ -80,34 +97,63 @@ pub fn xc_gradient_contraction(
         }
     }
 
-    let chunk_size = 256;
+    let r_cuts = crate::ks::shell_cutoff_radii(basis, ao_screen_tol, true, is_gga);
+    let chunk_size = crate::grid::XC_BATCH_SIZE;
     grid.points
         .par_chunks(chunk_size)
         .map(|chunk| {
             let mut g_local = vec![[0.0; 3]; n_atoms];
-            let mut phi = vec![0.0; n];
-            let mut gx = vec![0.0; n];
-            let mut gy = vec![0.0; n];
-            let mut gz = vec![0.0; n];
-            let mut hxx = vec![0.0; n];
-            let mut hyy = vec![0.0; n];
-            let mut hzz = vec![0.0; n];
-            let mut hxy = vec![0.0; n];
-            let mut hxz = vec![0.0; n];
-            let mut hyz = vec![0.0; n];
+            let mut coords = Vec::with_capacity(chunk.len());
+            for pt in chunk {
+                coords.push(pt.coords_bohr);
+            }
+            let (active_shells, active_aos) =
+                crate::ks::batch_active_shells_and_aos(basis, &r_cuts, &coords);
+            let m = active_aos.len();
+            if m == 0 {
+                return g_local;
+            }
+            let mut pa_sub = vec![0.0_f64; m * m];
+            for (r, &gr) in active_aos.iter().enumerate() {
+                for (c, &gc) in active_aos.iter().enumerate() {
+                    pa_sub[r * m + c] = pa_vec[gr * n + gc];
+                }
+            }
+            let pb_sub = if polarized {
+                let mut v = vec![0.0_f64; m * m];
+                for (r, &gr) in active_aos.iter().enumerate() {
+                    for (c, &gc) in active_aos.iter().enumerate() {
+                        v[r * m + c] = pb_vec[gr * n + gc];
+                    }
+                }
+                v
+            } else {
+                Vec::new()
+            };
 
-            let mut sa = vec![0.0; n];
-            let mut sb = vec![0.0; n];
-            let mut ta = vec![0.0; n];
-            let mut tb = vec![0.0; n];
-            let mut vga = vec![0.0; n];
-            let mut vgb = vec![0.0; n];
-            let mut sax = vec![0.0; n];
-            let mut say = vec![0.0; n];
-            let mut saz = vec![0.0; n];
-            let mut sbx = vec![0.0; n];
-            let mut sby = vec![0.0; n];
-            let mut sbz = vec![0.0; n];
+            let mut phi = vec![0.0; m];
+            let mut gx = vec![0.0; m];
+            let mut gy = vec![0.0; m];
+            let mut gz = vec![0.0; m];
+            let mut hxx = vec![0.0; m];
+            let mut hyy = vec![0.0; m];
+            let mut hzz = vec![0.0; m];
+            let mut hxy = vec![0.0; m];
+            let mut hxz = vec![0.0; m];
+            let mut hyz = vec![0.0; m];
+
+            let mut sa = vec![0.0; m];
+            let mut sb = vec![0.0; m];
+            let mut ta = vec![0.0; m];
+            let mut tb = vec![0.0; m];
+            let mut vga = vec![0.0; m];
+            let mut vgb = vec![0.0; m];
+            let mut sax = vec![0.0; m];
+            let mut say = vec![0.0; m];
+            let mut saz = vec![0.0; m];
+            let mut sbx = vec![0.0; m];
+            let mut sby = vec![0.0; m];
+            let mut sbz = vec![0.0; m];
 
             // Becke weight scratch
             let mut r_atoms = vec![0.0; n_atoms];
@@ -121,6 +167,7 @@ pub fn xc_gradient_contraction(
                     pt.coords_bohr,
                     basis,
                     &sph_mats,
+                    &active_shells,
                     is_gga,
                     &mut phi,
                     &mut gx,
@@ -134,17 +181,17 @@ pub fn xc_gradient_contraction(
                     &mut hyz,
                 );
 
-                // sa = Pa * phi, sb = Pb * phi
-                matvec(&pa_vec, &phi, &mut sa, n);
+                // sa = Pa_sub * phi, sb = Pb_sub * phi
+                matvec(&pa_sub, &phi, &mut sa, m);
                 if polarized {
-                    matvec(&pb_vec, &phi, &mut sb, n);
+                    matvec(&pb_sub, &phi, &mut sb, m);
                 }
 
                 let mut rho_a = 0.0;
                 let mut rho_b = 0.0;
                 let mut gra = [0.0; 3];
                 let mut grb = [0.0; 3];
-                for u in 0..n {
+                for u in 0..m {
                     rho_a += phi[u] * sa[u];
                     if is_gga {
                         gra[0] += 2.0 * gx[u] * sa[u];
@@ -173,17 +220,17 @@ pub fn xc_gradient_contraction(
                 let mut tau_a = 0.0;
                 let mut tau_b = 0.0;
                 if is_meta {
-                    matvec(&pa_vec, &gx, &mut sax, n);
-                    matvec(&pa_vec, &gy, &mut say, n);
-                    matvec(&pa_vec, &gz, &mut saz, n);
-                    for u in 0..n {
+                    matvec(&pa_sub, &gx, &mut sax, m);
+                    matvec(&pa_sub, &gy, &mut say, m);
+                    matvec(&pa_sub, &gz, &mut saz, m);
+                    for u in 0..m {
                         tau_a += 0.5 * (gx[u] * sax[u] + gy[u] * say[u] + gz[u] * saz[u]);
                     }
                     if polarized {
-                        matvec(&pb_vec, &gx, &mut sbx, n);
-                        matvec(&pb_vec, &gy, &mut sby, n);
-                        matvec(&pb_vec, &gz, &mut sbz, n);
-                        for u in 0..n {
+                        matvec(&pb_sub, &gx, &mut sbx, m);
+                        matvec(&pb_sub, &gy, &mut sby, m);
+                        matvec(&pb_sub, &gz, &mut sbz, m);
+                        for u in 0..m {
                             tau_b += 0.5 * (gx[u] * sbx[u] + gy[u] * sby[u] + gz[u] * sbz[u]);
                         }
                     } else {
@@ -206,24 +253,25 @@ pub fn xc_gradient_contraction(
                     let va_x = 2.0 * xc.v_gamma_aa * gra[0] + xc.v_gamma_ab * grb[0];
                     let va_y = 2.0 * xc.v_gamma_aa * gra[1] + xc.v_gamma_ab * grb[1];
                     let va_z = 2.0 * xc.v_gamma_aa * gra[2] + xc.v_gamma_ab * grb[2];
-                    for u in 0..n {
+                    for u in 0..m {
                         vga[u] = va_x * gx[u] + va_y * gy[u] + va_z * gz[u];
                     }
-                    matvec(&pa_vec, &vga, &mut ta, n);
+                    matvec(&pa_sub, &vga, &mut ta, m);
 
                     if polarized {
                         let vb_x = 2.0 * xc.v_gamma_bb * grb[0] + xc.v_gamma_ab * gra[0];
                         let vb_y = 2.0 * xc.v_gamma_bb * grb[1] + xc.v_gamma_ab * gra[1];
                         let vb_z = 2.0 * xc.v_gamma_bb * grb[2] + xc.v_gamma_ab * gra[2];
-                        for u in 0..n {
+                        for u in 0..m {
                             vgb[u] = vb_x * gx[u] + vb_y * gy[u] + vb_z * gz[u];
                         }
-                        matvec(&pb_vec, &vgb, &mut tb, n);
+                        matvec(&pb_sub, &vgb, &mut tb, m);
                     }
 
-                    for (s_idx, shell) in basis.shells.iter().enumerate() {
+                    let mut off = 0_usize;
+                    for &s_idx in &active_shells {
+                        let shell = &basis.shells[s_idx];
                         let atom = shell_atoms[s_idx];
-                        let off = basis.shell_ao_offsets[s_idx];
                         let nf = shell.n_functions();
                         let mut f_atom_buf = [0.0; 3];
                         for u in off..(off + nf) {
@@ -279,11 +327,13 @@ pub fn xc_gradient_contraction(
                             g_local[atom][q] += val;
                             f_basis_sum[q] += val;
                         }
+                        off += nf;
                     }
                 } else {
-                    for (s_idx, shell) in basis.shells.iter().enumerate() {
+                    let mut off = 0_usize;
+                    for &s_idx in &active_shells {
+                        let shell = &basis.shells[s_idx];
                         let atom = shell_atoms[s_idx];
-                        let off = basis.shell_ao_offsets[s_idx];
                         let nf = shell.n_functions();
                         let mut f_atom_buf = [0.0; 3];
                         for u in off..(off + nf) {
@@ -302,6 +352,7 @@ pub fn xc_gradient_contraction(
                             g_local[atom][q] += val;
                             f_basis_sum[q] += val;
                         }
+                        off += nf;
                     }
                 }
 
@@ -352,6 +403,7 @@ fn eval_ao_val_grad_hess(
     r: [f64; 3],
     basis: &BasisSet,
     sph_mats: &[Option<(usize, usize, Vec<f64>)>],
+    active_shells: &[usize],
     need_hess: bool,
     phi_out: &mut [f64],
     gx_out: &mut [f64],
@@ -364,8 +416,9 @@ fn eval_ao_val_grad_hess(
     hxz_out: &mut [f64],
     hyz_out: &mut [f64],
 ) {
-    for (s_idx, shell) in basis.shells.iter().enumerate() {
-        let off = basis.shell_ao_offsets[s_idx];
+    let mut off = 0_usize;
+    for &s_idx in active_shells {
+        let shell = &basis.shells[s_idx];
         let nf = shell.n_functions();
         eval_shell_val_grad_hess(
             r,
@@ -383,6 +436,7 @@ fn eval_ao_val_grad_hess(
             &mut hxz_out[off..off + nf],
             &mut hyz_out[off..off + nf],
         );
+        off += nf;
     }
 }
 

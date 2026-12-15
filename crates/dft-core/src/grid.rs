@@ -71,8 +71,47 @@ pub struct MolecularGrid {
     pub points: Vec<GridPoint>,
 }
 
+/// Target spatial batch size (between 256 and 512 points) for compact XC evaluation.
+pub const XC_BATCH_SIZE: usize = 384;
+
+#[inline]
+fn part1by2(mut n: u32) -> u32 {
+    n &= 0x0000_03ff;
+    n = (n ^ (n << 16)) & 0xff00_00ff;
+    n = (n ^ (n << 8)) & 0x0300_f00f;
+    n = (n ^ (n << 4)) & 0x030c_30c3;
+    n = (n ^ (n << 2)) & 0x0924_9249;
+    n
+}
+
+fn sort_points_morton(pts: &mut [GridPoint]) {
+    if pts.len() <= 1 {
+        return;
+    }
+    let mut min_c = [f64::INFINITY; 3];
+    let mut max_c = [f64::NEG_INFINITY; 3];
+    for p in pts.iter() {
+        for k in 0..3 {
+            min_c[k] = min_c[k].min(p.coords_bohr[k]);
+            max_c[k] = max_c[k].max(p.coords_bohr[k]);
+        }
+    }
+    let mut inv_span = [0.0_f64; 3];
+    for k in 0..3 {
+        let span = max_c[k] - min_c[k];
+        inv_span[k] = if span > 1.0e-12 { 1023.0 / span } else { 0.0 };
+    }
+    pts.sort_by_cached_key(|p| {
+        let ix = ((p.coords_bohr[0] - min_c[0]) * inv_span[0]).clamp(0.0, 1023.0) as u32;
+        let iy = ((p.coords_bohr[1] - min_c[1]) * inv_span[1]).clamp(0.0, 1023.0) as u32;
+        let iz = ((p.coords_bohr[2] - min_c[2]) * inv_span[2]).clamp(0.0, 1023.0) as u32;
+        part1by2(ix) | (part1by2(iy) << 1) | (part1by2(iz) << 2)
+    });
+}
+
 impl MolecularGrid {
-    /// Generate a Becke-partitioned Treutler-Ahlrichs + Lebedev molecular grid.
+    /// Generate a Becke-partitioned Treutler-Ahlrichs + Lebedev molecular grid,
+    /// ordered by 3D Morton (Z-order) code within each atomic grid for spatial locality.
     #[must_use]
     pub fn build(molecule: &Molecule, level: GridLevel) -> Self {
         let (n_rad, n_ang) = level.radial_and_angular();
@@ -117,6 +156,7 @@ impl MolecularGrid {
             let xi = tab.treutler_xi.get(z).copied().unwrap_or(1.0);
             let rad_pts = treutler_ahlrichs_m4(n_rad, xi);
             let center = atom.position_bohr.0;
+            let atom_start = points.len();
 
             for (r, dr) in rad_pts {
                 let shell_w = 4.0 * std::f64::consts::PI * r * r * dr;
@@ -133,6 +173,7 @@ impl MolecularGrid {
                     }
                 }
             }
+            sort_points_morton(&mut points[atom_start..]);
         }
 
         Self { points }
