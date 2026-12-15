@@ -173,6 +173,69 @@ def generate_markdown(baseline_path: Path, current_path: Path) -> str:
                 f"| {c['nproc']} | `{min_of(c):.4f}` | `{med:.4f}` | `{spread_of(c):.4f}` | `{t1_med / med:.2f}×` |"
             )
 
+    pyscf_path = RESULTS_DIR / "ci-ubuntu-pyscf-vs-openqc.json"
+    if pyscf_path.is_file():
+        py_data = json.loads(pyscf_path.read_text(encoding="utf-8"))
+        ph = py_data.get("host", {})
+        lines.extend(
+            [
+                "",
+                "---",
+                "",
+                "## 5. PySCF Comparison",
+                "",
+                f"Generated from [{pyscf_path.name}](results/{pyscf_path.name}) "
+                f"(`{ph.get('os', 'unknown')}`, `{ph.get('cpu_model', 'unknown')}`, "
+                f"{py_data.get('threads', '?')} threads, OpenQC `{py_data.get('git_commit', '?')}`).",
+                "",
+                "| Case | Job | PySCF Wall (s) | OpenQC Wall (s) | Ratio (OpenQC/PySCF) | PySCF Cyc | OpenQC Cyc | PySCF E (Eh) | OpenQC E (Eh) | `|ΔE|` (Eh) |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for r in py_data.get("cases", []):
+            pt = float(r["pyscf_total_secs"])
+            ot = float(r["openqc_total_wall_secs"])
+            ratio = ot / pt if pt > 0 else 0.0
+            pe = r.get("pyscf_energy_ha")
+            oe = r.get("openqc_energy_ha")
+            de = r.get("energy_diff_ha")
+            pe_s = f"`{pe:.10f}`" if pe is not None else "—"
+            oe_s = f"`{oe:.10f}`" if oe is not None else "—"
+            de_s = f"`{de:.2e}`" if de is not None else "—"
+            lines.append(
+                f"| `{r['id']}` | {r['job']} | `{pt:.4f}` | `{ot:.4f}` | `{ratio:.2f}×` | "
+                f"{r.get('pyscf_cycles', '—')} | {r.get('openqc_cycles', '—')} | {pe_s} | {oe_s} | {de_s} |"
+            )
+        lines.extend(
+            [
+                "",
+                "### PySCF vs. OpenQC Settings",
+                "",
+                "| Case | PySCF Integrals | PySCF Grid / Prune | PySCF `conv_tol` / `grad` | PySCF Guess | OpenQC `energy_tol` / `rms_dp` | OpenQC Guess |",
+                "|---|---|---|---|---|---|---|",
+            ]
+        )
+        for r in py_data.get("cases", []):
+            ps = r.get("pyscf_settings", {})
+            oset = r.get("openqc_settings", {})
+            grid_str = f"`{ps.get('grid_atom_grid')}` / `{ps.get('grid_prune')}`" if ps.get("grid_atom_grid") else "N/A (HF)"
+            lines.append(
+                f"| `{r['id']}` | `{ps.get('integrals', '?')}` | {grid_str} | "
+                f"`{ps.get('conv_tol', '?')}` / `{ps.get('conv_tol_grad', '?')}` | `{ps.get('initial_guess', '?')}` | "
+                f"`{oset.get('energy_tol', '?')}` / `{oset.get('density_rms_tol', '?')}` | `{oset.get('initial_guess', '?')}` |"
+            )
+    else:
+        lines.extend(
+            [
+                "",
+                "---",
+                "",
+                "## 5. PySCF Comparison",
+                "",
+                "*Pending CI workflow run: run `benchmark-reference.yml` and place `ci-ubuntu-pyscf-vs-openqc.json` in `benchmarks/results/` to populate the PySCF comparison and settings tables.*",
+            ]
+        )
+
     lines.append("")
     return "\n".join(lines)
 

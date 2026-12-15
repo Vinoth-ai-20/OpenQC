@@ -72,3 +72,9 @@ Micro-benchmark (`--bench-timers`, 500000 iterations) scaled by timer calls on `
 | 4 | `2.4519` | `2.4625` | `0.0274` | `2.41×` |
 | 6 | `1.7426` | `1.7950` | `0.0783` | `3.30×` |
 | 12 | `1.3358` | `1.3406` | `0.0800` | `4.42×` |
+
+---
+
+## 5. PySCF Comparison
+
+*Pending CI workflow run: run `benchmark-reference.yml` and place `ci-ubuntu-pyscf-vs-openqc.json` in `benchmarks/results/` to populate the PySCF comparison and settings tables.*
