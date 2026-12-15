@@ -184,6 +184,16 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 | `benzene_b3lyp_sp_cuda` (12T) | `7.1519` | `5.2598` | `0.0511` | `0.8866 -> 0.0007` |
 | `benzene_rhf_sp_t2` (2T) | `4.2559` | `2.6749` | `0.0333` | `0.5562 -> 0.0036` |
 
+---
+
+## Step M & N — SCF Convergence Audit & Honest PySCF Comparison
+
+- **Commits:** Step M (`bedacb6`), Step N (`93c6ea8`), Final (`e6dcbaa`)
+- **Step M:** Documented OpenQC RHF/UHF/DFT defaults (`energy_tol = 1e-8`, `density_rms_tol = 1e-8`, `diis_subspace = 8`, `max_cycles = 128`, `Sad` guess) vs PySCF (`conv_tol = 1e-9`, `conv_tol_grad = 3.16e-5`, `minao`) and Gaussian (`SCF=Tight`: `RMS(dP) < 1e-8`, `dE < 1e-6`). Added `[F,D]` commutator error logging (`| [F,D] = ...`) to SCF cycle lines. Tested DIIS stale-vector pruning and skipping Cycle 1 SAD DIIS push (neither reduced cycles; reverted). Found `glycine` B3LYP takes 14 cycles (vs `benzene` 9, `water` 9) because polar charge relaxation leaves `[F,D] = 9.37e-2` at Cycle 4 and Cycles 12–14 tighten `RMS(dP)` from `4.69e-7` to `2.65e-9` while energy is already within `1.66e-10 Eh` at Cycle 11. Thresholds left unchanged.
+- **Step N:** Updated `.github/workflows/benchmark-reference.yml` and `benchmarks/generate_report.py` (`## 5. PySCF Comparison`) to record PySCF integrals, `atom_grid = (99, 590)`, `prune = None`, `conv_tol = 1e-8`, `conv_tol_grad = 1e-5`, `init_guess`, cycle count, final energies, `|ΔE|`, and unmatched settings.
+- **Final Clean-Tree Run (`e6dcbaa`):** `io_and_logging <= 0.0040s` across all 14 cases; `validation-runner --slow`: `41 passed, 0 failed`.
+
+
 
 
 
