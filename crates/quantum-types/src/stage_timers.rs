@@ -133,6 +133,10 @@ pub struct StageTimers {
     cuda_d2h_bytes: AtomicU64,
     cuda_d2h_ns: AtomicU64,
     peak_memory_bytes: AtomicU64,
+    eri_cache_bytes: AtomicU64,
+    eri_cache_build_ns: AtomicU64,
+    eri_cache_disabled_needed_bytes: AtomicU64,
+    eri_cache_disabled_budget_bytes: AtomicU64,
 }
 
 impl StageTimers {
@@ -171,6 +175,10 @@ impl StageTimers {
             cuda_d2h_bytes: AtomicU64::new(0),
             cuda_d2h_ns: AtomicU64::new(0),
             peak_memory_bytes: AtomicU64::new(0),
+            eri_cache_bytes: AtomicU64::new(0),
+            eri_cache_build_ns: AtomicU64::new(0),
+            eri_cache_disabled_needed_bytes: AtomicU64::new(0),
+            eri_cache_disabled_budget_bytes: AtomicU64::new(0),
         }
     }
 
@@ -193,6 +201,12 @@ impl StageTimers {
         self.cuda_d2h_bytes.store(0, Ordering::Relaxed);
         self.cuda_d2h_ns.store(0, Ordering::Relaxed);
         self.peak_memory_bytes.store(0, Ordering::Relaxed);
+        self.eri_cache_bytes.store(0, Ordering::Relaxed);
+        self.eri_cache_build_ns.store(0, Ordering::Relaxed);
+        self.eri_cache_disabled_needed_bytes
+            .store(0, Ordering::Relaxed);
+        self.eri_cache_disabled_budget_bytes
+            .store(0, Ordering::Relaxed);
     }
 }
 
@@ -394,6 +408,28 @@ pub fn record_peak_memory_bytes(bytes: u64) {
     }
 }
 
+#[inline]
+pub fn record_eri_cache(bytes: u64, build_ns: u64) {
+    if timers_enabled() {
+        GLOBAL_TIMERS
+            .eri_cache_bytes
+            .fetch_add(bytes, Ordering::Relaxed);
+        GLOBAL_TIMERS
+            .eri_cache_build_ns
+            .fetch_add(build_ns, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub fn record_eri_cache_disabled(needed_bytes: u64, budget_bytes: u64) {
+    GLOBAL_TIMERS
+        .eri_cache_disabled_needed_bytes
+        .store(needed_bytes, Ordering::Relaxed);
+    GLOBAL_TIMERS
+        .eri_cache_disabled_budget_bytes
+        .store(budget_bytes, Ordering::Relaxed);
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct StageTimingEntry {
     pub key: String,
@@ -421,6 +457,10 @@ pub struct ExecutionCounters {
     pub cuda_d2h_bytes: u64,
     pub cuda_d2h_secs: f64,
     pub peak_memory_bytes: u64,
+    pub eri_cache_bytes: u64,
+    pub eri_cache_build_secs: f64,
+    pub eri_cache_disabled_needed_bytes: u64,
+    pub eri_cache_disabled_budget_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -480,6 +520,15 @@ pub fn snapshot(total_wall_ns: u64) -> StageTimingsSnapshot {
             cuda_d2h_bytes: GLOBAL_TIMERS.cuda_d2h_bytes.load(Ordering::Relaxed),
             cuda_d2h_secs: GLOBAL_TIMERS.cuda_d2h_ns.load(Ordering::Relaxed) as f64 / 1.0e9,
             peak_memory_bytes: GLOBAL_TIMERS.peak_memory_bytes.load(Ordering::Relaxed),
+            eri_cache_bytes: GLOBAL_TIMERS.eri_cache_bytes.load(Ordering::Relaxed),
+            eri_cache_build_secs: GLOBAL_TIMERS.eri_cache_build_ns.load(Ordering::Relaxed) as f64
+                / 1.0e9,
+            eri_cache_disabled_needed_bytes: GLOBAL_TIMERS
+                .eri_cache_disabled_needed_bytes
+                .load(Ordering::Relaxed),
+            eri_cache_disabled_budget_bytes: GLOBAL_TIMERS
+                .eri_cache_disabled_budget_bytes
+                .load(Ordering::Relaxed),
         },
     }
 }
@@ -531,6 +580,20 @@ pub fn format_stage_timings_lines(snap: &StageTimingsSnapshot) -> Vec<String> {
         lines.push(format!(
             "           CUDA H2D={} B ({:.4} s) | D2H={} B ({:.4} s)",
             c.cuda_h2d_bytes, c.cuda_h2d_secs, c.cuda_d2h_bytes, c.cuda_d2h_secs
+        ));
+    }
+    if c.eri_cache_bytes > 0 {
+        lines.push(format!(
+            "           ERI cache: {:.2} MB ({} B), build={:.4} s",
+            c.eri_cache_bytes as f64 / (1024.0 * 1024.0),
+            c.eri_cache_bytes,
+            c.eri_cache_build_secs
+        ));
+    }
+    if c.eri_cache_disabled_needed_bytes > 0 {
+        lines.push(format!(
+            "           ERI cache disabled: needs {}, budget {}",
+            c.eri_cache_disabled_needed_bytes, c.eri_cache_disabled_budget_bytes
         ));
     }
     lines

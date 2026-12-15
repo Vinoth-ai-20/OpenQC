@@ -33,6 +33,9 @@ pub struct DftConfig {
     pub overlap_threshold: f64,
     pub diis_subspace: usize,
     pub guess: InitialGuess,
+    /// Optional memory budget in bytes for the in-core ERI cache (`None` forces direct J/K).
+    #[serde(default)]
+    pub eri_cache_budget_bytes: Option<u64>,
 }
 
 impl Default for DftConfig {
@@ -47,6 +50,7 @@ impl Default for DftConfig {
             overlap_threshold: DEFAULT_OVERLAP_THRESHOLD,
             diis_subspace: 8,
             guess: InitialGuess::Sad,
+            eri_cache_budget_bytes: None,
         }
     }
 }
@@ -152,6 +156,27 @@ where
 
     let c_hf = config.functional.hf_exchange_fraction();
     let rsh = config.functional.rsh_params();
+    let eri_cache = molecular_integrals::try_build_eri_cache(
+        basis,
+        &schwarz,
+        config.eri_threshold,
+        None,
+        config.eri_cache_budget_bytes,
+    )?;
+    let rsh_eri_cache = match (rsh, config.eri_cache_budget_bytes) {
+        (Some((omega, cx_sr, cx_lr)), Some(total_budget)) if (cx_lr - cx_sr).abs() > 1.0e-15 => {
+            let used = eri_cache.as_ref().map_or(0, |c| c.bytes_used);
+            let rem = total_budget.saturating_sub(used);
+            molecular_integrals::try_build_eri_cache(
+                basis,
+                &schwarz,
+                config.eri_threshold,
+                Some(omega),
+                Some(rem),
+            )?
+        }
+        _ => None,
+    };
 
     for cycle in 1..=config.max_cycles {
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -161,12 +186,22 @@ where
         }
         quantum_types::stage_timers::inc_scf_cycles(1);
 
-        let (j_mat, k_mat) = build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?;
+        let (j_mat, k_mat) = if let Some(ref cache) = eri_cache {
+            cache.contract_jk(basis, &density)?
+        } else {
+            build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?
+        };
         let k_lr_mat = match rsh {
-            Some((omega, cx_sr, cx_lr)) if (cx_lr - cx_sr).abs() > 1.0e-15 => Some((
-                cx_lr - cx_sr,
-                build_k_lr_direct(basis, &schwarz, &density, config.eri_threshold, omega)?,
-            )),
+            Some((omega, cx_sr, cx_lr)) if (cx_lr - cx_sr).abs() > 1.0e-15 => {
+                let (_, k_lr) = if let Some(ref rsh_cache) = rsh_eri_cache {
+                    rsh_cache.contract_jk(basis, &density)?
+                } else {
+                    let k =
+                        build_k_lr_direct(basis, &schwarz, &density, config.eri_threshold, omega)?;
+                    (Matrix64::zeros(n_basis, n_basis), k)
+                };
+                Some((cx_lr - cx_sr, k_lr))
+            }
             _ => None,
         };
         let (e_xc, ne_grid, v_xc) =
@@ -384,6 +419,27 @@ where
     let mut final_ne_grid = 0.0;
     let c_hf = config.functional.hf_exchange_fraction();
     let rsh = config.functional.rsh_params();
+    let eri_cache = molecular_integrals::try_build_eri_cache(
+        basis,
+        &schwarz,
+        config.eri_threshold,
+        None,
+        config.eri_cache_budget_bytes,
+    )?;
+    let rsh_eri_cache = match (rsh, config.eri_cache_budget_bytes) {
+        (Some((omega, cx_sr, cx_lr)), Some(total_budget)) if (cx_lr - cx_sr).abs() > 1.0e-15 => {
+            let used = eri_cache.as_ref().map_or(0, |c| c.bytes_used);
+            let rem = total_budget.saturating_sub(used);
+            molecular_integrals::try_build_eri_cache(
+                basis,
+                &schwarz,
+                config.eri_threshold,
+                Some(omega),
+                Some(rem),
+            )?
+        }
+        _ => None,
+    };
 
     for cycle in 1..=config.max_cycles {
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -393,14 +449,31 @@ where
         }
         quantum_types::stage_timers::inc_scf_cycles(1);
 
-        let (j_a, k_a) = build_jk_direct(basis, &schwarz, &pa, config.eri_threshold)?;
-        let (j_b, k_b) = build_jk_direct(basis, &schwarz, &pb, config.eri_threshold)?;
+        let (j_a, k_a) = if let Some(ref cache) = eri_cache {
+            cache.contract_jk(basis, &pa)?
+        } else {
+            build_jk_direct(basis, &schwarz, &pa, config.eri_threshold)?
+        };
+        let (j_b, k_b) = if let Some(ref cache) = eri_cache {
+            cache.contract_jk(basis, &pb)?
+        } else {
+            build_jk_direct(basis, &schwarz, &pb, config.eri_threshold)?
+        };
         let k_lr_ab = match rsh {
-            Some((omega, cx_sr, cx_lr)) if (cx_lr - cx_sr).abs() > 1.0e-15 => Some((
-                cx_lr - cx_sr,
-                build_k_lr_direct(basis, &schwarz, &pa, config.eri_threshold, omega)?,
-                build_k_lr_direct(basis, &schwarz, &pb, config.eri_threshold, omega)?,
-            )),
+            Some((omega, cx_sr, cx_lr)) if (cx_lr - cx_sr).abs() > 1.0e-15 => {
+                let (k_lr_a, k_lr_b) = if let Some(ref rsh_cache) = rsh_eri_cache {
+                    (
+                        rsh_cache.contract_jk(basis, &pa)?.1,
+                        rsh_cache.contract_jk(basis, &pb)?.1,
+                    )
+                } else {
+                    (
+                        build_k_lr_direct(basis, &schwarz, &pa, config.eri_threshold, omega)?,
+                        build_k_lr_direct(basis, &schwarz, &pb, config.eri_threshold, omega)?,
+                    )
+                };
+                Some((cx_lr - cx_sr, k_lr_a, k_lr_b))
+            }
             _ => None,
         };
         let (e_xc, ne_grid, v_xca, v_xcb) =

@@ -30,6 +30,9 @@ pub struct RohfConfig {
     pub overlap_threshold: f64,
     pub diis_subspace: usize,
     pub guess: InitialGuess,
+    /// Optional memory budget in bytes for the in-core ERI cache (`None` forces direct J/K).
+    #[serde(default)]
+    pub eri_cache_budget_bytes: Option<u64>,
 }
 
 impl Default for RohfConfig {
@@ -42,6 +45,7 @@ impl Default for RohfConfig {
             overlap_threshold: DEFAULT_OVERLAP_THRESHOLD,
             diis_subspace: 8,
             guess: InitialGuess::Sad,
+            eri_cache_budget_bytes: None,
         }
     }
 }
@@ -169,6 +173,14 @@ where
     let mut pb = build_occ_density(&c_mo, n_beta, backend)?;
     let mut p_tot = add_matrices(&pa, &pb);
 
+    let eri_cache = molecular_integrals::try_build_eri_cache(
+        basis,
+        &schwarz,
+        config.eri_threshold,
+        None,
+        config.eri_cache_budget_bytes,
+    )?;
+
     let mut diis = DiisExtrapolator::new(config.diis_subspace);
     let mut cycles = Vec::with_capacity(config.max_cycles);
     let mut prev_energy = 0.0;
@@ -179,9 +191,21 @@ where
             return Err(EngineError::Numerical("ROHF cancelled by caller".into()));
         }
 
-        let (j_tot, _) = build_jk_direct(basis, &schwarz, &p_tot, config.eri_threshold)?;
-        let (_, ka) = build_jk_direct(basis, &schwarz, &pa, config.eri_threshold)?;
-        let (_, kb) = build_jk_direct(basis, &schwarz, &pb, config.eri_threshold)?;
+        let (j_tot, _) = if let Some(ref cache) = eri_cache {
+            cache.contract_jk(basis, &p_tot)?
+        } else {
+            build_jk_direct(basis, &schwarz, &p_tot, config.eri_threshold)?
+        };
+        let (_, ka) = if let Some(ref cache) = eri_cache {
+            cache.contract_jk(basis, &pa)?
+        } else {
+            build_jk_direct(basis, &schwarz, &pa, config.eri_threshold)?
+        };
+        let (_, kb) = if let Some(ref cache) = eri_cache {
+            cache.contract_jk(basis, &pb)?
+        } else {
+            build_jk_direct(basis, &schwarz, &pb, config.eri_threshold)?
+        };
 
         let mut fa = Matrix64::zeros(n_basis, n_basis);
         let mut fb = Matrix64::zeros(n_basis, n_basis);

@@ -56,8 +56,13 @@ impl RuntimeResourceBudget {
             ram_limit = ram_limit.min(cgroup_bytes);
         }
         if ram_limit == u64::MAX {
-            // Safe fallback if neither %mem nor SLURM/cgroup limits are specified.
-            ram_limit = 4 * 1024 * 1024 * 1024;
+            // Safe fallback if neither %mem nor SLURM/cgroup limits are specified:
+            // 50% of detected host RAM, or 2 GiB if host RAM could not be queried.
+            let (host_mb, _) = compute_backend::host_ram_mb_and_physical_cores();
+            ram_limit = match host_mb {
+                Some(mb) if mb > 0.0 => ((mb * 1024.0 * 1024.0) * 0.5) as u64,
+                _ => 2 * 1024 * 1024 * 1024,
+            };
         }
 
         let effective_vram_bytes = backend

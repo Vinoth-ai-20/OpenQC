@@ -57,5 +57,21 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 | 6 | `54.5647` | `3.43×` | `36.7343` | `3.89×` *(target `>= 4.5×`)* |
 | 12 | `35.5702` | `5.26×` | `23.2760` | `6.15×` |
 
+---
+
+## Step E — In-Core ERI Cache with Runtime Budget Fallback
+
+- **Commit:** Step E (parent `a8eee55`)
+- **Changes:** Added `InCoreEriCache` / `try_build_eri_cache` (`molecular-integrals/src/two_electron.rs`) storing Schwarz-screened unique shell-quartet blocks indexed by block offsets (`usize`, no 8-bit basis limit); wired `eri_cache_budget_bytes` (`effective_ram_bytes / 2`) into `RhfConfig`, `UhfConfig`, `RohfConfig`, and `DftConfig` (with separate RSH `erf` cache from remaining budget); added cache size/build-time and fallback counters (`StageTimers`) and fallback log `"ERI cache disabled: needs X, budget Y"`; updated `RuntimeResourceBudget` fallback to 50% of detected host RAM (`2 GiB` if unknown).
+
+| Case (12T) | Before (`873d8f3`, s) | After Step E (s) | Speedup vs Baseline | Cache Size (MB) | Build Time (s) |
+|---|---:|---:|---:|---:|---:|
+| `water_rhf_sp` | `2.1075` | `0.3133` | `6.73×` | `0.25` | `0.0039` |
+| `benzene_rhf_sp` | `35.5702` | `3.2538` | `10.93×` | `139.95` | `2.1834` |
+| `benzene_b3lyp_sp` | `44.1137` | `14.3783` | `3.07×` | `139.95` | `2.3371` |
+| `benzene_b3lyp_force` | `65.1712` | `27.1661` | `2.40×` | `139.95` | `2.3370` |
+| `water_rhf_freq` | `4.1972` | `1.9562` | `2.15×` | `4.75` | `0.0777` |
+
+
 
 

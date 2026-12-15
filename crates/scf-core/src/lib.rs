@@ -61,6 +61,9 @@ pub struct RhfConfig {
     #[serde(default = "default_true")]
     pub adaptive_stabilization: bool,
     pub guess: InitialGuess,
+    /// Optional memory budget in bytes for the in-core ERI cache (`None` forces direct J/K).
+    #[serde(default)]
+    pub eri_cache_budget_bytes: Option<u64>,
 }
 
 impl Default for RhfConfig {
@@ -76,6 +79,7 @@ impl Default for RhfConfig {
             level_shift_ha: None,
             adaptive_stabilization: true,
             guess: InitialGuess::Sad,
+            eri_cache_budget_bytes: None,
         }
     }
 }
@@ -188,6 +192,14 @@ where
         }
     };
 
+    let eri_cache = molecular_integrals::try_build_eri_cache(
+        basis,
+        &schwarz,
+        config.eri_threshold,
+        None,
+        config.eri_cache_budget_bytes,
+    )?;
+
     let mut diis = DiisExtrapolator::new(config.diis_subspace);
     let mut prev_energy = 0.0;
     let mut cycles = Vec::with_capacity(config.max_cycles.min(32));
@@ -202,7 +214,11 @@ where
         }
         quantum_types::stage_timers::inc_scf_cycles(1);
 
-        let (j_mat, k_mat) = build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?;
+        let (j_mat, k_mat) = if let Some(ref cache) = eri_cache {
+            cache.contract_jk(basis, &density)?
+        } else {
+            build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?
+        };
         let (fock_for_step, total_energy, elec_energy, delta_e, max_diis_err, active_shift) = {
             let _la = quantum_types::stage_timers::scope(
                 quantum_types::stage_timers::Stage::DiisAndLinearAlgebra,

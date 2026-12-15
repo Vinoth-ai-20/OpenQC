@@ -54,6 +54,7 @@ pub fn export_dft_xc_grid_json(
         overlap_threshold: deck.scf_config.overlap_threshold,
         diis_subspace: deck.scf_config.diis_subspace,
         guess: deck.scf_config.guess,
+        eri_cache_budget_bytes: deck.scf_config.eri_cache_budget_bytes,
     };
     let cancel = AtomicBool::new(false);
     let dft = if unrestricted {
@@ -1435,6 +1436,13 @@ fn eval_static_polarizability_for_deck(
                 overlap_threshold: deck.scf_config.overlap_threshold,
                 diis_subspace: deck.scf_config.diis_subspace,
                 guess: deck.scf_config.guess,
+                eri_cache_budget_bytes: deck.scf_config.eri_cache_budget_bytes.or_else(|| {
+                    Some(
+                        RuntimeResourceBudget::from_deck_and_backend(deck, backend)
+                            .effective_ram_bytes
+                            / 2,
+                    )
+                }),
             };
             let dft = run_rks_with_ext(&mol_eff, &basis, backend, &dft_cfg, None, cancel, |c| {
                 on_progress(ProgressEvent::ScfCycle(c))
@@ -1608,22 +1616,22 @@ fn evaluate_single_point(
     let ext_pot: Option<&dyn ExternalPotential> =
         pcm_solver.as_ref().map(|p| p as &dyn ExternalPotential);
 
+    let eri_cache_budget_bytes = deck.scf_config.eri_cache_budget_bytes.or_else(|| {
+        Some(RuntimeResourceBudget::from_deck_and_backend(deck, backend).effective_ram_bytes / 2)
+    });
     match deck.method {
         CalculationMethod::Rhf => {
-            let rhf = run_rhf_with_ext(
-                &mol_eff,
-                &basis,
-                backend,
-                &deck.scf_config,
-                ext_pot,
-                cancel,
-                |c| {
+            let rhf_cfg = scf_core::RhfConfig {
+                eri_cache_budget_bytes,
+                ..deck.scf_config
+            };
+            let rhf =
+                run_rhf_with_ext(&mol_eff, &basis, backend, &rhf_cfg, ext_pot, cancel, |c| {
                     if let Some(ctr) = ctrl {
                         let _ = ctr.wait_if_paused(false);
                     }
                     on_progress(ProgressEvent::ScfCycle(c));
-                },
-            )?;
+                })?;
             let mut energy_ha = rhf.total_energy_ha;
             let mut gradient = if need_grad {
                 Some(rhf_gradient(
@@ -1703,6 +1711,7 @@ fn evaluate_single_point(
                 guess: deck.scf_config.guess,
                 mix_homo_lumo: deck.mix_homo_lumo,
                 adaptive_stabilization: deck.scf_config.adaptive_stabilization,
+                eri_cache_budget_bytes,
             };
             let uhf =
                 run_uhf_with_ext(&mol_eff, &basis, backend, &uhf_cfg, ext_pot, cancel, |c| {
@@ -1785,6 +1794,13 @@ fn evaluate_single_point(
                 overlap_threshold: deck.scf_config.overlap_threshold,
                 diis_subspace: deck.scf_config.diis_subspace,
                 guess: deck.scf_config.guess,
+                eri_cache_budget_bytes: deck.scf_config.eri_cache_budget_bytes.or_else(|| {
+                    Some(
+                        RuntimeResourceBudget::from_deck_and_backend(deck, backend)
+                            .effective_ram_bytes
+                            / 2,
+                    )
+                }),
             };
             let rohf =
                 run_rohf_with_ext(&mol_eff, &basis, backend, &rohf_cfg, ext_pot, cancel, |c| {
@@ -1870,6 +1886,13 @@ fn evaluate_single_point(
                 overlap_threshold: deck.scf_config.overlap_threshold,
                 diis_subspace: deck.scf_config.diis_subspace,
                 guess: deck.scf_config.guess,
+                eri_cache_budget_bytes: deck.scf_config.eri_cache_budget_bytes.or_else(|| {
+                    Some(
+                        RuntimeResourceBudget::from_deck_and_backend(deck, backend)
+                            .effective_ram_bytes
+                            / 2,
+                    )
+                }),
             };
             let mut dft = if unrestricted {
                 run_uks_with_ext(&mol_eff, &basis, backend, &dft_cfg, ext_pot, cancel, |c| {
@@ -2075,6 +2098,7 @@ fn evaluate_single_point(
                 guess: deck.scf_config.guess,
                 mix_homo_lumo: deck.mix_homo_lumo,
                 adaptive_stabilization: deck.scf_config.adaptive_stabilization,
+                eri_cache_budget_bytes,
             };
             let uhf =
                 run_uhf_with_ext(&mol_eff, &basis, backend, &uhf_cfg, ext_pot, cancel, |c| {
@@ -2159,6 +2183,7 @@ fn evaluate_single_point(
                     guess: deck.scf_config.guess,
                     mix_homo_lumo: deck.mix_homo_lumo,
                     adaptive_stabilization: deck.scf_config.adaptive_stabilization,
+                    eri_cache_budget_bytes,
                 };
                 let uhf =
                     run_uhf_with_ext(&mol_eff, &basis, backend, &uhf_cfg, ext_pot, cancel, |c| {
@@ -2361,6 +2386,13 @@ fn evaluate_single_point(
                 overlap_threshold: deck.scf_config.overlap_threshold,
                 diis_subspace: deck.scf_config.diis_subspace,
                 guess: deck.scf_config.guess,
+                eri_cache_budget_bytes: deck.scf_config.eri_cache_budget_bytes.or_else(|| {
+                    Some(
+                        RuntimeResourceBudget::from_deck_and_backend(deck, backend)
+                            .effective_ram_bytes
+                            / 2,
+                    )
+                }),
             };
             let rks =
                 run_rks_with_ext(&mol_eff, &basis, backend, &dft_cfg, ext_pot, cancel, |c| {
@@ -2709,5 +2741,115 @@ mod acceptance_tests {
         );
         let snap = latest_stage_timings().expect("timings");
         assert!(snap.counters.cuda_h2d_bytes < 5_000_000);
+    }
+
+    #[test]
+    fn eri_cache_matches_direct_across_methods() {
+        let _guard = TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let cases: &[(&str, &str)] = &[
+            (
+                "water_rhf_631gd",
+                "#P RHF/6-31G(d)\n\nH2O RHF\n\n0 1\nO 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n\n",
+            ),
+            (
+                "benzene_sto3g_rhf",
+                "#P RHF/STO-3G\n\nC6H6 RHF\n\n0 1\nC 0.000000 1.396200 0.000000\nC 1.209145 0.698100 0.000000\nC 1.209145 -0.698100 0.000000\nC 0.000000 -1.396200 0.000000\nC -1.209145 -0.698100 0.000000\nC -1.209145 0.698100 0.000000\nH 0.000000 2.479200 0.000000\nH 2.147050 1.239600 0.000000\nH 2.147050 -1.239600 0.000000\nH 0.000000 -2.479200 0.000000\nH -2.147050 -1.239600 0.000000\nH -2.147050 1.239600 0.000000\n\n",
+            ),
+            (
+                "ch3_uhf_sto3g",
+                "#P UHF/STO-3G\n\nCH3 UHF\n\n0 2\nC 0.0 0.0 0.0\nH 1.079 0.0 0.0\nH -0.5395 0.934441 0.0\nH -0.5395 -0.934441 0.0\n\n",
+            ),
+            (
+                "ch3_rohf_sto3g",
+                "#P ROHF/STO-3G\n\nCH3 ROHF\n\n0 2\nC 0.0 0.0 0.0\nH 1.079 0.0 0.0\nH -0.5395 0.934441 0.0\nH -0.5395 -0.934441 0.0\n\n",
+            ),
+            (
+                "water_b3lyp_631gd",
+                "#P B3LYP/6-31G(d)\n\nH2O B3LYP\n\n0 1\nO 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n\n",
+            ),
+        ];
+
+        let backend =
+            compute_backend::create_compute_backend(BackendRequest::Cpu).expect("cpu backend");
+        let opts = ExecutionOptions::default();
+
+        for &(label, gjf) in cases {
+            let steps_cached = input_parser::parse_multi_step_gjf(gjf).expect("parse gjf");
+            let mut noop = |_: ProgressEvent<'_>| {};
+            let res_cached = execute_multi_step_deck_with_options(
+                &steps_cached,
+                0,
+                backend.as_ref(),
+                None,
+                &opts,
+                &mut noop,
+            )
+            .expect("cached run");
+            let snap_cached = latest_stage_timings().expect("cached timings");
+            assert!(
+                snap_cached.counters.eri_cache_bytes > 0,
+                "{label}: expected cached run to allocate ERI cache"
+            );
+
+            let mut steps_direct = input_parser::parse_multi_step_gjf(gjf).expect("parse gjf");
+            steps_direct[0].scf_config.eri_cache_budget_bytes = Some(0);
+            let res_direct = execute_multi_step_deck_with_options(
+                &steps_direct,
+                0,
+                backend.as_ref(),
+                None,
+                &opts,
+                &mut noop,
+            )
+            .expect("direct run");
+            let snap_direct = latest_stage_timings().expect("direct timings");
+            assert_eq!(
+                snap_direct.counters.eri_cache_bytes, 0,
+                "{label}: expected forced direct run to have 0 cache bytes"
+            );
+
+            let e_cached = res_cached.total_energy_ha;
+            let e_direct = res_direct.total_energy_ha;
+            let diff = (e_cached - e_direct).abs();
+            assert!(
+                diff <= 1.0e-10,
+                "{label}: cached ({e_cached:.12}) vs direct ({e_direct:.12}) diff = {diff:.3e} > 1e-10"
+            );
+        }
+    }
+
+    #[test]
+    fn eri_cache_low_budget_falls_back_to_direct() {
+        let _guard = TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let gjf = "#P RHF/6-31G(d)\n\nH2O low budget\n\n0 1\nO 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n\n";
+        let mut steps = input_parser::parse_multi_step_gjf(gjf).expect("parse gjf");
+        steps[0].scf_config.eri_cache_budget_bytes = Some(1);
+        let backend =
+            compute_backend::create_compute_backend(BackendRequest::Cpu).expect("cpu backend");
+        let opts = ExecutionOptions::default();
+        let mut noop = |_: ProgressEvent<'_>| {};
+        let res = execute_multi_step_deck_with_options(
+            &steps,
+            0,
+            backend.as_ref(),
+            None,
+            &opts,
+            &mut noop,
+        )
+        .expect("low budget run");
+        let snap = latest_stage_timings().expect("timings");
+        assert_eq!(snap.counters.eri_cache_bytes, 0);
+        assert!(snap.counters.eri_cache_disabled_needed_bytes > 1);
+        assert_eq!(snap.counters.eri_cache_disabled_budget_bytes, 1);
+        let formatted = quantum_types::stage_timers::format_stage_timings_lines(&snap).join("\n");
+        assert!(
+            formatted.contains("ERI cache disabled: needs "),
+            "expected disabled line in formatted timings, got:\n{formatted}"
+        );
+        assert!(
+            formatted.contains(", budget 1"),
+            "expected budget 1 in formatted timings, got:\n{formatted}"
+        );
+        assert!(res.total_energy_ha.is_finite());
     }
 }

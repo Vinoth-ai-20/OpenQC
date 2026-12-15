@@ -803,3 +803,309 @@ fn accumulate_jk_8fold(
         k_mat[a * n + c] += d.get(b, dd) * eri;
     }
 }
+
+/// Shell-quartet block index inside [`InCoreEriCache`] (no packed 8-bit limits).
+#[derive(Debug, Clone, Copy)]
+pub struct CachedQuartetBlock {
+    pub i: usize,
+    pub j: usize,
+    pub k: usize,
+    pub l: usize,
+    pub data_offset: usize,
+    pub data_len: usize,
+}
+
+/// Outcome of attempting to construct an [`InCoreEriCache`] within a byte budget.
+pub enum EriCacheOutcome {
+    Cached(InCoreEriCache),
+    Disabled {
+        needed_bytes: u64,
+        budget_bytes: u64,
+    },
+}
+
+/// In-core cache of Schwarz-screened unique 8-fold shell-quartet ERI blocks.
+#[derive(Debug, Clone)]
+pub struct InCoreEriCache {
+    pub blocks: Vec<CachedQuartetBlock>,
+    pub data: Vec<f64>,
+    pub total_8fold: u64,
+    pub screened: u64,
+    pub computed: u64,
+    pub bytes_used: u64,
+    pub build_secs: f64,
+}
+
+impl InCoreEriCache {
+    /// Estimate the exact byte footprint and build the cache if it fits `budget_bytes`.
+    pub fn try_build(
+        basis: &BasisSet,
+        schwarz: &SchwarzMatrix,
+        eri_threshold: f64,
+        omega: Option<f64>,
+        budget_bytes: u64,
+    ) -> Result<EriCacheOutcome> {
+        let ns = basis.shells.len();
+        let n_pairs = ns * (ns + 1) / 2;
+        let total_8fold = (n_pairs * (n_pairs + 1) / 2) as u64;
+
+        let mut quartets = Vec::new();
+        for i in 0..ns {
+            for j in 0..=i {
+                let ij = i * (i + 1) / 2 + j;
+                let q_ij = schwarz.get(i, j);
+                if q_ij * schwarz.max_q < eri_threshold {
+                    continue;
+                }
+                for k in 0..ns {
+                    for l in 0..=k {
+                        let kl = k * (k + 1) / 2 + l;
+                        if kl > ij {
+                            continue;
+                        }
+                        if q_ij * schwarz.get(k, l) >= eri_threshold {
+                            quartets.push((i, j, k, l));
+                        }
+                    }
+                }
+            }
+        }
+        let computed = quartets.len() as u64;
+        let screened = total_8fold.saturating_sub(computed);
+
+        let mut total_f64: u64 = 0;
+        for &(i, j, k, l) in &quartets {
+            let cnt = basis.shells[i].n_functions()
+                * basis.shells[j].n_functions()
+                * basis.shells[k].n_functions()
+                * basis.shells[l].n_functions();
+            total_f64 = total_f64.saturating_add(cnt as u64);
+        }
+        let meta_bytes = computed.saturating_mul(std::mem::size_of::<CachedQuartetBlock>() as u64);
+        let needed_bytes = meta_bytes.saturating_add(total_f64.saturating_mul(8));
+
+        let env_disabled = std::env::var("OPENQC_ERI_CACHE").ok().as_deref() == Some("0");
+        if env_disabled || budget_bytes == 0 || needed_bytes > budget_bytes {
+            return Ok(EriCacheOutcome::Disabled {
+                needed_bytes,
+                budget_bytes,
+            });
+        }
+
+        let _stage = quantum_types::stage_timers::parallel_scope(
+            quantum_types::stage_timers::Stage::EriJkBuild,
+        );
+        let t0 = std::time::Instant::now();
+
+        let quartet_cost = |&(i, j, k, l): &(usize, usize, usize, usize)| -> u64 {
+            let sa = &basis.shells[i];
+            let sb = &basis.shells[j];
+            let sc = &basis.shells[k];
+            let sd = &basis.shells[l];
+            let prims = (sa.primitives.len()
+                * sb.primitives.len()
+                * sc.primitives.len()
+                * sd.primitives.len()) as u64;
+            let funcs =
+                (sa.n_cartesian() * sb.n_cartesian() * sc.n_cartesian() * sd.n_cartesian()) as u64;
+            prims.saturating_mul(funcs).max(1)
+        };
+        let total_cost: u64 = quartets.iter().map(quartet_cost).sum();
+        let n_chunks_target = (rayon::current_num_threads() * 16).max(1) as u64;
+        let target_cost = (total_cost / n_chunks_target).max(1);
+        let mut chunks: Vec<&[(usize, usize, usize, usize)]> = Vec::new();
+        let mut start = 0usize;
+        let mut acc_cost = 0u64;
+        for (idx, q) in quartets.iter().enumerate() {
+            acc_cost = acc_cost.saturating_add(quartet_cost(q));
+            if acc_cost >= target_cost || idx - start + 1 >= 512 {
+                chunks.push(&quartets[start..=idx]);
+                start = idx + 1;
+                acc_cost = 0;
+            }
+        }
+        if start < quartets.len() {
+            chunks.push(&quartets[start..]);
+        }
+
+        let chunk_outputs: Vec<(Vec<CachedQuartetBlock>, Vec<f64>)> = chunks
+            .into_par_iter()
+            .map(|chunk| -> Result<(Vec<CachedQuartetBlock>, Vec<f64>)> {
+                let _busy = quantum_types::stage_timers::thread_busy_scope(
+                    quantum_types::stage_timers::Stage::EriJkBuild,
+                );
+                let mut scratch = EriScratch::default();
+                let mut local_blocks = Vec::with_capacity(chunk.len());
+                let mut local_data = Vec::new();
+                for &(i, j, k, l) in chunk {
+                    quantum_types::check_cancelled(None)?;
+                    let si = &basis.shells[i];
+                    let sj = &basis.shells[j];
+                    let sk = &basis.shells[k];
+                    let sl = &basis.shells[l];
+                    let block = shell_quartet_eri_omega_into(si, sj, sk, sl, omega, &mut scratch)?;
+                    let offset = local_data.len();
+                    local_data.extend_from_slice(block);
+                    local_blocks.push(CachedQuartetBlock {
+                        i,
+                        j,
+                        k,
+                        l,
+                        data_offset: offset,
+                        data_len: block.len(),
+                    });
+                }
+                Ok((local_blocks, local_data))
+            })
+            .collect::<Result<Vec<_>>>()?;
+
+        let mut blocks = Vec::with_capacity(quartets.len());
+        let mut data = Vec::with_capacity(total_f64 as usize);
+        for (mut c_blocks, c_data) in chunk_outputs {
+            let base_off = data.len();
+            data.extend_from_slice(&c_data);
+            for b in &mut c_blocks {
+                b.data_offset += base_off;
+            }
+            blocks.extend(c_blocks);
+        }
+
+        let build_ns = t0.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
+        let build_secs = build_ns as f64 / 1.0e9;
+        let bytes_used = (blocks.len() * std::mem::size_of::<CachedQuartetBlock>()
+            + data.len() * std::mem::size_of::<f64>()) as u64;
+        quantum_types::stage_timers::record_eri_cache(bytes_used, build_ns);
+
+        Ok(EriCacheOutcome::Cached(Self {
+            blocks,
+            data,
+            total_8fold,
+            screened,
+            computed,
+            bytes_used,
+            build_secs,
+        }))
+    }
+
+    /// Contract Coulomb ($J$) and Exchange ($K$) matrices from cached shell-quartet blocks.
+    pub fn contract_jk(
+        &self,
+        basis: &BasisSet,
+        density: &Matrix64,
+    ) -> Result<(Matrix64, Matrix64)> {
+        let _stage = quantum_types::stage_timers::parallel_scope(
+            quantum_types::stage_timers::Stage::EriJkBuild,
+        );
+        quantum_types::stage_timers::inc_eri_quartets(
+            self.total_8fold,
+            self.screened,
+            self.computed,
+        );
+        let n = basis.n_basis();
+
+        let (j_flat, k_flat) = self
+            .blocks
+            .par_chunks(256)
+            .try_fold(
+                || (vec![0.0; n * n], vec![0.0; n * n]),
+                |(mut j_acc, mut k_acc), chunk| -> Result<(Vec<f64>, Vec<f64>)> {
+                    let _busy = quantum_types::stage_timers::thread_busy_scope(
+                        quantum_types::stage_timers::Stage::EriJkBuild,
+                    );
+                    for blk in chunk {
+                        quantum_types::check_cancelled(None)?;
+                        let si = &basis.shells[blk.i];
+                        let sj = &basis.shells[blk.j];
+                        let sk = &basis.shells[blk.k];
+                        let sl = &basis.shells[blk.l];
+                        let oi = basis.shell_ao_offsets[blk.i];
+                        let oj = basis.shell_ao_offsets[blk.j];
+                        let ok = basis.shell_ao_offsets[blk.k];
+                        let ol = basis.shell_ao_offsets[blk.l];
+                        let ni = si.n_functions();
+                        let nj = sj.n_functions();
+                        let nk = sk.n_functions();
+                        let nl = sl.n_functions();
+                        let block = &self.data[blk.data_offset..blk.data_offset + blk.data_len];
+
+                        let ij_eq = blk.i == blk.j;
+                        let kl_eq = blk.k == blk.l;
+                        let ij_kl_eq = (blk.i == blk.k) && (blk.j == blk.l);
+
+                        for a in 0..ni {
+                            let p = oi + a;
+                            for b in 0..nj {
+                                let q = oj + b;
+                                if ij_eq && q > p {
+                                    continue;
+                                }
+                                let pq = p * (p + 1) / 2 + q;
+                                for c in 0..nk {
+                                    let r = ok + c;
+                                    for d in 0..nl {
+                                        let s = ol + d;
+                                        if kl_eq && s > r {
+                                            continue;
+                                        }
+                                        let rs = r * (r + 1) / 2 + s;
+                                        if ij_kl_eq && rs > pq {
+                                            continue;
+                                        }
+                                        let eri = block[((a * nj + b) * nk + c) * nl + d];
+                                        if eri.abs() < 1.0e-18 {
+                                            continue;
+                                        }
+                                        accumulate_jk_8fold(
+                                            &mut j_acc, &mut k_acc, density, n, p, q, r, s, eri,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Ok((j_acc, k_acc))
+                },
+            )
+            .try_reduce(
+                || (vec![0.0; n * n], vec![0.0; n * n]),
+                |(mut ja, mut ka), (jb, kb)| {
+                    for idx in 0..ja.len() {
+                        ja[idx] += jb[idx];
+                        ka[idx] += kb[idx];
+                    }
+                    Ok((ja, ka))
+                },
+            )?;
+
+        Ok((
+            Matrix64::from_row_major(n, n, &j_flat)?,
+            Matrix64::from_row_major(n, n, &k_flat)?,
+        ))
+    }
+}
+
+/// Try to build an [`InCoreEriCache`] within `budget_bytes`. When `budget_bytes` is `None` or
+/// smaller than the estimated cache size, records `"ERI cache disabled: needs X, budget Y"` and
+/// returns `Ok(None)` so the caller falls back to direct J/K.
+pub fn try_build_eri_cache(
+    basis: &BasisSet,
+    schwarz: &SchwarzMatrix,
+    eri_threshold: f64,
+    omega: Option<f64>,
+    budget_bytes: Option<u64>,
+) -> Result<Option<InCoreEriCache>> {
+    let Some(budget) = budget_bytes else {
+        return Ok(None);
+    };
+    match InCoreEriCache::try_build(basis, schwarz, eri_threshold, omega, budget)? {
+        EriCacheOutcome::Cached(cache) => Ok(Some(cache)),
+        EriCacheOutcome::Disabled {
+            needed_bytes,
+            budget_bytes,
+        } => {
+            quantum_types::stage_timers::record_eri_cache_disabled(needed_bytes, budget_bytes);
+            eprintln!("ERI cache disabled: needs {needed_bytes}, budget {budget_bytes}");
+            Ok(None)
+        }
+    }
+}

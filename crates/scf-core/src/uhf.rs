@@ -38,6 +38,9 @@ pub struct UhfConfig {
     /// Automatically engage temporary level-shifting + damping when SCF oscillates.
     #[serde(default = "default_true")]
     pub adaptive_stabilization: bool,
+    /// Optional memory budget in bytes for the in-core ERI cache (`None` forces direct J/K).
+    #[serde(default)]
+    pub eri_cache_budget_bytes: Option<u64>,
 }
 
 impl Default for UhfConfig {
@@ -52,6 +55,7 @@ impl Default for UhfConfig {
             guess: InitialGuess::Sad,
             mix_homo_lumo: false,
             adaptive_stabilization: true,
+            eri_cache_budget_bytes: None,
         }
     }
 }
@@ -143,6 +147,14 @@ where
     let mut c_alpha = Matrix64::zeros(n_basis, n_indep);
     let mut c_beta = Matrix64::zeros(n_basis, n_indep);
 
+    let eri_cache = molecular_integrals::try_build_eri_cache(
+        basis,
+        &schwarz,
+        config.eri_threshold,
+        None,
+        config.eri_cache_budget_bytes,
+    )?;
+
     // Joint DIIS over stacked [F_alpha; F_beta] and [e_alpha; e_beta] preserves consistent spin-pair extrapolation
     let mut diis = DiisExtrapolator::new(config.diis_subspace);
     let mut prev_energy = 0.0;
@@ -157,8 +169,16 @@ where
             ));
         }
 
-        let (j_a, k_a) = build_jk_direct(basis, &schwarz, &p_alpha, config.eri_threshold)?;
-        let (j_b, k_b) = build_jk_direct(basis, &schwarz, &p_beta, config.eri_threshold)?;
+        let (j_a, k_a) = if let Some(ref cache) = eri_cache {
+            cache.contract_jk(basis, &p_alpha)?
+        } else {
+            build_jk_direct(basis, &schwarz, &p_alpha, config.eri_threshold)?
+        };
+        let (j_b, k_b) = if let Some(ref cache) = eri_cache {
+            cache.contract_jk(basis, &p_beta)?
+        } else {
+            build_jk_direct(basis, &schwarz, &p_beta, config.eri_threshold)?
+        };
 
         let j_tot = add_matrices(&j_a, &j_b);
         let f_alpha_vac = build_uhf_fock(&one_e.core_hamiltonian, &j_tot, &k_a);
