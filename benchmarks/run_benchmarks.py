@@ -55,18 +55,56 @@ def detect_host_info() -> dict[str, object]:
 
     if sys_name == "Windows":
         try:
+            import ctypes
+
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            ms = MEMORYSTATUSEX()
+            ms.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+                ram_mb = round(ms.ullTotalPhys / (1024.0 * 1024.0), 1)
+            # Count physical processor cores via Win32 GetLogicalProcessorInformation (RelationProcessorCore = 0).
+            k32 = ctypes.windll.kernel32
+            buf_len = ctypes.c_ulong(0)
+            k32.GetLogicalProcessorInformation(None, ctypes.byref(buf_len))
+            if buf_len.value > 0:
+                buf = (ctypes.c_ubyte * buf_len.value)()
+                if k32.GetLogicalProcessorInformation(buf, ctypes.byref(buf_len)):
+                    # SYSTEM_LOGICAL_PROCESSOR_INFORMATION: 32 bytes on 64-bit, Relationship at offset 8 (u32)
+                    rec_sz = 32 if ctypes.sizeof(ctypes.c_void_p) == 8 else 24
+                    rel_off = 8 if ctypes.sizeof(ctypes.c_void_p) == 8 else 4
+                    cnt = 0
+                    for off in range(0, buf_len.value, rec_sz):
+                        rel = int.from_bytes(bytes(buf[off + rel_off : off + rel_off + 4]), "little")
+                        if rel == 0:
+                            cnt += 1
+                    if cnt > 0:
+                        phys_cores = cnt
+        except Exception:
+            pass
+        try:
             ps_cmd = (
                 "$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1 Name,NumberOfCores,NumberOfLogicalProcessors; "
-                "$cs = Get-CimInstance Win32_ComputerSystem | Select-Object -First 1 TotalPhysicalMemory; "
                 "$gpu = Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name; "
                 "@{ cpu_name=$cpu.Name; phys=$cpu.NumberOfCores; logi=$cpu.NumberOfLogicalProcessors; "
-                "ram_mb=[math]::Round($cs.TotalPhysicalMemory/1MB,1); gpus=@($gpu) } | ConvertTo-Json -Compress"
+                "gpus=@($gpu) } | ConvertTo-Json -Compress"
             )
             out = subprocess.check_output(
                 ["powershell", "-NoProfile", "-Command", ps_cmd],
                 text=True,
                 stderr=subprocess.DEVNULL,
-                timeout=10,
+                timeout=15,
             ).strip()
             info = json.loads(out)
             if info.get("cpu_name"):
@@ -75,8 +113,6 @@ def detect_host_info() -> dict[str, object]:
                 phys_cores = int(info["phys"])
             if info.get("logi"):
                 logical_threads = int(info["logi"])
-            if info.get("ram_mb"):
-                ram_mb = float(info["ram_mb"])
             gpus = [str(g).strip() for g in info.get("gpus", []) if g]
             nvidia = [g for g in gpus if "nvidia" in g.lower()]
             gpu_name = ", ".join(nvidia) if nvidia else (", ".join(gpus) if gpus else None)
@@ -87,12 +123,21 @@ def detect_host_info() -> dict[str, object]:
             for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
                 if line.startswith("model name"):
                     cpu_model = line.split(":", 1)[1].strip()
-                    break
+                elif line.startswith("cpu cores") and phys_cores is None:
+                    phys_cores = int(line.split(":", 1)[1].strip())
             for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
                 if line.startswith("MemTotal:"):
                     kb = int(line.split()[1])
                     ram_mb = round(kb / 1024.0, 1)
                     break
+        except Exception:
+            pass
+    elif sys_name == "Darwin":
+        try:
+            phys_cores = int(subprocess.check_output(["sysctl", "-n", "hw.physicalcpu"], text=True).strip())
+            ram_bytes = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True).strip())
+            ram_mb = round(ram_bytes / (1024.0 * 1024.0), 1)
+            cpu_model = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
         except Exception:
             pass
 
@@ -210,6 +255,8 @@ def main() -> int:
     parser.add_argument("--bin", help="Path to release openqc binary")
     parser.add_argument("--machine-id", help="Override machine identifier for result filename")
     parser.add_argument("--repeats", type=int, help="Override repeat count (default from bench.toml)")
+    parser.add_argument("--cases", help="Comma-separated list of case IDs to run (default: all)")
+    parser.add_argument("--no-overhead", action="store_true", help="Skip the OPENQC_TIMERS=0/1 overhead check")
     args = parser.parse_args()
 
     openqc_bin = resolve_openqc_bin(args.bin)
@@ -251,6 +298,10 @@ def main() -> int:
                 }
             )
 
+    if args.cases:
+        wanted = {x.strip() for x in args.cases.split(",") if x.strip()}
+        cases_to_run = [c for c in cases_to_run if c["id"] in wanted]
+
     results = []
     with tempfile.TemporaryDirectory() as td:
         tmp_dir = Path(td)
@@ -265,6 +316,9 @@ def main() -> int:
                 )
             runs_sorted = sorted(runs, key=lambda x: x["total_wall_secs"])
             median_run = runs_sorted[len(runs_sorted) // 2]
+            req_threads = int(case.get("nproc", max_threads))
+            phys_c = host.get("physical_cores")
+            distinct_phys = min(req_threads, int(phys_c)) if phys_c else None
             results.append(
                 {
                     "id": case["id"],
@@ -272,7 +326,9 @@ def main() -> int:
                     "basis": case["basis"],
                     "job": case["job"],
                     "backend": case["backend"],
-                    "nproc": case.get("nproc", max_threads),
+                    "nproc": req_threads,
+                    "requested_threads": req_threads,
+                    "distinct_physical_cores_in_use": distinct_phys,
                     "wall_secs_all": [r["total_wall_secs"] for r in runs],
                     "cli_wall_secs_all": [r["cli_wall_secs"] for r in runs],
                     "median_wall_secs": median_run["total_wall_secs"],
@@ -282,18 +338,21 @@ def main() -> int:
                 }
             )
 
-        # Measure timer overhead on benzene_b3lyp_sp (OPENQC_TIMERS=0 vs 1)
-        ov_case = next(c for c in cfg["cases"] if c["id"] == "benzene_b3lyp_sp")
-        ov_gjf = build_gjf(ov_case, molecules, None)
-        t_off = [run_once(openqc_bin, ov_gjf, "cpu", False, tmp_dir)["cli_wall_secs"] for _ in range(repeats)]
-        t_on = [run_once(openqc_bin, ov_gjf, "cpu", True, tmp_dir)["cli_wall_secs"] for _ in range(repeats)]
-        med_off = statistics.median(t_off)
-        med_on = statistics.median(t_on)
-        overhead_pct = 100.0 * (med_on - med_off) / med_off if med_off > 0 else 0.0
-        print(
-            f"[overhead benzene_b3lyp_sp] OPENQC_TIMERS=0 median={med_off:.4f}s, "
-            f"OPENQC_TIMERS=1 median={med_on:.4f}s, diff={overhead_pct:+.2f}%"
-        )
+        if args.no_overhead:
+            t_off, t_on, med_off, med_on, overhead_pct = [], [], 0.0, 0.0, 0.0
+        else:
+            # Measure timer overhead on benzene_b3lyp_sp (OPENQC_TIMERS=0 vs 1)
+            ov_case = next(c for c in cfg["cases"] if c["id"] == "benzene_b3lyp_sp")
+            ov_gjf = build_gjf(ov_case, molecules, None)
+            t_off = [run_once(openqc_bin, ov_gjf, "cpu", False, tmp_dir)["cli_wall_secs"] for _ in range(repeats)]
+            t_on = [run_once(openqc_bin, ov_gjf, "cpu", True, tmp_dir)["cli_wall_secs"] for _ in range(repeats)]
+            med_off = statistics.median(t_off)
+            med_on = statistics.median(t_on)
+            overhead_pct = 100.0 * (med_on - med_off) / med_off if med_off > 0 else 0.0
+            print(
+                f"[overhead benzene_b3lyp_sp] OPENQC_TIMERS=0 median={med_off:.4f}s, "
+                f"OPENQC_TIMERS=1 median={med_on:.4f}s, diff={overhead_pct:+.2f}%"
+            )
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     out_path = RESULTS_DIR / f"{machine_id}-{today}.json"

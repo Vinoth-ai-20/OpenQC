@@ -871,49 +871,13 @@ fn sample_nvidia_gpu() -> Option<(Option<f64>, Option<f64>, Option<f64>)> {
     Some((mhz, watts, vram_mb))
 }
 
-fn sample_process_ram_mb(pid: u32) -> Option<f64> {
-    #[cfg(target_os = "windows")]
-    {
-        let filter = format!("PID eq {pid}");
-        let out = hidden_command("tasklist")
-            .args(["/FI", &filter, "/FO", "CSV", "/NH"])
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&out.stdout);
-        let line = text.lines().next()?;
-        let last = line.rsplit("\",\"").next()?.trim().trim_matches('"');
-        let digits: String = last.chars().filter(|c| c.is_ascii_digit()).collect();
-        let kb: f64 = digits.parse().ok()?;
-        Some(kb / 1024.0)
-    }
+/// Return peak resident/working-set memory in bytes for the current process using OS APIs.
+pub fn current_peak_process_ram_bytes() -> Option<u64> {
+    compute_backend::current_peak_process_ram_bytes()
+}
 
-    #[cfg(target_os = "linux")]
-    {
-        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
-        for key in ["VmHWM:", "VmRSS:"] {
-            if let Some(line) = status.lines().find(|l| l.starts_with(key)) {
-                let kb: f64 = line.split_whitespace().nth(1)?.parse().ok()?;
-                return Some(kb / 1024.0);
-            }
-        }
-        None
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        let out = hidden_command("ps")
-            .args(["-o", "rss=", "-p", &pid.to_string()])
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let kb: f64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
-        Some(kb / 1024.0)
-    }
+fn sample_process_ram_mb(_pid: u32) -> Option<f64> {
+    current_peak_process_ram_bytes().map(|b| b as f64 / (1024.0 * 1024.0))
 }
 
 fn sample_system_ram_used_mb(total_mb: Option<f64>) -> Option<f64> {

@@ -590,7 +590,9 @@ pub fn execute_multi_step_deck_with_options(
             quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::IoAndLogging);
         tel_rx.recv_timeout(Duration::from_secs(15)).ok()
     };
-    if let Some(tel) = &completed_telemetry
+    if let Some(peak_bytes) = telemetry::current_peak_process_ram_bytes() {
+        quantum_types::stage_timers::record_peak_memory_bytes(peak_bytes);
+    } else if let Some(tel) = &completed_telemetry
         && let Some(mb) = tel.report.peak_process_ram_mb
     {
         quantum_types::stage_timers::record_peak_memory_bytes((mb * 1_048_576.0) as u64);
@@ -2631,5 +2633,39 @@ mod acceptance_tests {
             snap.total_wall_secs,
             rel_gap * 100.0
         );
+    }
+
+    #[test]
+    fn one_thread_busy_time_does_not_exceed_wall_time() {
+        let _guard = TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let gjf = "%nprocshared=1\n#P RHF/6-31G(d)\n\nH2O 1T\n\n0 1\nO 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n\n";
+        let steps = input_parser::parse_multi_step_gjf(gjf).expect("parse gjf");
+        let backend =
+            compute_backend::create_compute_backend(BackendRequest::Cpu).expect("cpu backend");
+        let opts = ExecutionOptions::default();
+        let mut noop = |_: ProgressEvent<'_>| {};
+        let _ = execute_multi_step_deck_with_options(
+            &steps,
+            0,
+            backend.as_ref(),
+            None,
+            &opts,
+            &mut noop,
+        )
+        .expect("execute");
+        let snap = latest_stage_timings().expect("latest_stage_timings");
+        assert!(
+            snap.counters.peak_memory_bytes > 0,
+            "expected non-zero peak_memory_bytes"
+        );
+        for st in &snap.stages {
+            assert!(
+                st.busy_secs <= st.wall_secs + 1.0e-5,
+                "stage {} at 1T has busy_secs ({:.6}) > wall_secs ({:.6})",
+                st.label,
+                st.busy_secs,
+                st.wall_secs
+            );
+        }
     }
 }

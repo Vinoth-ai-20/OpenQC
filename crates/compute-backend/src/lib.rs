@@ -174,6 +174,85 @@ pub fn discover_all_capabilities() -> Vec<DeviceCapabilities> {
     list
 }
 
+/// Return peak resident/working-set memory in bytes for the current process using OS APIs.
+pub fn current_peak_process_ram_bytes() -> Option<u64> {
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        #[allow(non_snake_case)]
+        struct ProcessMemoryCounters {
+            cb: u32,
+            PageFaultCount: u32,
+            PeakWorkingSetSize: usize,
+            WorkingSetSize: usize,
+            QuotaPeakPagedPoolUsage: usize,
+            QuotaPagedPoolUsage: usize,
+            QuotaPeakNonPagedPoolUsage: usize,
+            QuotaNonPagedPoolUsage: usize,
+            PagefileUsage: usize,
+            PeakPagefileUsage: usize,
+        }
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+            fn K32GetProcessMemoryInfo(
+                process: *mut std::ffi::c_void,
+                ppsmem_counters: *mut ProcessMemoryCounters,
+                cb: u32,
+            ) -> i32;
+        }
+        let mut pmc = std::mem::MaybeUninit::<ProcessMemoryCounters>::zeroed();
+        let cb = std::mem::size_of::<ProcessMemoryCounters>() as u32;
+        unsafe {
+            (*pmc.as_mut_ptr()).cb = cb;
+            if K32GetProcessMemoryInfo(GetCurrentProcess(), pmc.as_mut_ptr(), cb) != 0 {
+                return Some(pmc.assume_init().PeakWorkingSetSize as u64);
+            }
+        }
+        None
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        for key in ["VmHWM:", "VmRSS:"] {
+            if let Some(line) = status.lines().find(|l| l.starts_with(key)) {
+                let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+                return Some(kb * 1024);
+            }
+        }
+        None
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        #[repr(C)]
+        struct Timeval {
+            tv_sec: i64,
+            tv_usec: i32,
+        }
+        #[repr(C)]
+        struct Rusage {
+            ru_utime: Timeval,
+            ru_stime: Timeval,
+            ru_maxrss: i64,
+            _pad: [i64; 13],
+        }
+        unsafe extern "C" {
+            fn getrusage(who: i32, usage: *mut Rusage) -> i32;
+        }
+        let mut ru = std::mem::MaybeUninit::<Rusage>::zeroed();
+        unsafe {
+            if getrusage(0, ru.as_mut_ptr()) == 0 {
+                let bytes = ru.assume_init().ru_maxrss;
+                if bytes > 0 {
+                    return Some(bytes as u64);
+                }
+            }
+        }
+        None
+    }
+}
+
 /// Create a live [`ComputeBackend`] matching `request`.
 pub fn create_compute_backend(request: BackendRequest) -> Result<Box<dyn ComputeBackend>> {
     match request {

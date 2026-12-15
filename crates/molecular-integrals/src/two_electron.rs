@@ -527,89 +527,77 @@ fn build_jk_direct_omega(
     let screened = total_8fold.saturating_sub(computed);
     quantum_types::stage_timers::inc_eri_quartets(total_8fold, screened, computed);
 
-    let (j_flat, k_flat, _busy_guards) = quartets
-        .into_par_iter()
+    let (j_flat, k_flat) = quartets
+        .par_chunks(128)
         .try_fold(
-            || {
-                (
-                    vec![0.0; n * n],
-                    vec![0.0; n * n],
-                    quantum_types::stage_timers::thread_busy_scope(
-                        quantum_types::stage_timers::Stage::EriJkBuild,
-                    ),
-                )
-            },
-            |(mut j_acc, mut k_acc, busy), (i, j, k, l)| -> Result<(Vec<f64>, Vec<f64>, _)> {
-                quantum_types::check_cancelled(None)?;
-                let si = &basis.shells[i];
-                let sj = &basis.shells[j];
-                let sk = &basis.shells[k];
-                let sl = &basis.shells[l];
-                let block = shell_quartet_eri_omega(si, sj, sk, sl, omega)?;
+            || (vec![0.0; n * n], vec![0.0; n * n]),
+            |(mut j_acc, mut k_acc), chunk| -> Result<(Vec<f64>, Vec<f64>)> {
+                let _busy = quantum_types::stage_timers::thread_busy_scope(
+                    quantum_types::stage_timers::Stage::EriJkBuild,
+                );
+                for &(i, j, k, l) in chunk {
+                    quantum_types::check_cancelled(None)?;
+                    let si = &basis.shells[i];
+                    let sj = &basis.shells[j];
+                    let sk = &basis.shells[k];
+                    let sl = &basis.shells[l];
+                    let block = shell_quartet_eri_omega(si, sj, sk, sl, omega)?;
 
-                let oi = basis.shell_ao_offsets[i];
-                let oj = basis.shell_ao_offsets[j];
-                let ok = basis.shell_ao_offsets[k];
-                let ol = basis.shell_ao_offsets[l];
-                let ni = si.n_functions();
-                let nj = sj.n_functions();
-                let nk = sk.n_functions();
-                let nl = sl.n_functions();
+                    let oi = basis.shell_ao_offsets[i];
+                    let oj = basis.shell_ao_offsets[j];
+                    let ok = basis.shell_ao_offsets[k];
+                    let ol = basis.shell_ao_offsets[l];
+                    let ni = si.n_functions();
+                    let nj = sj.n_functions();
+                    let nk = sk.n_functions();
+                    let nl = sl.n_functions();
 
-                let ij_eq = i == j;
-                let kl_eq = k == l;
-                let ij_kl_eq = (i == k) && (j == l);
+                    let ij_eq = i == j;
+                    let kl_eq = k == l;
+                    let ij_kl_eq = (i == k) && (j == l);
 
-                for a in 0..ni {
-                    let p = oi + a;
-                    for b in 0..nj {
-                        let q = oj + b;
-                        if ij_eq && q > p {
-                            continue;
-                        }
-                        let pq = p * (p + 1) / 2 + q;
-                        for c in 0..nk {
-                            let r = ok + c;
-                            for d in 0..nl {
-                                let s = ol + d;
-                                if kl_eq && s > r {
-                                    continue;
+                    for a in 0..ni {
+                        let p = oi + a;
+                        for b in 0..nj {
+                            let q = oj + b;
+                            if ij_eq && q > p {
+                                continue;
+                            }
+                            let pq = p * (p + 1) / 2 + q;
+                            for c in 0..nk {
+                                let r = ok + c;
+                                for d in 0..nl {
+                                    let s = ol + d;
+                                    if kl_eq && s > r {
+                                        continue;
+                                    }
+                                    let rs = r * (r + 1) / 2 + s;
+                                    if ij_kl_eq && rs > pq {
+                                        continue;
+                                    }
+                                    let eri = block[((a * nj + b) * nk + c) * nl + d];
+                                    if eri.abs() < 1.0e-18 {
+                                        continue;
+                                    }
+                                    accumulate_jk_8fold(
+                                        &mut j_acc, &mut k_acc, density, n, p, q, r, s, eri,
+                                    );
                                 }
-                                let rs = r * (r + 1) / 2 + s;
-                                if ij_kl_eq && rs > pq {
-                                    continue;
-                                }
-                                let eri = block[((a * nj + b) * nk + c) * nl + d];
-                                if eri.abs() < 1.0e-18 {
-                                    continue;
-                                }
-                                accumulate_jk_8fold(
-                                    &mut j_acc, &mut k_acc, density, n, p, q, r, s, eri,
-                                );
                             }
                         }
                     }
                 }
-                Ok((j_acc, k_acc, busy))
+                Ok((j_acc, k_acc))
             },
         )
         .try_reduce(
-            || {
-                (
-                    vec![0.0; n * n],
-                    vec![0.0; n * n],
-                    quantum_types::stage_timers::thread_busy_scope(
-                        quantum_types::stage_timers::Stage::EriJkBuild,
-                    ),
-                )
-            },
-            |(mut ja, mut ka, ba), (jb, kb, bb)| {
+            || (vec![0.0; n * n], vec![0.0; n * n]),
+            |(mut ja, mut ka), (jb, kb)| {
                 for idx in 0..ja.len() {
                     ja[idx] += jb[idx];
                     ka[idx] += kb[idx];
                 }
-                drop(bb);
-                Ok((ja, ka, ba))
+                Ok((ja, ka))
             },
         )?;
 
