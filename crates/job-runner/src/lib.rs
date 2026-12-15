@@ -410,17 +410,22 @@ pub fn execute_multi_step_deck_with_options(
     let job_id = opts.job_id.unwrap_or(1);
     let (tel_tx, tel_rx) = std::sync::mpsc::channel();
     let backend_label = format!("{:?}", backend.capabilities().backend);
-    let budget = RuntimeResourceBudget::from_deck_and_backend(&steps[start_step], backend);
-    let requested_nproc = Some(budget.effective_threads as u32);
-    let tel_handle = telemetry::spawn_job_telemetry_sampler(
-        job_id,
-        steps[start_step].title.clone(),
-        "OpenQC".to_string(),
-        backend_label.clone(),
-        Some(std::process::id()),
-        requested_nproc,
-        tel_tx,
-    );
+    let (budget, tel_handle) = {
+        let _io =
+            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::IoAndLogging);
+        let budget = RuntimeResourceBudget::from_deck_and_backend(&steps[start_step], backend);
+        let requested_nproc = Some(budget.effective_threads as u32);
+        let tel_handle = telemetry::spawn_job_telemetry_sampler(
+            job_id,
+            steps[start_step].title.clone(),
+            "OpenQC".to_string(),
+            backend_label.clone(),
+            Some(std::process::id()),
+            requested_nproc,
+            tel_tx,
+        );
+        (budget, tel_handle)
+    };
 
     let log_writer = {
         let _io =
@@ -1831,51 +1836,57 @@ fn evaluate_single_point_with_guess(
             } else {
                 None
             };
-            let mut log_text = format_log(&deck_mol, &basis, backend.capabilities(), &rhf);
-            let fchk_text = Some(format_fchk(
-                &deck.title,
-                &basis_name,
-                &mol_eff,
-                &basis,
-                &rhf,
-            ));
-            let mut json_payload =
-                serde_json::to_value(&rhf).map_err(|e| EngineError::Io(e.to_string()))?;
-            apply_post_scf_properties(
-                &mol_eff,
-                &basis,
-                deck,
-                &rhf.density_matrix,
-                None,
-                Some(&rhf),
-                need_grad,
-                &mut gradient,
-                &mut energy_ha,
-                &mut log_text,
-                &mut json_payload,
-            )?;
-            json_payload["total_energy_ha"] = json!(energy_ha);
-            if let Some(g) = &gradient {
-                json_payload["gradient"] =
-                    serde_json::to_value(g).map_err(|e| EngineError::Io(e.to_string()))?;
-            }
-            if let Some(p) = &pcm_solver {
-                json_payload["pcm"] = json!({
-                    "kind": format!("{:?}", p.config.kind),
-                    "solvent": p.config.solvent_name,
-                    "eps": p.config.dielectric_eps,
-                    "n_tesserae": p.n_tesserae,
-                });
-            }
+            let (log_text, fchk_text, json_payload, checkpoint) = {
+                let _io = quantum_types::stage_timers::scope(
+                    quantum_types::stage_timers::Stage::IoAndLogging,
+                );
+                let mut log_text = format_log(&deck_mol, &basis, backend.capabilities(), &rhf);
+                let fchk_text = Some(format_fchk(
+                    &deck.title,
+                    &basis_name,
+                    &mol_eff,
+                    &basis,
+                    &rhf,
+                ));
+                let mut json_payload =
+                    serde_json::to_value(&rhf).map_err(|e| EngineError::Io(e.to_string()))?;
+                apply_post_scf_properties(
+                    &mol_eff,
+                    &basis,
+                    deck,
+                    &rhf.density_matrix,
+                    None,
+                    Some(&rhf),
+                    need_grad,
+                    &mut gradient,
+                    &mut energy_ha,
+                    &mut log_text,
+                    &mut json_payload,
+                )?;
+                json_payload["total_energy_ha"] = json!(energy_ha);
+                if let Some(g) = &gradient {
+                    json_payload["gradient"] =
+                        serde_json::to_value(g).map_err(|e| EngineError::Io(e.to_string()))?;
+                }
+                if let Some(p) = &pcm_solver {
+                    json_payload["pcm"] = json!({
+                        "kind": format!("{:?}", p.config.kind),
+                        "solvent": p.config.solvent_name,
+                        "eps": p.config.dielectric_eps,
+                        "n_tesserae": p.n_tesserae,
+                    });
+                }
+                let checkpoint = Some(NativeCheckpoint::new(
+                    &deck.title,
+                    &deck.route_line,
+                    &basis_name,
+                    mol_eff,
+                    basis,
+                    rhf.clone(),
+                ));
+                (log_text, fchk_text, json_payload, checkpoint)
+            };
             let n_cycles = rhf.cycles.len();
-            let checkpoint = Some(NativeCheckpoint::new(
-                &deck.title,
-                &deck.route_line,
-                &basis_name,
-                mol_eff,
-                basis,
-                rhf.clone(),
-            ));
             Ok(SinglePointEval {
                 energy_ha,
                 dipole_au: rhf.dipole_au,

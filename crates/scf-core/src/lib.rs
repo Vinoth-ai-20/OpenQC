@@ -481,12 +481,30 @@ where
         )));
     }
 
-    let kinetic_energy_ha = density.frobenius_dot(&one_e.kinetic)?;
-    let total_energy_ha = final_elec_energy + e_nn;
-    let virial_ratio = -(total_energy_ha - kinetic_energy_ha) / kinetic_energy_ha;
+    let (
+        kinetic_energy_ha,
+        total_energy_ha,
+        virial_ratio,
+        mulliken_charges,
+        dipole_au,
+        dipole_debye,
+    ) = {
+        let _post = quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::PostScf);
+        let kinetic_energy_ha = density.frobenius_dot(&one_e.kinetic)?;
+        let total_energy_ha = final_elec_energy + e_nn;
+        let virial_ratio = -(total_energy_ha - kinetic_energy_ha) / kinetic_energy_ha;
 
-    let mulliken_charges = compute_mulliken_charges(molecule, basis, &density, &one_e.overlap)?;
-    let (dipole_au, dipole_debye) = compute_dipole(molecule, &density, &one_e)?;
+        let mulliken_charges = compute_mulliken_charges(molecule, basis, &density, &one_e.overlap)?;
+        let (dipole_au, dipole_debye) = compute_dipole(molecule, &density, &one_e)?;
+        (
+            kinetic_energy_ha,
+            total_energy_ha,
+            virial_ratio,
+            mulliken_charges,
+            dipole_au,
+            dipole_debye,
+        )
+    };
 
     Ok(RhfResult {
         spin_kind: SpinKind::Restricted,
