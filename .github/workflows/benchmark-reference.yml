@@ -34,7 +34,7 @@ jobs:
         shell: bash -el {0}
         run: |
           python - <<'PY'
-          import json, os, platform, re, subprocess, tempfile, time, tomllib
+          import json, os, platform, re, statistics, subprocess, tempfile, time, tomllib
           from pathlib import Path
           import pyscf
           from pyscf import dft, gto, lib, scf
@@ -63,11 +63,24 @@ jobs:
               return m["atoms"], m["charge"], m["multiplicity"]
 
           cpu_model = platform.processor()
+          cpu_flags = []
+          cache_size = None
           if Path("/proc/cpuinfo").is_file():
               for ln in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="ignore").splitlines():
-                  if ln.startswith("model name"):
+                  if ln.startswith("model name") and not cpu_model:
                       cpu_model = ln.split(":", 1)[1].strip()
-                      break
+                  elif ln.startswith("model name"):
+                      cpu_model = ln.split(":", 1)[1].strip()
+                  elif ln.startswith("cache size") and cache_size is None:
+                      cache_size = ln.split(":", 1)[1].strip()
+                  elif ln.startswith("flags") and not cpu_flags:
+                      all_flags = ln.split(":", 1)[1].split()
+                      cpu_flags = [f for f in all_flags if f in ("avx2", "fma") or f.startswith("avx512")]
+          lscpu_out = ""
+          try:
+              lscpu_out = subprocess.check_output(["lscpu"], text=True, stderr=subprocess.DEVNULL)
+          except Exception:
+              pass
           ram_mb = None
           if Path("/proc/meminfo").is_file():
               for ln in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -78,7 +91,15 @@ jobs:
           openqc_ver = subprocess.check_output(["./target/release/openqc", "--version"], text=True).strip()
           git_commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
 
+          out_dir = Path("benchmarks/results")
+          timings_dir = out_dir / "ci-timings"
+          out_dir.mkdir(parents=True, exist_ok=True)
+          timings_dir.mkdir(parents=True, exist_ok=True)
+          if lscpu_out:
+              (out_dir / "ci-lscpu.txt").write_text(lscpu_out, encoding="utf-8")
+
           rows = []
+          repeats = 3
           with tempfile.TemporaryDirectory() as td:
               td_p = Path(td)
               for c in cfg["cases"]:
@@ -94,33 +115,7 @@ jobs:
                       cart=True,
                       verbose=0,
                   )
-                  t0 = time.perf_counter()
                   is_dft = c["method"] != "RHF"
-                  if not is_dft:
-                      mf = scf.RHF(pmol)
-                      grid_atom = None
-                      grid_prune = None
-                  else:
-                      mf = dft.RKS(pmol)
-                      mf.xc = "b3lyp"
-                      mf.grids.atom_grid = (99, 590)
-                      mf.grids.prune = None
-                      grid_atom = [99, 590]
-                      grid_prune = "None"
-                  mf.conv_tol = 1e-8
-                  mf.conv_tol_grad = 1e-5
-                  mf.kernel()
-                  pyscf_scf_s = time.perf_counter() - t0
-                  pyscf_cycles = int(getattr(mf, "cycles", 0))
-                  pyscf_energy = float(mf.e_tot)
-
-                  if c["job"] == "Force":
-                      mf.nuc_grad_method().kernel()
-                  elif c["job"] == "Freq":
-                      hess = mf.Hessian().kernel()
-                      thermo.harmonic_analysis(pmol, hess)
-                  pyscf_total_s = time.perf_counter() - t0
-
                   job_kw = "" if c["job"] == "SP" else f" {c['job']}"
                   gjf = td_p / f"{c['id']}.gjf"
                   log_p = td_p / f"{c['id']}.log"
@@ -132,69 +127,131 @@ jobs:
                       + "\n\n",
                       encoding="utf-8",
                   )
-                  subprocess.run(
-                      ["./target/release/openqc", "run", str(gjf), "--backend", "cpu", "--timings-json", str(tjson)],
-                      check=True,
-                  )
-                  snap = json.loads(tjson.read_text(encoding="utf-8"))
-                  openqc_scf_s = sum(s["wall_secs"] for s in snap["stages"] if s["key"] in scf_stages)
-                  openqc_cycles = int(snap.get("counters", {}).get("scf_cycles", 0))
-                  openqc_energy = None
-                  if log_p.is_file():
-                      m_e = re.findall(r"SCF Done:\s+E\([^)]+\)\s*=\s*([+-]?\d+\.\d+)", log_p.read_text(encoding="utf-8", errors="ignore"))
-                      if m_e:
-                          openqc_energy = float(m_e[-1])
-                  energy_diff = abs(openqc_energy - pyscf_energy) if openqc_energy is not None else None
+
+                  py_scf_runs, py_tot_runs, oq_scf_runs, oq_tot_runs = [], [], [], []
+                  py_cycles, py_energy, oq_cycles, oq_energy = 0, None, 0, None
+                  py_settings = {}
+                  oq_settings = {
+                      "integrals": "conventional (in-core ERI cache / direct)",
+                      "grid_atom_grid": [99, 590] if is_dft else None,
+                      "grid_prune": "None" if is_dft else None,
+                      "energy_tol": 1e-8 if c["job"] == "Force" or c["job"] == "Freq" else 1e-9,
+                      "commutator_tol": 1e-6 if c["job"] in ("Force", "Freq") else 1e-5,
+                      "density_rms_tol": 1e-8 if c["job"] in ("Force", "Freq") else None,
+                      "initial_guess": "sad",
+                      "threads": nthreads,
+                  }
+
+                  # Interleave PySCF and OpenQC across 3 measured repeats
+                  best_oq_snap = None
+                  for rep in range(repeats):
+                      t0 = time.perf_counter()
+                      if not is_dft:
+                          mf = scf.RHF(pmol)
+                          grid_atom = None
+                          grid_prune = None
+                          becke_name = None
+                          radi_name = None
+                      else:
+                          mf = dft.RKS(pmol)
+                          mf.xc = "b3lyp"
+                          mf.grids.atom_grid = (99, 590)
+                          mf.grids.prune = None
+                          grid_atom = [99, 590]
+                          grid_prune = "None"
+                          becke_name = getattr(mf.grids.becke_scheme, "__name__", str(mf.grids.becke_scheme))
+                          radi_name = getattr(mf.grids.radi_method, "__name__", str(mf.grids.radi_method))
+                      mf.conv_tol = 1e-8
+                      mf.conv_tol_grad = 1e-5
+                      mf.kernel()
+                      py_scf_runs.append(time.perf_counter() - t0)
+                      py_cycles = int(getattr(mf, "cycles", 0))
+                      py_energy = float(mf.e_tot)
+                      if c["job"] == "Force":
+                          mf.nuc_grad_method().kernel()
+                      elif c["job"] == "Freq":
+                          hess = mf.Hessian().kernel()
+                          thermo.harmonic_analysis(pmol, hess)
+                      py_tot_runs.append(time.perf_counter() - t0)
+                      py_settings = {
+                          "pyscf_version": pyscf.__version__,
+                          "integrals": "conventional",
+                          "grid_atom_grid": grid_atom,
+                          "grid_prune": grid_prune,
+                          "becke_scheme": becke_name,
+                          "radi_method": radi_name,
+                          "conv_tol": mf.conv_tol,
+                          "conv_tol_grad": mf.conv_tol_grad,
+                          "initial_guess": str(mf.init_guess),
+                          "threads": nthreads,
+                      }
+
+                      subprocess.run(
+                          ["./target/release/openqc", "run", str(gjf), "--backend", "cpu", "--timings-json", str(tjson)],
+                          check=True,
+                      )
+                      snap = json.loads(tjson.read_text(encoding="utf-8"))
+                      oq_scf_s = sum(s["wall_secs"] for s in snap["stages"] if s["key"] in scf_stages)
+                      oq_scf_runs.append(oq_scf_s)
+                      oq_tot_runs.append(float(snap["total_wall_secs"]))
+                      oq_cycles = int(snap.get("counters", {}).get("scf_cycles", 0))
+                      if log_p.is_file():
+                          m_e = re.findall(r"SCF Done:\s+E\([^)]+\)\s*=\s*([+-]?\d+\.\d+)", log_p.read_text(encoding="utf-8", errors="ignore"))
+                          if m_e:
+                              oq_energy = float(m_e[-1])
+                      if rep == 1:
+                          best_oq_snap = snap
+
+                  if best_oq_snap is not None:
+                      (timings_dir / f"{c['id']}.timings.json").write_text(json.dumps(best_oq_snap, indent=2) + "\n", encoding="utf-8")
+
+                  # Derive unmatched_settings from actual runtime values
+                  unmatched = []
+                  if str(py_settings["initial_guess"]).lower() != str(oq_settings["initial_guess"]).lower():
+                      unmatched.append(f"initial_guess: PySCF uses {py_settings['initial_guess']} vs OpenQC {oq_settings['initial_guess']}")
+                  if oq_settings["density_rms_tol"] is not None:
+                      unmatched.append(f"convergence_gate: PySCF gates on orbital gradient ({py_settings['conv_tol_grad']}) whereas OpenQC also requires RMS(dP) < {oq_settings['density_rms_tol']}")
+                  if is_dft and py_settings.get("becke_scheme") and "becke" not in py_settings["becke_scheme"].lower():
+                      unmatched.append(f"grid_weights: PySCF uses {py_settings['becke_scheme']} vs OpenQC Becke (1988)")
+                  if is_dft and py_settings.get("radi_method") and "treutler" not in py_settings["radi_method"].lower():
+                      unmatched.append(f"radial_grid: PySCF uses {py_settings['radi_method']} vs OpenQC Treutler-Ahlrichs M4")
+
+                  py_med = statistics.median(py_tot_runs)
+                  oq_med = statistics.median(oq_tot_runs)
+                  energy_diff = abs(oq_energy - py_energy) if oq_energy is not None else None
                   rows.append({
                       "id": c["id"],
                       "method": c["method"],
                       "basis": c["basis"],
                       "job": c["job"],
                       "threads": nthreads,
-                      "pyscf_scf_secs": pyscf_scf_s,
-                      "pyscf_total_secs": pyscf_total_s,
-                      "pyscf_cycles": pyscf_cycles,
-                      "pyscf_energy_ha": pyscf_energy,
-                      "pyscf_settings": {
-                          "pyscf_version": pyscf.__version__,
-                          "integrals": "conventional",
-                          "grid_atom_grid": grid_atom,
-                          "grid_prune": grid_prune,
-                          "conv_tol": mf.conv_tol,
-                          "conv_tol_grad": mf.conv_tol_grad,
-                          "initial_guess": str(mf.init_guess),
-                      },
-                      "openqc_scf_secs": openqc_scf_s,
-                      "openqc_total_wall_secs": snap["total_wall_secs"],
-                      "openqc_cycles": openqc_cycles,
-                      "openqc_energy_ha": openqc_energy,
+                      "pyscf_scf_secs": statistics.median(py_scf_runs),
+                      "pyscf_total_secs": py_med,
+                      "pyscf_total_runs_secs": py_tot_runs,
+                      "pyscf_cycles": py_cycles,
+                      "pyscf_energy_ha": py_energy,
+                      "pyscf_settings": py_settings,
+                      "openqc_scf_secs": statistics.median(oq_scf_runs),
+                      "openqc_total_wall_secs": oq_med,
+                      "openqc_total_runs_secs": oq_tot_runs,
+                      "openqc_cycles": oq_cycles,
+                      "openqc_energy_ha": oq_energy,
                       "energy_diff_ha": energy_diff,
-                      "openqc_settings": {
-                          "integrals": "conventional (in-core ERI cache / direct)",
-                          "grid_atom_grid": [99, 590] if is_dft else None,
-                          "grid_prune": "None" if is_dft else None,
-                          "energy_tol": 1e-8,
-                          "density_rms_tol": 1e-8,
-                          "initial_guess": "sad",
-                      },
-                      "unmatched_settings": [
-                          "PySCF gates on orbital gradient (conv_tol_grad=1e-5) whereas OpenQC gates on RMS(dP) < 1e-8",
-                          "PySCF uses minao initial guess whereas OpenQC uses SAD",
-                          "PySCF Becke partitioning uses Stratmann-Scuseria-Frisch weights whereas OpenQC uses standard Becke",
-                      ],
+                      "openqc_settings": oq_settings,
+                      "unmatched_settings": unmatched,
                   })
                   print(
-                      f"{c['id']}: PySCF total={pyscf_total_s:.4f}s (SCF={pyscf_scf_s:.4f}s, {pyscf_cycles} cyc, E={pyscf_energy:.10f}) | "
-                      f"OpenQC total={snap['total_wall_secs']:.4f}s (SCF={openqc_scf_s:.4f}s, {openqc_cycles} cyc, E={openqc_energy})"
+                      f"{c['id']}: PySCF med={py_med:.4f}s ({py_cycles} cyc) | "
+                      f"OpenQC med={oq_med:.4f}s ({oq_cycles} cyc) | |dE|={energy_diff}"
                   )
 
-          out_dir = Path("benchmarks/results")
-          out_dir.mkdir(parents=True, exist_ok=True)
           (out_dir / "ci-ubuntu-pyscf-vs-openqc.json").write_text(
               json.dumps({
                   "host": {
                       "os": platform.platform(),
                       "cpu_model": cpu_model,
+                      "cpu_flags": cpu_flags,
+                      "cache_size": cache_size,
                       "logical_threads": nthreads,
                       "ram_mb": ram_mb,
                   },

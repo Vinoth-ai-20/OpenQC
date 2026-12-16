@@ -277,7 +277,61 @@ fn build_shell_pair_data(sa: &ContractedShell, sb: &ContractedShell) -> ShellPai
 /// Fast shell-quartet evaluation using precomputed [`ShellPairData`], tabulated Boys,
 /// primitive-pair screening, and specialized `(ss|ss)` and `(AB|ss)` kernels.
 #[allow(clippy::too_many_arguments)]
+fn has_avx2_fma() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *HAS.get_or_init(|| {
+            std::arch::is_x86_feature_detected!("avx2")
+                && std::arch::is_x86_feature_detected!("fma")
+        })
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        false
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn shell_quartet_from_pairs_into<'a>(
+    sa: &ContractedShell,
+    sb: &ContractedShell,
+    sc: &ContractedShell,
+    sd: &ContractedShell,
+    pair_ab: &ShellPairData,
+    pair_cd: &ShellPairData,
+    omega: Option<f64>,
+    scratch: &'a mut EriScratch,
+) -> Result<&'a [f64]> {
+    #[cfg(target_arch = "x86_64")]
+    if has_avx2_fma() {
+        // SAFETY: `has_avx2_fma()` verified `avx2` and `fma` CPU features at startup.
+        return unsafe {
+            shell_quartet_from_pairs_into_avx2(sa, sb, sc, sd, pair_ab, pair_cd, omega, scratch)
+        };
+    }
+    shell_quartet_from_pairs_into_generic(sa, sb, sc, sd, pair_ab, pair_cd, omega, scratch)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+#[allow(clippy::too_many_arguments)]
+unsafe fn shell_quartet_from_pairs_into_avx2<'a>(
+    sa: &ContractedShell,
+    sb: &ContractedShell,
+    sc: &ContractedShell,
+    sd: &ContractedShell,
+    pair_ab: &ShellPairData,
+    pair_cd: &ShellPairData,
+    omega: Option<f64>,
+    scratch: &'a mut EriScratch,
+) -> Result<&'a [f64]> {
+    shell_quartet_from_pairs_into_generic(sa, sb, sc, sd, pair_ab, pair_cd, omega, scratch)
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn shell_quartet_from_pairs_into_generic<'a>(
     sa: &ContractedShell,
     sb: &ContractedShell,
     sc: &ContractedShell,
@@ -1815,7 +1869,20 @@ mod step_j_tests {
                                     omega,
                                     &mut scratch_new,
                                 )
-                                .expect("new");
+                                .expect("new")
+                                .to_vec();
+                                let b_gen = shell_quartet_from_pairs_into_generic(
+                                    &basis.shells[i],
+                                    &basis.shells[j],
+                                    &basis.shells[k],
+                                    &basis.shells[l],
+                                    pair_table.get(i, j),
+                                    pair_table.get(k, l),
+                                    omega,
+                                    &mut scratch_new,
+                                )
+                                .expect("generic")
+                                .to_vec();
                                 let b_ref = shell_quartet_eri_omega_into(
                                     &basis.shells[i],
                                     &basis.shells[j],
@@ -1825,8 +1892,15 @@ mod step_j_tests {
                                     &mut scratch_ref,
                                 )
                                 .expect("ref");
-                                for (&vn, &vr) in b_new.iter().zip(b_ref.iter()) {
+                                for ((&vn, &vr), &vg) in
+                                    b_new.iter().zip(b_ref.iter()).zip(b_gen.iter())
+                                {
                                     max_diff = max_diff.max((vn - vr).abs());
+                                    let scale = vg.abs().max(1.0);
+                                    assert!(
+                                        (vn - vg).abs() <= 1.0e-12 * scale,
+                                        "{label} AVX2 vs generic parity ({i},{j}|{k},{l}): {vn} vs {vg}"
+                                    );
                                 }
                             }
                         }

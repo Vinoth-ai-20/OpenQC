@@ -1292,7 +1292,64 @@ fn row_dot_slice(p: usize, m: usize, a: &[f64], b: &[f64], out: &mut [f64]) {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn has_avx2_fma() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *HAS.get_or_init(|| {
+            std::arch::is_x86_feature_detected!("avx2")
+                && std::arch::is_x86_feature_detected!("fma")
+        })
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        false
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn eval_batch_vxc_into(
+    storage: &GridBatchStorage,
+    basis: &BasisSet,
+    sph_mats: &[Option<(usize, usize, Vec<f64>)>],
+    n: usize,
+    da: &Matrix64,
+    db: &Matrix64,
+    func: XcFunctional,
+    polarized: bool,
+    state: &mut XcThreadState,
+) {
+    #[cfg(target_arch = "x86_64")]
+    if has_avx2_fma() {
+        // SAFETY: `has_avx2_fma()` verified `avx2` and `fma` CPU features at startup.
+        unsafe {
+            eval_batch_vxc_into_avx2(storage, basis, sph_mats, n, da, db, func, polarized, state);
+        }
+        return;
+    }
+    eval_batch_vxc_into_generic(storage, basis, sph_mats, n, da, db, func, polarized, state);
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+#[allow(clippy::too_many_arguments)]
+unsafe fn eval_batch_vxc_into_avx2(
+    storage: &GridBatchStorage,
+    basis: &BasisSet,
+    sph_mats: &[Option<(usize, usize, Vec<f64>)>],
+    n: usize,
+    da: &Matrix64,
+    db: &Matrix64,
+    func: XcFunctional,
+    polarized: bool,
+    state: &mut XcThreadState,
+) {
+    eval_batch_vxc_into_generic(storage, basis, sph_mats, n, da, db, func, polarized, state);
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn eval_batch_vxc_into_generic(
     storage: &GridBatchStorage,
     basis: &BasisSet,
     sph_mats: &[Option<(usize, usize, Vec<f64>)>],
