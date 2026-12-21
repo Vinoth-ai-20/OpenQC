@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 - performance, SCF convergence & benchmark calibration release
+
+- **ERI Cache, Kernels & Gradients:** Added runtime-budgeted in-core ERI cache with exact direct fallback, 6th-order tabulated Taylor Boys function, precomputed `ShellPairTable` with `(ss|ss)`/`(ps|ss)`/`(AB|ss)` fast paths, stack-specialized Hermite recurrence ($l_{\max} \le 3$), density-weighted Schwarz screening + `GradShellPairTable` for 2e gradients, and batched `matmul_slice_seq` + stack AO buffers for XC gradients.
+- **XC Batching & Orbital Reuse:** Added 3D Morton-ordered compact XC batches (`XC_BATCH_SIZE = 384`) with radial AO screening and budgeted AO-on-grid cache, plus overlap-projected occupied-orbital reuse across `Opt`, `Freq`, `Scan`, and `IRC` geometries.
+- **Split SCF Convergence Defaults:** Energy-only single points (`RHF`, `UHF`, `ROHF`, `RKS`, `UKS`) default to `|dE| < 1e-9 Eh` and `max|[F,D]| < 1e-5` (saving 1–2 cycles across tested molecules); `Force`, `Opt`, `Freq`, `IRC`, `Scan`, `NMR`, and all post-SCF methods keep `RMS(dP) < 1e-8` and add `max|[F,D]| < 1e-6`. Active criteria and achieved values are printed in `.log` headers and summaries.
+- **Telemetry & Runtime SIMD Dispatch:** Removed all telemetry subprocess spawns (`powershell`, `typeperf`, `nvidia-smi`, `sysctl`) in favor of direct OS APIs and non-blocking `finalize_telemetry_now` (eliminating `0.5–1.0 s` I/O stalls). Added safe `#[target_feature(enable = "avx2,fma")]` runtime dispatch with generic fallback and `OPENQC_NO_AVX2=1` override. CUDA is opt-in (auto defaults to CPU reference; DFT XC runs on CPU).
+- **Benchmark & Calibration Infrastructure:** Added `benchmarks/` harness (`bench.toml`, `run_benchmarks.py` with CPU calibration kernel, power/clock recording, dirty-tree guard), `generate_report.py` (refusing comparisons on deviated calibrations), glycine cluster generator, and interleaved CI PySCF comparison workflow (`benchmark-reference.yml`).
+
 ## 0.1.1 - validation parity & safety release
 
 > **Numerical change notice:** The TPSS and wB97X-D corrections in this release change DFT energies relative to `0.1.0` to match the published functional definitions and LibXC references.

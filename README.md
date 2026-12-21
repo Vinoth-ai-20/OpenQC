@@ -4,7 +4,7 @@
 
 # OpenQC
 
-**Independent, Open-Source, Pure-Rust Quantum Chemistry Computational Engine (`v0.1.1`, `MIT OR Apache-2.0`)**
+**Independent, Open-Source, Pure-Rust Quantum Chemistry Computational Engine (`v0.2.0`, `MIT OR Apache-2.0`)**
 
 | Component | Icon |
 |---|---|
@@ -119,6 +119,24 @@ cargo test --workspace --locked
 <!-- VALIDATION_TABLE_END -->
 
 > **ECP/GenECP Scope (`EXPERIMENTAL_METHODS`):** `ECP/GenECP` remains in `EXPERIMENTAL_METHODS`. **Validated:** single-point energies and one- and two-center 1e/ECP integrals with `LANL2DZ` on `I` and `HI` (`s` and `p` valence only, agreeing with PySCF to `1.83e-13`–`4.24e-11 Eh`). **Not yet validated:** `d` or `f` valence functions, spherical `d` handling, other ECP families, and molecules with several heavy atoms. **Unsupported:** ECP gradients, `Opt`, `Freq`, and `IRC` (return `UnsupportedFeature` because ECP nuclear derivatives are not wired into gradients/Hessians).
+
+---
+
+## Performance
+
+Latest valid clean-tree laptop benchmark (`vinoth-lenovo-ideapad-2026-12-16-e6dcbaa.json`, `AMD Ryzen 5 5600H` 6C/12T, 31.6 GiB RAM, 1 warm-up + 3 measured runs, median reported; see [benchmarks/REPORT.md](benchmarks/REPORT.md) and [benchmarks/OPTIMIZATION_LOG.md](benchmarks/OPTIMIZATION_LOG.md)):
+
+| Case (12 threads, CPU) | Baseline `873d8f3` (s) | Current `e6dcbaa` (s) | Speedup |
+|---|---:|---:|---:|
+| `water_rhf_sp` (RHF/6-31G(d)) | `2.1075` | `0.0440` | `47.9×` |
+| `benzene_rhf_sp` (RHF/6-31G(d)) | `35.6266` | `1.1522` | `30.9×` |
+| `benzene_b3lyp_sp` (B3LYP/6-31G(d)) | `44.1407` | `6.0481` | `7.3×` |
+| `benzene_b3lyp_force` (B3LYP/6-31G(d)) | `58.8860` | `10.8455` | `5.4×` |
+| `water_rhf_freq` (RHF/6-31G(d)) | `4.5832` | `0.3119` | `14.7×` |
+| `glycine_b3lyp_sp` (B3LYP/6-31G(d)) | — | `4.7477` | — |
+| `glycine_b3lyp_force` (B3LYP/6-31G(d)) | — | `7.4371` | — |
+
+**Methodology & Caveats:** All comparisons use conventional (non-density-fitted) integrals and unpruned `(99, 590)` Becke-Lebedev grids. Laptop results reflect a single consumer machine (Windows 11); CI PySCF comparisons (`benchmark-reference.yml`, pending re-run with 3 interleaved repeats and `lscpu` artifact) depend on the hosted runner CPU model and are not interchangeable across different runners. On memory-constrained systems where the in-core ERI cache or AO-on-grid cache exceeds the runtime budget, OpenQC falls back cleanly to direct J/K and recomputed AOs (`~2.2–3.3×` slower on 2-monomer glycine clusters, matching energies to `≤ 3.1e-12 Eh`).
 
 ---
 
