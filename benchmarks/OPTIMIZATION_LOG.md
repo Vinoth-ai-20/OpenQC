@@ -193,6 +193,17 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 - **Step N:** Updated `.github/workflows/benchmark-reference.yml` and `benchmarks/generate_report.py` (`## 5. PySCF Comparison`) to record PySCF integrals, `atom_grid = (99, 590)`, `prune = None`, `conv_tol = 1e-8`, `conv_tol_grad = 1e-5`, `init_guess`, cycle count, final energies, `|ΔE|`, and unmatched settings.
 - **Final Clean-Tree Run (`e6dcbaa`):** `io_and_logging <= 0.0040s` across all 14 cases; `validation-runner --slow`: `41 passed, 0 failed`.
 
+---
+
+## Step O & P — CI Diagnosability, AVX2+FMA Dispatch, Split SCF Criteria & Guess Audit
+
+- **Commits:** Step O (`ff0ff66`), Step P (`0d4c254`), Validation refresh (`762edfc`)
+- **Step O:** Updated `.github/workflows/benchmark-reference.yml` to run 3 interleaved repeats (median), upload per-case `--timings-json` + `lscpu` + `/proc/cpuinfo` flags (`avx2`, `fma`, `avx512*`) + cache size, and derive `unmatched_settings` dynamically (verified OpenQC uses Treutler-Ahlrichs M4 + Becke 1988 weights, matching PySCF defaults; removed false Stratmann-Scuseria-Frisch claim). Scratch `-C target-cpu=x86-64-v3` build gained `+10.3%` on 1T `eri_jk_build` (`5.08s → 4.61s`), `+10.8%` on 1T `eri_cache_build` (`2.32s → 2.10s`), and `+12.2%–14.4%` on `xc_evaluation`. Added runtime `#[target_feature(enable = "avx2,fma")]` dispatch (`is_x86_feature_detected!`, generic fallback, safety comments) in `two_electron.rs` and `ks.rs`, with AVX2-vs-generic parity tested `≤ 1e-12` (`eri_new_vs_old_kernel_parity`).
+- **Step P:** Implemented split SCF convergence defaults: energy-only SP (`RHF`, `UHF`, `ROHF`, `RKS`, `UKS`) uses `|dE| < 1e-9 Eh` and `max|[F,D]| < 1e-5` (no `RMS(dP)` gate); `Force`/`Opt`/`Freq`/`IRC`/`Scan`/`NMR`/post-SCF keep `RMS(dP) < 1e-8` and add `max|[F,D]| < 1e-6`. Logged active criteria in `.log` header and achieved values below `SCF Done:`. Cycle savings across 7 molecules vs old default: `water_b3lyp 9→8`, `benzene_b3lyp 9→8`, `glycine_b3lyp 14→12`, `ch3_uhf 11→10`, `oh_minus_rhf 11→9`, `co_rhf_def2svp 11→9`, `hi_rhf_lanl2dz 9→7` (`dE ≤ 1.57e-11 Eh`, `dMul ≤ 9.08e-7`, `dDip ≤ 2.35e-6 a.u.`, `water Force dGrad = 4.15e-10 Eh/bohr`).
+- **Step P7 Guess Audit:** Compared `SAD` against `Core`, `vshift=250`, `vshift=500` across the 7 molecules. Neither `Core` nor `vshift` reduced `benzene` or `glycine` cycles (and both regressed `oh_minus`/`co_def2svp`/`hi_lanl2dz`); kept `SAD` default unchanged.
+- **Note on `762edfc` clean-tree benchmark run:** The 2026-12-21 session ran at ~2× lower CPU clock/throughput (timer micro-bench `138.21 ns/call` vs `69.46 ns/call` on 2026-12-16); do not compare wall times across the two dates as a regression.
+
+
 
 
 
