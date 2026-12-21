@@ -38,16 +38,18 @@ def min_of(case: dict) -> float:
     return min(vals) if vals else float(case["median_wall_secs"])
 
 
-def calibration_metric(data: dict) -> tuple[str, float] | None:
+def all_calibration_metrics(data: dict) -> list[tuple[str, float]]:
+    out: list[tuple[str, float]] = []
     cal = data.get("calibration") or {}
     if cal.get("kernel_secs") is not None:
-        return ("kernel_secs", float(cal["kernel_secs"]))
+        out.append(("kernel_secs", float(cal["kernel_secs"])))
     if cal.get("timer_ns_per_call") is not None:
-        return ("timer_ns_per_call", float(cal["timer_ns_per_call"]))
-    ov = data.get("timer_overhead_check") or {}
-    if ov.get("method") == "micro_benchmark" and ov.get("ns_per_call") is not None:
-        return ("timer_ns_per_call", float(ov["ns_per_call"]))
-    return None
+        out.append(("timer_ns_per_call", float(cal["timer_ns_per_call"])))
+    else:
+        ov = data.get("timer_overhead_check") or {}
+        if ov.get("method") == "micro_benchmark" and ov.get("ns_per_call") is not None:
+            out.append(("timer_ns_per_call", float(ov["ns_per_call"])))
+    return out
 
 
 def fastest_calibration_for_machine(machine_id: str, metric_kind: str) -> float | None:
@@ -61,9 +63,9 @@ def fastest_calibration_for_machine(machine_id: str, metric_kind: str) -> float 
             continue
         if d.get("machine_id") != machine_id:
             continue
-        m = calibration_metric(d)
-        if m is not None and m[0] == metric_kind:
-            best = m[1] if best is None else min(best, m[1])
+        for k, v in all_calibration_metrics(d):
+            if k == metric_kind:
+                best = v if best is None else min(best, v)
     return best
 
 
@@ -71,22 +73,23 @@ def generate_markdown(baseline_path: Path, current_path: Path) -> str:
     base = json.loads(baseline_path.read_text(encoding="utf-8"))
     curr = json.loads(current_path.read_text(encoding="utf-8"))
 
-    cal_metric = calibration_metric(curr)
     cal_deviated = False
     cal_note = ""
-    if cal_metric is not None:
-        mkind, mval = cal_metric
+    warnings: list[str] = []
+    for mkind, mval in all_calibration_metrics(curr):
         best_val = fastest_calibration_for_machine(curr["machine_id"], mkind)
         if best_val is not None and best_val > 0.0:
             ratio = mval / best_val
             if ratio > 1.15:
                 cal_deviated = True
-                cal_note = (
-                    f"> **CALIBRATION WARNING:** `{mkind}={mval:.4f}` deviates by "
-                    f"`+{(ratio - 1.0) * 100.0:.1f}%` (> 15%) from the fastest recorded run "
-                    f"for `{curr['machine_id']}` (`{best_val:.4f}`). "
-                    "Performance labels (`faster` / `slower` / `no change`) are suppressed."
+                warnings.append(
+                    f"`{mkind}={mval:.4f}` (+{(ratio - 1.0) * 100.0:.1f}% vs best `{best_val:.4f}`)"
                 )
+    if cal_deviated:
+        cal_note = (
+            f"> **CALIBRATION WARNING:** {', '.join(warnings)} deviates > 15% from the fastest recorded run "
+            f"for `{curr['machine_id']}`. Performance labels (`faster` / `slower` / `no change`) are suppressed."
+        )
 
     base_map = {c["id"]: c for c in base["cases"]}
     host = curr["host"]

@@ -203,6 +203,22 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 - **Step P7 Guess Audit:** Compared `SAD` against `Core`, `vshift=250`, `vshift=500` across the 7 molecules. Neither `Core` nor `vshift` reduced `benzene` or `glycine` cycles (and both regressed `oh_minus`/`co_def2svp`/`hi_lanl2dz`); kept `SAD` default unchanged.
 - **Note on `762edfc` clean-tree benchmark run:** The 2026-12-21 session ran at ~2× lower CPU clock/throughput (timer micro-bench `138.21 ns/call` vs `69.46 ns/call` on 2026-12-16); do not compare wall times across the two dates as a regression.
 
+---
+
+## Step Q, R & S — Calibration Guard, Glycine Clusters & `v0.2.0` Release Prep
+
+- **Commits:** Step Q (`073be4d`), Step R (`a3f0900`), Step S (`ed3ec6d`), Validation refresh (`91c0264`)
+- **Step Q:** Added deterministic CPU calibration kernel (`python_matmul_48x48x40`) + timer micro-benchmark + Windows AC/battery/power-plan/MHz recording (`run_benchmarks.py`). Quarantined `vinoth-lenovo-ideapad-2026-12-21-762edfc.json` to `benchmarks/results/invalid/` with `README.md`. `generate_report.py` checks all calibration metrics (`kernel_secs` & `timer_ns_per_call`) and suppresses `faster`/`slower`/`no change` labels when any metric deviates `> 15%` from the machine's best — verified live on `91c0264` (`timer_ns_per_call=140.9148`, `+107.1%` vs best `68.0332`, `CPU=2011/3301 MHz`, `Balanced` plan).
+- **Step R (Glycine 2-mer Fallback, `8GB` cached vs `16MB` low-mem):**
+  - `glycine_dilute_2 RHF`: `9.99s → 32.56s` (`3.26×`), `|dE| = 3.07e-12 Eh`, peak `482.1 → 145.8 MB`, `ERI/cyc = 2.458s` vs cache build `2.404s` (`1.02×`).
+  - `glycine_dilute_2 B3LYP`: `35.99s → 78.14s` (`2.17×`), `|dE| = 1.93e-12 Eh`, peak `2802.3 → 273.9 MB`, `ERI/cyc = 2.576s` vs cache build `2.308s` (`1.12×`).
+  - `glycine_dense_2 RHF`: `17.80s → 55.78s` (`3.13×`), `|dE| = 0.00e+00 Eh`, peak `993.9 → 210.9 MB`, `ERI/cyc = 4.238s` vs cache build `4.989s` (`0.85×`).
+  - `glycine_dense_2 B3LYP`: `60.05s → 141.48s` (`2.36×`), `|dE| = 0.00e+00 Eh`, peak `3318.3 → 351.8 MB`, `ERI/cyc = 4.656s` vs cache build `4.630s` (`1.01×`).
+  - Direct J/K per cycle is `~1.0×` cache build time (`< 3×` trigger), so incremental Fock builds were not needed.
+- **Step R8:** Added `OPENQC_NO_AVX2=1` runtime override in `two_electron.rs` and `ks.rs`, plus `generic-no-avx2-tests` and `aarch64-check` CI jobs in `.github/workflows/ci.yml`.
+- **Step S:** Bumped workspace and internal crate versions to `0.2.0` (`Cargo.toml`, `Cargo.lock`, `README.md`, `CHANGELOG.md`), added `README.md` `Performance` section and `RELEASE_NOTES_v0.2.0.md`. Verified `release.yml` produces portable archives (no `target-cpu=native`) with `SHA256SUMS.txt`.
+
+
 
 
 

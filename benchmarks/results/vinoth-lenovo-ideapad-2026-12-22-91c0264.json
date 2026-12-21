@@ -1,0 +1,2591 @@
+{
+  "machine_id": "vinoth-lenovo-ideapad",
+  "date": "2026-12-22",
+  "openqc_version": "openqc 0.2.0",
+  "git_commit": "91c0264",
+  "git_dirty": false,
+  "host": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "cpu_model": "AMD Ryzen 5 5600H with Radeon Graphics",
+    "physical_cores": 6,
+    "logical_threads": 12,
+    "ram_mb": 31596.1,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU, 4096 MiB",
+    "has_nvidia_gpu": true
+  },
+  "warmup_runs": 1,
+  "repeats": 3,
+  "calibration": {
+    "kernel": "python_matmul_48x48x40",
+    "kernel_secs": 0.3196763999999348,
+    "checksum": 1055953.288,
+    "timer_ns_per_call": 140.9148,
+    "power_state": {
+      "ac_online": true,
+      "power_plan": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+      "cpu_cur_mhz": 2011,
+      "cpu_max_mhz": 3301,
+      "throttle_hint": null
+    }
+  },
+  "timer_overhead_check": {
+    "method": "micro_benchmark",
+    "case_id": "benzene_b3lyp_sp",
+    "iterations": 500000,
+    "ns_per_call": 138.4954,
+    "job_timer_calls": 157,
+    "estimated_overhead_secs": 2.17437778e-05,
+    "job_median_wall_secs": 8.9096038,
+    "overhead_percent": 0.00024404876230298814
+  },
+  "cases": [
+    {
+      "id": "water_rhf_sp",
+      "method": "RHF",
+      "basis": "6-31G(d)",
+      "job": "SP",
+      "backend": "cpu",
+      "nproc": 12,
+      "requested_threads": 12,
+      "distinct_physical_cores_in_use": 6,
+      "wall_secs_all": [
+        0.1292327,
+        0.1394413,
+        0.140847
+      ],
+      "cli_wall_secs_all": [
+        0.272487799999908,
+        0.2778880000000754,
+        0.320771700000023
+      ],
+      "min_wall_secs": 0.1292327,
+      "median_wall_secs": 0.1394413,
+      "max_wall_secs": 0.140847,
+      "spread_wall_secs": 0.011614299999999994,
+      "median_cli_wall_secs": 0.2778880000000754,
+      "total_energy_ha": -76.01050599775313,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 0.1394413,
+        "summed_stage_wall_secs": 0.1379851,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0067309,
+            "busy_secs": 0.0067309,
+            "percent_of_total": 4.827049088039196,
+            "calls": 51
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0027733,
+            "busy_secs": 0.0027733,
+            "percent_of_total": 1.9888655656537912,
+            "calls": 3
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.005283,
+            "busy_secs": 0.0105469,
+            "percent_of_total": 3.788691011916842,
+            "calls": 3
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 0.0912518,
+            "busy_secs": 0.2145787,
+            "percent_of_total": 65.44101353042463,
+            "calls": 56
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.001117,
+            "busy_secs": 0.001117,
+            "percent_of_total": 0.8010539201800327,
+            "calls": 9
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.0211232,
+            "busy_secs": 0.0211232,
+            "percent_of_total": 15.148453148385736,
+            "calls": 18
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.0062256,
+            "busy_secs": 0.0062256,
+            "percent_of_total": 4.464674382697235,
+            "calls": 18
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 4.88e-05,
+            "busy_secs": 4.88e-05,
+            "percent_of_total": 0.034996805107238675,
+            "calls": 1
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.0034315,
+            "busy_secs": 0.0034315,
+            "percent_of_total": 2.460892146014129,
+            "calls": 13
+          }
+        ],
+        "counters": {
+          "scf_cycles": 9,
+          "eri_quartets_total": 19311,
+          "eri_quartets_screened": 0,
+          "eri_quartets_computed": 19311,
+          "grid_points": 0,
+          "grid_batches": 0,
+          "gradient_evaluations": 0,
+          "matmul_count": 217,
+          "matmul_flops": 1397594,
+          "matmul_max_dim": 19,
+          "cuda_h2d_bytes": 0,
+          "cuda_h2d_secs": 0.0,
+          "cuda_d2h_bytes": 0,
+          "cuda_d2h_secs": 0.0,
+          "peak_memory_bytes": 10366976,
+          "eri_cache_bytes": 262376,
+          "eri_cache_build_secs": 0.0085603,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    },
+    {
+      "id": "benzene_rhf_sp",
+      "method": "RHF",
+      "basis": "6-31G(d)",
+      "job": "SP",
+      "backend": "cpu",
+      "nproc": 12,
+      "requested_threads": 12,
+      "distinct_physical_cores_in_use": 6,
+      "wall_secs_all": [
+        3.424732,
+        3.8174509,
+        3.2315631
+      ],
+      "cli_wall_secs_all": [
+        3.5749722000000475,
+        3.9603652999999213,
+        3.347213399999873
+      ],
+      "min_wall_secs": 3.2315631,
+      "median_wall_secs": 3.424732,
+      "max_wall_secs": 3.8174509,
+      "spread_wall_secs": 0.5858878000000001,
+      "median_cli_wall_secs": 3.5749722000000475,
+      "total_energy_ha": -230.70206446740957,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 3.424732,
+        "summed_stage_wall_secs": 3.3361882,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0284072,
+            "busy_secs": 0.0284072,
+            "percent_of_total": 0.8294722039563972,
+            "calls": 51
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0594003,
+            "busy_secs": 0.0594003,
+            "percent_of_total": 1.7344510460964537,
+            "calls": 3
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.0180145,
+            "busy_secs": 0.1523531,
+            "percent_of_total": 0.5260119623958897,
+            "calls": 3
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 3.0529436,
+            "busy_secs": 27.4633641,
+            "percent_of_total": 89.14401477254279,
+            "calls": 56
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.050416,
+            "busy_secs": 0.050416,
+            "percent_of_total": 1.4721151903273015,
+            "calls": 9
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.0993086,
+            "busy_secs": 0.0993086,
+            "percent_of_total": 2.899748067878012,
+            "calls": 18
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.0149761,
+            "busy_secs": 0.0149761,
+            "percent_of_total": 0.43729261150945536,
+            "calls": 18
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 0.0002952,
+            "busy_secs": 0.0002952,
+            "percent_of_total": 0.008619652574274425,
+            "calls": 1
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.0124267,
+            "busy_secs": 0.0124267,
+            "percent_of_total": 0.3628517501515447,
+            "calls": 13
+          }
+        ],
+        "counters": {
+          "scf_cycles": 9,
+          "eri_quartets_total": 6234135,
+          "eri_quartets_screened": 258669,
+          "eri_quartets_computed": 5975466,
+          "grid_points": 0,
+          "grid_batches": 0,
+          "gradient_evaluations": 0,
+          "matmul_count": 217,
+          "matmul_flops": 140254488,
+          "matmul_max_dim": 102,
+          "cuda_h2d_bytes": 0,
+          "cuda_h2d_secs": 0.0,
+          "cuda_d2h_bytes": 0,
+          "cuda_d2h_secs": 0.0,
+          "peak_memory_bytes": 218882048,
+          "eri_cache_bytes": 146743992,
+          "eri_cache_build_secs": 1.4731346,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    },
+    {
+      "id": "benzene_b3lyp_sp",
+      "method": "B3LYP",
+      "basis": "6-31G(d)",
+      "job": "SP",
+      "backend": "cpu",
+      "nproc": 12,
+      "requested_threads": 12,
+      "distinct_physical_cores_in_use": 6,
+      "wall_secs_all": [
+        10.2545643,
+        8.9096038,
+        8.7758046
+      ],
+      "cli_wall_secs_all": [
+        10.388952599999811,
+        9.028623800000332,
+        8.894137199999932
+      ],
+      "min_wall_secs": 8.7758046,
+      "median_wall_secs": 8.9096038,
+      "max_wall_secs": 10.2545643,
+      "spread_wall_secs": 1.4787596999999995,
+      "median_cli_wall_secs": 9.028623800000332,
+      "total_energy_ha": -232.2486434647268,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 8.9096038,
+        "summed_stage_wall_secs": 8.3376176,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0123727,
+            "busy_secs": 0.0123727,
+            "percent_of_total": 0.13886925028024255,
+            "calls": 51
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0285235,
+            "busy_secs": 0.0285235,
+            "percent_of_total": 0.32014330423985854,
+            "calls": 3
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.0116898,
+            "busy_secs": 0.0894535,
+            "percent_of_total": 0.13120448745431307,
+            "calls": 3
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 2.0828579,
+            "busy_secs": 20.5251471,
+            "percent_of_total": 23.377671406667936,
+            "calls": 55
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 0.9538825,
+            "busy_secs": 0.9538825,
+            "percent_of_total": 10.706228036761859,
+            "calls": 1
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 1.8672674,
+            "busy_secs": 1.8672674,
+            "percent_of_total": 20.957917343080958,
+            "calls": 1
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 3.2794278,
+            "busy_secs": 38.2860679,
+            "percent_of_total": 36.80778487591109,
+            "calls": 8
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.0412562,
+            "busy_secs": 0.0412562,
+            "percent_of_total": 0.4630531382327012,
+            "calls": 8
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.0442669,
+            "busy_secs": 0.0442669,
+            "percent_of_total": 0.4968447642980488,
+            "calls": 8
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.0146183,
+            "busy_secs": 0.0146183,
+            "percent_of_total": 0.1640735135719503,
+            "calls": 8
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.0014546,
+            "busy_secs": 0.0014546,
+            "percent_of_total": 0.016326202967633645,
+            "calls": 11
+          }
+        ],
+        "counters": {
+          "scf_cycles": 8,
+          "eri_quartets_total": 5542059,
+          "eri_quartets_screened": 229928,
+          "eri_quartets_computed": 5312131,
+          "grid_points": 677284,
+          "grid_batches": 1764,
+          "gradient_evaluations": 0,
+          "matmul_count": 28433,
+          "matmul_flops": 188962979808,
+          "matmul_max_dim": 384,
+          "cuda_h2d_bytes": 0,
+          "cuda_h2d_secs": 0.0,
+          "cuda_d2h_bytes": 0,
+          "cuda_d2h_secs": 0.0,
+          "peak_memory_bytes": 2378498048,
+          "eri_cache_bytes": 146743992,
+          "eri_cache_build_secs": 1.0691704,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    },
+    {
+      "id": "benzene_b3lyp_force",
+      "method": "B3LYP",
+      "basis": "6-31G(d)",
+      "job": "Force",
+      "backend": "cpu",
+      "nproc": 12,
+      "requested_threads": 12,
+      "distinct_physical_cores_in_use": 6,
+      "wall_secs_all": [
+        19.9561256,
+        17.9278761,
+        17.9890124
+      ],
+      "cli_wall_secs_all": [
+        20.069667599999775,
+        18.034494900000027,
+        18.100832800000262
+      ],
+      "min_wall_secs": 17.9278761,
+      "median_wall_secs": 17.9890124,
+      "max_wall_secs": 19.9561256,
+      "spread_wall_secs": 2.028249500000001,
+      "median_cli_wall_secs": 18.100832800000262,
+      "total_energy_ha": -232.24864346472663,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 17.9890124,
+        "summed_stage_wall_secs": 17.5764318,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0144166,
+            "busy_secs": 0.0144166,
+            "percent_of_total": 0.0801411421563087,
+            "calls": 51
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0236732,
+            "busy_secs": 0.0236732,
+            "percent_of_total": 0.1315981081874178,
+            "calls": 3
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.0186133,
+            "busy_secs": 0.1876486,
+            "percent_of_total": 0.10347038284325158,
+            "calls": 4
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 1.9817136,
+            "busy_secs": 19.1935648,
+            "percent_of_total": 11.016244560485156,
+            "calls": 56
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 1.8158061,
+            "busy_secs": 1.8158061,
+            "percent_of_total": 10.093973252250358,
+            "calls": 2
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 1.7062048,
+            "busy_secs": 1.7062048,
+            "percent_of_total": 9.484705230399419,
+            "calls": 1
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 3.3618812,
+            "busy_secs": 39.3204035,
+            "percent_of_total": 18.688525669146795,
+            "calls": 9
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.0504644,
+            "busy_secs": 0.0504644,
+            "percent_of_total": 0.2805290189249077,
+            "calls": 9
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.0471537,
+            "busy_secs": 0.0471537,
+            "percent_of_total": 0.26212500692922974,
+            "calls": 9
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.0123804,
+            "busy_secs": 0.0123804,
+            "percent_of_total": 0.0688220104845778,
+            "calls": 9
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0451291,
+            "busy_secs": 0.0451291,
+            "percent_of_total": 0.25087035906429195,
+            "calls": 1
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 6.3033732,
+            "busy_secs": 0.0,
+            "percent_of_total": 35.04012927357813,
+            "calls": 1
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 2.1938862,
+            "busy_secs": 0.0,
+            "percent_of_total": 12.195701193690878,
+            "calls": 1
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.001736,
+            "busy_secs": 0.001736,
+            "percent_of_total": 0.009650335223516772,
+            "calls": 12
+          }
+        ],
+        "counters": {
+          "scf_cycles": 9,
+          "eri_quartets_total": 6234135,
+          "eri_quartets_screened": 258669,
+          "eri_quartets_computed": 5975466,
+          "grid_points": 677284,
+          "grid_batches": 1764,
+          "gradient_evaluations": 1,
+          "matmul_count": 35497,
+          "matmul_flops": 236866422760,
+          "matmul_max_dim": 384,
+          "cuda_h2d_bytes": 0,
+          "cuda_h2d_secs": 0.0,
+          "cuda_d2h_bytes": 0,
+          "cuda_d2h_secs": 0.0,
+          "peak_memory_bytes": 2371756032,
+          "eri_cache_bytes": 146743992,
+          "eri_cache_build_secs": 0.9311825,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    },
+    {
+      "id": "water_rhf_freq",
+      "method": "RHF",
+      "basis": "6-31G(d)",
+      "job": "Freq",
+      "backend": "cpu",
+      "nproc": 12,
+      "requested_threads": 12,
+      "distinct_physical_cores_in_use": 6,
+      "wall_secs_all": [
+        0.7211318,
+        1.1029398,
+        0.7277551
+      ],
+      "cli_wall_secs_all": [
+        0.8106997999998384,
+        1.188902799999596,
+        0.8085728999999446
+      ],
+      "min_wall_secs": 0.7211318,
+      "median_wall_secs": 0.7277551,
+      "max_wall_secs": 1.1029398,
+      "spread_wall_secs": 0.3818079999999999,
+      "median_cli_wall_secs": 0.8085728999999446,
+      "total_energy_ha": null,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 0.7277551,
+        "summed_stage_wall_secs": 0.715782,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0360129,
+            "busy_secs": 0.0360129,
+            "percent_of_total": 4.948491601089432,
+            "calls": 87
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0109628,
+            "busy_secs": 0.0109628,
+            "percent_of_total": 1.5063858707414073,
+            "calls": 21
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.0297916,
+            "busy_secs": 0.1328017,
+            "percent_of_total": 4.093629848832389,
+            "calls": 40
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 0.1221027,
+            "busy_secs": 0.6345636,
+            "percent_of_total": 16.7779930363937,
+            "calls": 220
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.0146232,
+            "busy_secs": 0.0146232,
+            "percent_of_total": 2.0093572686745858,
+            "calls": 155
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.1569166,
+            "busy_secs": 0.1569166,
+            "percent_of_total": 21.56173141211927,
+            "calls": 310
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.0755773,
+            "busy_secs": 0.0755773,
+            "percent_of_total": 10.384990775056059,
+            "calls": 310
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0165545,
+            "busy_secs": 0.0165545,
+            "percent_of_total": 2.2747350035746914,
+            "calls": 38
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 0.2433012,
+            "busy_secs": 0.0,
+            "percent_of_total": 33.43174097989832,
+            "calls": 19
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0001371,
+            "busy_secs": 0.0001371,
+            "percent_of_total": 0.01883875496028815,
+            "calls": 28
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 0.0066879,
+            "busy_secs": 0.0066879,
+            "percent_of_total": 0.9189767271984766,
+            "calls": 19
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.0031142,
+            "busy_secs": 0.0031142,
+            "percent_of_total": 0.4279186775881062,
+            "calls": 159
+          }
+        ],
+        "counters": {
+          "scf_cycles": 155,
+          "eri_quartets_total": 244151,
+          "eri_quartets_screened": 0,
+          "eri_quartets_computed": 244151,
+          "grid_points": 0,
+          "grid_batches": 0,
+          "gradient_evaluations": 19,
+          "matmul_count": 1495,
+          "matmul_flops": 16362950,
+          "matmul_max_dim": 19,
+          "cuda_h2d_bytes": 0,
+          "cuda_h2d_secs": 0.0,
+          "cuda_d2h_bytes": 0,
+          "cuda_d2h_secs": 0.0,
+          "peak_memory_bytes": 15007744,
+          "eri_cache_bytes": 4985144,
+          "eri_cache_build_secs": 0.03854,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    },
+    {
+      "id": "glycine_b3lyp_sp",
+      "method": "B3LYP",
+      "basis": "6-31G(d)",
+      "job": "SP",
+      "backend": "cpu",
+      "nproc": 12,
+      "requested_threads": 12,
+      "distinct_physical_cores_in_use": 6,
+      "wall_secs_all": [
+        6.3740245,
+        6.8359727,
+        5.4877834
+      ],
+      "cli_wall_secs_all": [
+        6.438174999999774,
+        6.93068059999996,
+        5.576549400000204
+      ],
+      "min_wall_secs": 5.4877834,
+      "median_wall_secs": 6.3740245,
+      "max_wall_secs": 6.8359727,
+      "spread_wall_secs": 1.3481893000000005,
+      "median_cli_wall_secs": 6.438174999999774,
+      "total_energy_ha": -284.41224142298967,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 6.3740245,
+        "summed_stage_wall_secs": 6.090397,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0099438,
+            "busy_secs": 0.0099438,
+            "percent_of_total": 0.15600504830190093,
+            "calls": 99
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0090086,
+            "busy_secs": 0.0090086,
+            "percent_of_total": 0.14133299926914306,
+            "calls": 5
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.0076133,
+            "busy_secs": 0.0450837,
+            "percent_of_total": 0.11944259078389172,
+            "calls": 5
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 1.7069296,
+            "busy_secs": 18.0344798,
+            "percent_of_total": 26.779464057598148,
+            "calls": 105
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 0.2730018,
+            "busy_secs": 0.2730018,
+            "percent_of_total": 4.2830365650461495,
+            "calls": 1
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 0.6835121,
+            "busy_secs": 0.6835121,
+            "percent_of_total": 10.723399321731506,
+            "calls": 1
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 3.2690868,
+            "busy_secs": 38.3065729,
+            "percent_of_total": 51.287640955882736,
+            "calls": 12
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.0490051,
+            "busy_secs": 0.0490051,
+            "percent_of_total": 0.7688250962951272,
+            "calls": 12
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.06902,
+            "busy_secs": 0.06902,
+            "percent_of_total": 1.082832361249945,
+            "calls": 12
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.0122839,
+            "busy_secs": 0.0122839,
+            "percent_of_total": 0.19271811710168357,
+            "calls": 12
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.000992,
+            "busy_secs": 0.000992,
+            "percent_of_total": 0.01556316578325044,
+            "calls": 15
+          }
+        ],
+        "counters": {
+          "scf_cycles": 12,
+          "eri_quartets_total": 4055397,
+          "eri_quartets_screened": 243708,
+          "eri_quartets_computed": 3811689,
+          "grid_points": 569807,
+          "grid_batches": 1484,
+          "gradient_evaluations": 0,
+          "matmul_count": 36001,
+          "matmul_flops": 159530890802,
+          "matmul_max_dim": 384,
+          "cuda_h2d_bytes": 0,
+          "cuda_h2d_secs": 0.0,
+          "cuda_d2h_bytes": 0,
+          "cuda_d2h_secs": 0.0,
+          "peak_memory_bytes": 1596674048,
+          "eri_cache_bytes": 70570320,
+          "eri_cache_build_secs": 0.4376877,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    },
+    {
+      "id": "glycine_b3lyp_force",
+      "method": "B3LYP",
+      "basis": "6-31G(d)",
+      "job": "Force",
+      "backend": "cpu",
+      "nproc": 12,
+      "requested_threads": 12,
+      "distinct_physical_cores_in_use": 6,
+      "wall_secs_all": [
+        10.6584387,
+        12.7399034,
+        11.5271641
+      ],
+      "cli_wall_secs_all": [
+        10.753675200000089,
+        12.843711500000154,
+        11.615260399999897
+      ],
+      "min_wall_secs": 10.6584387,
+      "median_wall_secs": 11.5271641,
+      "max_wall_secs": 12.7399034,
+      "spread_wall_secs": 2.0814646999999997,
+      "median_cli_wall_secs": 11.615260399999897,
+      "total_energy_ha": -284.4122414230048,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 11.5271641,
+        "summed_stage_wall_secs": 11.2647441,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0089869,
+            "busy_secs": 0.0089869,
+            "percent_of_total": 0.07796280092863431,
+            "calls": 99
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0146645,
+            "busy_secs": 0.0146645,
+            "percent_of_total": 0.12721689283489943,
+            "calls": 5
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.0157932,
+            "busy_secs": 0.1480185,
+            "percent_of_total": 0.13700854662075992,
+            "calls": 6
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 1.7705705,
+            "busy_secs": 19.1885643,
+            "percent_of_total": 15.359983467225907,
+            "calls": 107
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 1.0812047,
+            "busy_secs": 1.0812047,
+            "percent_of_total": 9.379624429915074,
+            "calls": 2
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 1.1835926,
+            "busy_secs": 1.1835926,
+            "percent_of_total": 10.267855907421323,
+            "calls": 1
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 3.69617,
+            "busy_secs": 42.909604,
+            "percent_of_total": 32.06486840939481,
+            "calls": 14
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.0567161,
+            "busy_secs": 0.0567161,
+            "percent_of_total": 0.49202127694182823,
+            "calls": 14
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.0711405,
+            "busy_secs": 0.0711405,
+            "percent_of_total": 0.6171552637131279,
+            "calls": 14
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.0190333,
+            "busy_secs": 0.0190333,
+            "percent_of_total": 0.16511693452858886,
+            "calls": 14
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0274561,
+            "busy_secs": 0.0274561,
+            "percent_of_total": 0.2381860773544466,
+            "calls": 1
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 2.1673403,
+            "busy_secs": 0.0,
+            "percent_of_total": 18.802025209305384,
+            "calls": 1
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 1.1507075,
+            "busy_secs": 0.0,
+            "percent_of_total": 9.982572383089437,
+            "calls": 1
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.0013679,
+            "busy_secs": 0.0013679,
+            "percent_of_total": 0.011866752204907016,
+            "calls": 17
+          }
+        ],
+        "counters": {
+          "scf_cycles": 14,
+          "eri_quartets_total": 4728617,
+          "eri_quartets_screened": 284326,
+          "eri_quartets_computed": 4444291,
+          "grid_points": 569807,
+          "grid_batches": 1484,
+          "gradient_evaluations": 1,
+          "matmul_count": 44921,
+          "matmul_flops": 199926293854,
+          "matmul_max_dim": 384,
+          "cuda_h2d_bytes": 0,
+          "cuda_h2d_secs": 0.0,
+          "cuda_d2h_bytes": 0,
+          "cuda_d2h_secs": 0.0,
+          "peak_memory_bytes": 1595932672,
+          "eri_cache_bytes": 70570320,
+          "eri_cache_build_secs": 0.4232551,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    },
+    {
+      "id": "benzene_rhf_sp_cuda",
+      "method": "RHF",
+      "basis": "6-31G(d)",
+      "job": "SP",
+      "backend": "cuda",
+      "nproc": 12,
+      "requested_threads": 12,
+      "distinct_physical_cores_in_use": 6,
+      "wall_secs_all": [
+        2.1442098,
+        2.501895,
+        2.1772378
+      ],
+      "cli_wall_secs_all": [
+        2.7153391000001648,
+        3.127051599999959,
+        2.667451599999822
+      ],
+      "min_wall_secs": 2.1442098,
+      "median_wall_secs": 2.1772378,
+      "max_wall_secs": 2.501895,
+      "spread_wall_secs": 0.35768520000000015,
+      "median_cli_wall_secs": 2.667451599999822,
+      "total_energy_ha": -230.7020644674118,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 2.1772378,
+        "summed_stage_wall_secs": 2.1433038,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0245577,
+            "busy_secs": 0.0245577,
+            "percent_of_total": 1.127929158679865,
+            "calls": 51
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0345378,
+            "busy_secs": 0.0345378,
+            "percent_of_total": 1.5863127123734486,
+            "calls": 3
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.0102351,
+            "busy_secs": 0.0923957,
+            "percent_of_total": 0.47009564136724064,
+            "calls": 3
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 1.9746541,
+            "busy_secs": 19.1767448,
+            "percent_of_total": 90.69538017390659,
+            "calls": 56
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.0374705,
+            "busy_secs": 0.0374705,
+            "percent_of_total": 1.7210109065716201,
+            "calls": 9
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.04782,
+            "busy_secs": 0.04782,
+            "percent_of_total": 2.1963609119775525,
+            "calls": 18
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.0060206,
+            "busy_secs": 0.0060206,
+            "percent_of_total": 0.27652468646282,
+            "calls": 18
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 0.0002993,
+            "busy_secs": 0.0002993,
+            "percent_of_total": 0.013746775845982464,
+            "calls": 1
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.0077087,
+            "busy_secs": 0.0077087,
+            "percent_of_total": 0.3540587068624291,
+            "calls": 13
+          }
+        ],
+        "counters": {
+          "scf_cycles": 9,
+          "eri_quartets_total": 6234135,
+          "eri_quartets_screened": 258669,
+          "eri_quartets_computed": 5975466,
+          "grid_points": 0,
+          "grid_batches": 0,
+          "gradient_evaluations": 0,
+          "matmul_count": 85,
+          "matmul_flops": 78691776,
+          "matmul_max_dim": 102,
+          "cuda_h2d_bytes": 4978848,
+          "cuda_h2d_secs": 0.0096276,
+          "cuda_d2h_bytes": 3084288,
+          "cuda_d2h_secs": 0.00491,
+          "peak_memory_bytes": 362594304,
+          "eri_cache_bytes": 146743992,
+          "eri_cache_build_secs": 0.961785,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    },
+    {
+      "id": "benzene_b3lyp_sp_cuda",
+      "method": "B3LYP",
+      "basis": "6-31G(d)",
+      "job": "SP",
+      "backend": "cuda",
+      "nproc": 12,
+      "requested_threads": 12,
+      "distinct_physical_cores_in_use": 6,
+      "wall_secs_all": [
+        8.0446999,
+        7.8207435,
+        7.6873648
+      ],
+      "cli_wall_secs_all": [
+        8.60272150000037,
+        8.109842299999855,
+        7.906026399999973
+      ],
+      "min_wall_secs": 7.6873648,
+      "median_wall_secs": 7.8207435,
+      "max_wall_secs": 8.0446999,
+      "spread_wall_secs": 0.35733509999999935,
+      "median_cli_wall_secs": 8.109842299999855,
+      "total_energy_ha": -232.2486434647272,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 7.8207435,
+        "summed_stage_wall_secs": 7.583457,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0384386,
+            "busy_secs": 0.0384386,
+            "percent_of_total": 0.4914954697082189,
+            "calls": 51
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0361385,
+            "busy_secs": 0.0361385,
+            "percent_of_total": 0.46208522245998734,
+            "calls": 3
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.010351,
+            "busy_secs": 0.0890583,
+            "percent_of_total": 0.1323531451964893,
+            "calls": 3
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 1.7396147,
+            "busy_secs": 16.8218769,
+            "percent_of_total": 22.243597427789314,
+            "calls": 55
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 1.0746494,
+            "busy_secs": 1.0746494,
+            "percent_of_total": 13.741013242538896,
+            "calls": 1
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 1.6767402,
+            "busy_secs": 1.6767402,
+            "percent_of_total": 21.439652125146413,
+            "calls": 1
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 2.9585566,
+            "busy_secs": 34.5401877,
+            "percent_of_total": 37.82960788830371,
+            "calls": 8
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.0203546,
+            "busy_secs": 0.0203546,
+            "percent_of_total": 0.26026425748395915,
+            "calls": 8
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.0208066,
+            "busy_secs": 0.0208066,
+            "percent_of_total": 0.26604375913875705,
+            "calls": 8
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.005996,
+            "busy_secs": 0.005996,
+            "percent_of_total": 0.07666790248267316,
+            "calls": 8
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.0018108,
+            "busy_secs": 0.0018108,
+            "percent_of_total": 0.02315380884183198,
+            "calls": 11
+          }
+        ],
+        "counters": {
+          "scf_cycles": 8,
+          "eri_quartets_total": 5542059,
+          "eri_quartets_screened": 229928,
+          "eri_quartets_computed": 5312131,
+          "grid_points": 677284,
+          "grid_batches": 1764,
+          "gradient_evaluations": 0,
+          "matmul_count": 28305,
+          "matmul_flops": 188908221312,
+          "matmul_max_dim": 384,
+          "cuda_h2d_bytes": 4445184,
+          "cuda_h2d_secs": 0.0133224,
+          "cuda_d2h_bytes": 2751360,
+          "cuda_d2h_secs": 0.0096884,
+          "peak_memory_bytes": 2514710528,
+          "eri_cache_bytes": 146743992,
+          "eri_cache_build_secs": 0.8793784,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    },
+    {
+      "id": "benzene_rhf_sp_t1",
+      "method": "RHF",
+      "basis": "6-31G(d)",
+      "job": "SP",
+      "backend": "cpu",
+      "nproc": 1,
+      "requested_threads": 1,
+      "distinct_physical_cores_in_use": 1,
+      "wall_secs_all": [
+        9.4013276,
+        8.1302999,
+        9.9102004
+      ],
+      "cli_wall_secs_all": [
+        9.472772800000257,
+        8.221824900000229,
+        10.003176500000336
+      ],
+      "min_wall_secs": 8.1302999,
+      "median_wall_secs": 9.4013276,
+      "max_wall_secs": 9.9102004,
+      "spread_wall_secs": 1.7799005,
+      "median_cli_wall_secs": 9.472772800000257,
+      "total_energy_ha": -230.70206446741025,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 9.4013276,
+        "summed_stage_wall_secs": 9.3705646,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0041177,
+            "busy_secs": 0.0041177,
+            "percent_of_total": 0.043799133220291143,
+            "calls": 51
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0235858,
+            "busy_secs": 0.0235858,
+            "percent_of_total": 0.25087733353744635,
+            "calls": 3
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.0392349,
+            "busy_secs": 0.0389982,
+            "percent_of_total": 0.41733361147844694,
+            "calls": 3
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 9.2642522,
+            "busy_secs": 9.1653364,
+            "percent_of_total": 98.54195698913843,
+            "calls": 56
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.0166005,
+            "busy_secs": 0.0166005,
+            "percent_of_total": 0.176576125269797,
+            "calls": 9
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.0138289,
+            "busy_secs": 0.0138289,
+            "percent_of_total": 0.1470951825995299,
+            "calls": 18
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.0014291,
+            "busy_secs": 0.0014291,
+            "percent_of_total": 0.015201044584384019,
+            "calls": 18
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 0.0002194,
+            "busy_secs": 0.0002194,
+            "percent_of_total": 0.002333712953476911,
+            "calls": 1
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.0072961,
+            "busy_secs": 0.0072961,
+            "percent_of_total": 0.07760712433848173,
+            "calls": 13
+          }
+        ],
+        "counters": {
+          "scf_cycles": 9,
+          "eri_quartets_total": 6234135,
+          "eri_quartets_screened": 258669,
+          "eri_quartets_computed": 5975466,
+          "grid_points": 0,
+          "grid_batches": 0,
+          "gradient_evaluations": 0,
+          "matmul_count": 217,
+          "matmul_flops": 140254488,
+          "matmul_max_dim": 102,
+          "cuda_h2d_bytes": 0,
+          "cuda_h2d_secs": 0.0,
+          "cuda_d2h_bytes": 0,
+          "cuda_d2h_secs": 0.0,
+          "peak_memory_bytes": 211890176,
+          "eri_cache_bytes": 146743992,
+          "eri_cache_build_secs": 3.4429144,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    },
+    {
+      "id": "benzene_rhf_sp_t2",
+      "method": "RHF",
+      "basis": "6-31G(d)",
+      "job": "SP",
+      "backend": "cpu",
+      "nproc": 2,
+      "requested_threads": 2,
+      "distinct_physical_cores_in_use": 2,
+      "wall_secs_all": [
+        5.2770217,
+        5.1047219,
+        5.1230804
+      ],
+      "cli_wall_secs_all": [
+        5.366302599999926,
+        5.1942245000000185,
+        5.213485299999775
+      ],
+      "min_wall_secs": 5.1047219,
+      "median_wall_secs": 5.1230804,
+      "max_wall_secs": 5.2770217,
+      "spread_wall_secs": 0.17229979999999934,
+      "median_cli_wall_secs": 5.213485299999775,
+      "total_energy_ha": -230.70206446741173,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 5.1230804,
+        "summed_stage_wall_secs": 5.0901979,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0054018,
+            "busy_secs": 0.0054018,
+            "percent_of_total": 0.10544046898034237,
+            "calls": 51
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0222515,
+            "busy_secs": 0.0222515,
+            "percent_of_total": 0.43433829381244926,
+            "calls": 3
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.0254324,
+            "busy_secs": 0.0500739,
+            "percent_of_total": 0.4964278913132029,
+            "calls": 3
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 4.9990098,
+            "busy_secs": 9.6193175,
+            "percent_of_total": 97.5782031451234,
+            "calls": 56
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.016042,
+            "busy_secs": 0.016042,
+            "percent_of_total": 0.31313191961617465,
+            "calls": 9
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.0137053,
+            "busy_secs": 0.0137053,
+            "percent_of_total": 0.26752068931028294,
+            "calls": 18
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.0012857,
+            "busy_secs": 0.0012857,
+            "percent_of_total": 0.025096229213970565,
+            "calls": 18
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 0.000194,
+            "busy_secs": 0.000194,
+            "percent_of_total": 0.003786784216777078,
+            "calls": 1
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.0068754,
+            "busy_secs": 0.0068754,
+            "percent_of_total": 0.13420441342283054,
+            "calls": 13
+          }
+        ],
+        "counters": {
+          "scf_cycles": 9,
+          "eri_quartets_total": 6234135,
+          "eri_quartets_screened": 258669,
+          "eri_quartets_computed": 5975466,
+          "grid_points": 0,
+          "grid_batches": 0,
+          "gradient_evaluations": 0,
+          "matmul_count": 217,
+          "matmul_flops": 140254488,
+          "matmul_max_dim": 102,
+          "cuda_h2d_bytes": 0,
+          "cuda_h2d_secs": 0.0,
+          "cuda_d2h_bytes": 0,
+          "cuda_d2h_secs": 0.0,
+          "peak_memory_bytes": 216367104,
+          "eri_cache_bytes": 146743992,
+          "eri_cache_build_secs": 2.3063151,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    },
+    {
+      "id": "benzene_rhf_sp_t4",
+      "method": "RHF",
+      "basis": "6-31G(d)",
+      "job": "SP",
+      "backend": "cpu",
+      "nproc": 4,
+      "requested_threads": 4,
+      "distinct_physical_cores_in_use": 4,
+      "wall_secs_all": [
+        2.8955995,
+        2.9991779,
+        2.8998675
+      ],
+      "cli_wall_secs_all": [
+        2.9870858999997836,
+        3.088623000000098,
+        2.987581599999885
+      ],
+      "min_wall_secs": 2.8955995,
+      "median_wall_secs": 2.8998675,
+      "max_wall_secs": 2.9991779,
+      "spread_wall_secs": 0.10357839999999996,
+      "median_cli_wall_secs": 2.987581599999885,
+      "total_energy_ha": -230.70206446740917,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 2.8998675,
+        "summed_stage_wall_secs": 2.8675367,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0058606,
+            "busy_secs": 0.0058606,
+            "percent_of_total": 0.20209888900096298,
+            "calls": 51
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0222017,
+            "busy_secs": 0.0222017,
+            "percent_of_total": 0.7656108425643585,
+            "calls": 3
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.0155273,
+            "busy_secs": 0.059285,
+            "percent_of_total": 0.5354486023930404,
+            "calls": 3
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 2.7876488,
+            "busy_secs": 10.191299,
+            "percent_of_total": 96.13021284593175,
+            "calls": 56
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.0164065,
+            "busy_secs": 0.0164065,
+            "percent_of_total": 0.5657672290199466,
+            "calls": 9
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.0113592,
+            "busy_secs": 0.0113592,
+            "percent_of_total": 0.3917144490222398,
+            "calls": 18
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.0011559,
+            "busy_secs": 0.0011559,
+            "percent_of_total": 0.03986044189950058,
+            "calls": 18
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 0.0001698,
+            "busy_secs": 0.0001698,
+            "percent_of_total": 0.005855439946825157,
+            "calls": 1
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.0072069,
+            "busy_secs": 0.0072069,
+            "percent_of_total": 0.2485251481317681,
+            "calls": 13
+          }
+        ],
+        "counters": {
+          "scf_cycles": 9,
+          "eri_quartets_total": 6234135,
+          "eri_quartets_screened": 258669,
+          "eri_quartets_computed": 5975466,
+          "grid_points": 0,
+          "grid_batches": 0,
+          "gradient_evaluations": 0,
+          "matmul_count": 217,
+          "matmul_flops": 140254488,
+          "matmul_max_dim": 102,
+          "cuda_h2d_bytes": 0,
+          "cuda_h2d_secs": 0.0,
+          "cuda_d2h_bytes": 0,
+          "cuda_d2h_secs": 0.0,
+          "peak_memory_bytes": 217272320,
+          "eri_cache_bytes": 146743992,
+          "eri_cache_build_secs": 1.2551842,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    },
+    {
+      "id": "benzene_rhf_sp_t6",
+      "method": "RHF",
+      "basis": "6-31G(d)",
+      "job": "SP",
+      "backend": "cpu",
+      "nproc": 6,
+      "requested_threads": 6,
+      "distinct_physical_cores_in_use": 6,
+      "wall_secs_all": [
+        2.3835001,
+        2.5927306,
+        2.4101981
+      ],
+      "cli_wall_secs_all": [
+        2.473325599999953,
+        2.6853320999998687,
+        2.5025306999996246
+      ],
+      "min_wall_secs": 2.3835001,
+      "median_wall_secs": 2.4101981,
+      "max_wall_secs": 2.5927306,
+      "spread_wall_secs": 0.20923049999999987,
+      "median_cli_wall_secs": 2.5025306999996246,
+      "total_energy_ha": -230.7020644674102,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 2.4101981,
+        "summed_stage_wall_secs": 2.3774762,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0060342,
+            "busy_secs": 0.0060342,
+            "percent_of_total": 0.2503611632587379,
+            "calls": 51
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0220848,
+            "busy_secs": 0.0220848,
+            "percent_of_total": 0.9163064231110297,
+            "calls": 3
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.0115941,
+            "busy_secs": 0.0650646,
+            "percent_of_total": 0.48104344617979744,
+            "calls": 3
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 2.3010115,
+            "busy_secs": 11.153559,
+            "percent_of_total": 95.46980806266505,
+            "calls": 56
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.0169991,
+            "busy_secs": 0.0169991,
+            "percent_of_total": 0.7052988714911027,
+            "calls": 9
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.0112445,
+            "busy_secs": 0.0112445,
+            "percent_of_total": 0.46653841441498106,
+            "calls": 18
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.0013712,
+            "busy_secs": 0.0013712,
+            "percent_of_total": 0.056891589118753354,
+            "calls": 18
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 0.0001672,
+            "busy_secs": 0.0001672,
+            "percent_of_total": 0.006937189104912165,
+            "calls": 1
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.0069696,
+            "busy_secs": 0.0069696,
+            "percent_of_total": 0.28917125111002284,
+            "calls": 13
+          }
+        ],
+        "counters": {
+          "scf_cycles": 9,
+          "eri_quartets_total": 6234135,
+          "eri_quartets_screened": 258669,
+          "eri_quartets_computed": 5975466,
+          "grid_points": 0,
+          "grid_batches": 0,
+          "gradient_evaluations": 0,
+          "matmul_count": 217,
+          "matmul_flops": 140254488,
+          "matmul_max_dim": 102,
+          "cuda_h2d_bytes": 0,
+          "cuda_h2d_secs": 0.0,
+          "cuda_d2h_bytes": 0,
+          "cuda_d2h_secs": 0.0,
+          "peak_memory_bytes": 219574272,
+          "eri_cache_bytes": 146743992,
+          "eri_cache_build_secs": 1.157873,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    },
+    {
+      "id": "benzene_rhf_sp_t12",
+      "method": "RHF",
+      "basis": "6-31G(d)",
+      "job": "SP",
+      "backend": "cpu",
+      "nproc": 12,
+      "requested_threads": 12,
+      "distinct_physical_cores_in_use": 6,
+      "wall_secs_all": [
+        2.0494432,
+        2.2042965,
+        2.1088412
+      ],
+      "cli_wall_secs_all": [
+        2.1411591999999473,
+        2.2951139000001604,
+        2.200585499999761
+      ],
+      "min_wall_secs": 2.0494432,
+      "median_wall_secs": 2.1088412,
+      "max_wall_secs": 2.2042965,
+      "spread_wall_secs": 0.15485330000000008,
+      "median_cli_wall_secs": 2.200585499999761,
+      "total_energy_ha": -230.70206446740997,
+      "timings": {
+        "enabled": true,
+        "total_wall_secs": 2.1088412,
+        "summed_stage_wall_secs": 2.0673493,
+        "stages": [
+          {
+            "key": "setup_and_basis",
+            "label": "Setup & basis",
+            "wall_secs": 0.0120668,
+            "busy_secs": 0.0120668,
+            "percent_of_total": 0.5722005051873986,
+            "calls": 51
+          },
+          {
+            "key": "one_electron_integrals",
+            "label": "One-electron integrals",
+            "wall_secs": 0.0229793,
+            "busy_secs": 0.0229793,
+            "percent_of_total": 1.0896647884155526,
+            "calls": 3
+          },
+          {
+            "key": "schwarz_and_screening",
+            "label": "Schwarz & screening",
+            "wall_secs": 0.0106699,
+            "busy_secs": 0.1005208,
+            "percent_of_total": 0.5059603349934552,
+            "calls": 3
+          },
+          {
+            "key": "eri_jk_build",
+            "label": "ERI / J-K build",
+            "wall_secs": 1.9211846,
+            "busy_secs": 18.7360479,
+            "percent_of_total": 91.10143523371983,
+            "calls": 56
+          },
+          {
+            "key": "dft_grid_build",
+            "label": "DFT grid build",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "ao_values_on_grid",
+            "label": "AO values on grid",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "xc_evaluation",
+            "label": "XC evaluation (rho, Vxc)",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "diagonalization",
+            "label": "Diagonalization",
+            "wall_secs": 0.0274541,
+            "busy_secs": 0.0274541,
+            "percent_of_total": 1.3018571526390892,
+            "calls": 9
+          },
+          {
+            "key": "diis_and_linear_algebra",
+            "label": "DIIS & linear algebra",
+            "wall_secs": 0.0579528,
+            "busy_secs": 0.0579528,
+            "percent_of_total": 2.7480874330414258,
+            "calls": 18
+          },
+          {
+            "key": "density_build",
+            "label": "Density build",
+            "wall_secs": 0.0077217,
+            "busy_secs": 0.0077217,
+            "percent_of_total": 0.3661584381033527,
+            "calls": 18
+          },
+          {
+            "key": "gradient_1e",
+            "label": "Gradient 1e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_2e",
+            "label": "Gradient 2e",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "gradient_xc",
+            "label": "Gradient XC",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "hessian_displacements",
+            "label": "Hessian displacements",
+            "wall_secs": 0.0,
+            "busy_secs": 0.0,
+            "percent_of_total": 0.0,
+            "calls": 0
+          },
+          {
+            "key": "post_scf",
+            "label": "Post-SCF",
+            "wall_secs": 0.0002472,
+            "busy_secs": 0.0002472,
+            "percent_of_total": 0.01172207750872849,
+            "calls": 1
+          },
+          {
+            "key": "io_and_logging",
+            "label": "I/O & logging",
+            "wall_secs": 0.0070729,
+            "busy_secs": 0.0070729,
+            "percent_of_total": 0.3353927265836802,
+            "calls": 13
+          }
+        ],
+        "counters": {
+          "scf_cycles": 9,
+          "eri_quartets_total": 6234135,
+          "eri_quartets_screened": 258669,
+          "eri_quartets_computed": 5975466,
+          "grid_points": 0,
+          "grid_batches": 0,
+          "gradient_evaluations": 0,
+          "matmul_count": 217,
+          "matmul_flops": 140254488,
+          "matmul_max_dim": 102,
+          "cuda_h2d_bytes": 0,
+          "cuda_h2d_secs": 0.0,
+          "cuda_d2h_bytes": 0,
+          "cuda_d2h_secs": 0.0,
+          "peak_memory_bytes": 221409280,
+          "eri_cache_bytes": 146743992,
+          "eri_cache_build_secs": 0.9064599,
+          "eri_cache_disabled_needed_bytes": 0,
+          "eri_cache_disabled_budget_bytes": 0
+        }
+      }
+    }
+  ]
+}
