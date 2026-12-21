@@ -58,3 +58,31 @@ jobs:
         with:
           arguments: '--all-features'
           command-arguments: 'licenses bans sources'
+
+  generic-no-avx2-tests:
+    name: Generic Path Tests (OPENQC_NO_AVX2=1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: generic-no-avx2
+      - name: Run molecular-integrals and dft-core tests without AVX2 dispatch
+        env:
+          OPENQC_NO_AVX2: "1"
+        run: cargo test --release --locked -p molecular-integrals -p dft-core --lib
+
+  aarch64-check:
+    name: aarch64 Cross-Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: aarch64-check
+      - name: Check core engine crates for aarch64
+        run: cargo check --locked --target aarch64-unknown-linux-gnu -p molecular-integrals -p dft-core -p scf-core -p job-runner -p engine-cli

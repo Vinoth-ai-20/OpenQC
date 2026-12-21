@@ -280,6 +280,9 @@ fn build_shell_pair_data(sa: &ContractedShell, sb: &ContractedShell) -> ShellPai
 fn has_avx2_fma() -> bool {
     static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *HAS.get_or_init(|| {
+        if std::env::var("OPENQC_NO_AVX2").as_deref() == Ok("1") {
+            return false;
+        }
         std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma")
     })
 }
