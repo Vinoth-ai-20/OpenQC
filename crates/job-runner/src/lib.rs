@@ -49,6 +49,8 @@ pub fn export_dft_xc_grid_json(
         grid: deck.dft_grid,
         energy_tol: deck.scf_config.energy_tol,
         density_rms_tol: deck.scf_config.density_rms_tol,
+        require_density_rms: deck.scf_config.require_density_rms,
+        commutator_tol: deck.scf_config.commutator_tol,
         max_cycles: deck.scf_config.max_cycles,
         eri_threshold: deck.scf_config.eri_threshold,
         overlap_threshold: deck.scf_config.overlap_threshold,
@@ -453,6 +455,19 @@ pub fn execute_multi_step_deck_with_options(
                 lw.write_line(format!(" # {}", steps[start_step].route_line));
                 lw.write_line(format!("Title:      {}", steps[start_step].title));
                 lw.write_line(format!("Route:      # {}", steps[start_step].route_line));
+                let scf_cfg = &steps[start_step].scf_config;
+                let rms_str = if scf_cfg.require_density_rms {
+                    format!("{:.1e}", scf_cfg.density_rms_tol)
+                } else {
+                    "off".to_string()
+                };
+                let comm_str = scf_cfg
+                    .commutator_tol
+                    .map_or_else(|| "off".to_string(), |v| format!("{v:.1e}"));
+                lw.write_line(format!(
+                    "SCF Criteria: |dE| < {:.1e} Eh | RMS(dP) < {} | max|[F,D]| < {} | MaxCycles = {}",
+                    scf_cfg.energy_tol, rms_str, comm_str, scf_cfg.max_cycles
+                ));
                 if let Some(banner) = input_parser::format_experimental_banner(&steps[start_step]) {
                     lw.write_line(format!(" {banner}"));
                 }
@@ -1601,6 +1616,8 @@ fn eval_static_polarizability_for_deck(
                 max_cycles: deck.scf_config.max_cycles,
                 energy_tol: deck.scf_config.energy_tol,
                 density_rms_tol: deck.scf_config.density_rms_tol,
+                require_density_rms: deck.scf_config.require_density_rms,
+                commutator_tol: deck.scf_config.commutator_tol,
                 eri_threshold: deck.scf_config.eri_threshold,
                 overlap_threshold: deck.scf_config.overlap_threshold,
                 diis_subspace: deck.scf_config.diis_subspace,
@@ -1947,6 +1964,8 @@ fn evaluate_single_point_with_options(
                 max_cycles: deck.scf_config.max_cycles,
                 energy_tol: deck.scf_config.energy_tol,
                 density_rms_tol: deck.scf_config.density_rms_tol,
+                require_density_rms: deck.scf_config.require_density_rms,
+                commutator_tol: deck.scf_config.commutator_tol,
                 eri_threshold: deck.scf_config.eri_threshold,
                 overlap_threshold: deck.scf_config.overlap_threshold,
                 diis_subspace: deck.scf_config.diis_subspace,
@@ -2047,6 +2066,8 @@ fn evaluate_single_point_with_options(
                 max_cycles: deck.scf_config.max_cycles,
                 energy_tol: deck.scf_config.energy_tol,
                 density_rms_tol: deck.scf_config.density_rms_tol,
+                require_density_rms: deck.scf_config.require_density_rms,
+                commutator_tol: deck.scf_config.commutator_tol,
                 eri_threshold: deck.scf_config.eri_threshold,
                 overlap_threshold: deck.scf_config.overlap_threshold,
                 diis_subspace: deck.scf_config.diis_subspace,
@@ -2140,6 +2161,8 @@ fn evaluate_single_point_with_options(
                 max_cycles: deck.scf_config.max_cycles,
                 energy_tol: deck.scf_config.energy_tol,
                 density_rms_tol: deck.scf_config.density_rms_tol,
+                require_density_rms: deck.scf_config.require_density_rms,
+                commutator_tol: deck.scf_config.commutator_tol,
                 eri_threshold: deck.scf_config.eri_threshold,
                 overlap_threshold: deck.scf_config.overlap_threshold,
                 diis_subspace: deck.scf_config.diis_subspace,
@@ -2377,6 +2400,8 @@ fn evaluate_single_point_with_options(
                 max_cycles: deck.scf_config.max_cycles,
                 energy_tol: deck.scf_config.energy_tol,
                 density_rms_tol: deck.scf_config.density_rms_tol,
+                require_density_rms: deck.scf_config.require_density_rms,
+                commutator_tol: deck.scf_config.commutator_tol,
                 eri_threshold: deck.scf_config.eri_threshold,
                 overlap_threshold: deck.scf_config.overlap_threshold,
                 diis_subspace: deck.scf_config.diis_subspace,
@@ -2464,6 +2489,8 @@ fn evaluate_single_point_with_options(
                     max_cycles: deck.scf_config.max_cycles,
                     energy_tol: deck.scf_config.energy_tol,
                     density_rms_tol: deck.scf_config.density_rms_tol,
+                    require_density_rms: deck.scf_config.require_density_rms,
+                    commutator_tol: deck.scf_config.commutator_tol,
                     eri_threshold: deck.scf_config.eri_threshold,
                     overlap_threshold: deck.scf_config.overlap_threshold,
                     diis_subspace: deck.scf_config.diis_subspace,
@@ -2674,6 +2701,8 @@ fn evaluate_single_point_with_options(
                 max_cycles: deck.scf_config.max_cycles,
                 energy_tol: deck.scf_config.energy_tol,
                 density_rms_tol: deck.scf_config.density_rms_tol,
+                require_density_rms: deck.scf_config.require_density_rms,
+                commutator_tol: deck.scf_config.commutator_tol,
                 eri_threshold: deck.scf_config.eri_threshold,
                 overlap_threshold: deck.scf_config.overlap_threshold,
                 diis_subspace: deck.scf_config.diis_subspace,
@@ -3262,5 +3291,146 @@ mod acceptance_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn split_scf_criteria_matches_verytight_reference_across_seven_molecules() {
+        let backend = compute_backend::CpuReferenceBackend::detect();
+        let sp_cases: Vec<(&str, &str, &str)> = vec![
+            (
+                "water_b3lyp",
+                "# B3LYP/6-31G(d)\n\nwater\n\n0 1\nO 0.0 0.0 0.117297\nH 0.0 0.757200 -0.469169\nH 0.0 -0.757200 -0.469169\n",
+                "# B3LYP/6-31G(d) SCF=VeryTight\n\nwater_vt\n\n0 1\nO 0.0 0.0 0.117297\nH 0.0 0.757200 -0.469169\nH 0.0 -0.757200 -0.469169\n",
+            ),
+            (
+                "benzene_b3lyp",
+                "# B3LYP/6-31G(d)\n\nbenzene\n\n0 1\nC 0.0 1.396 0.0\nC 1.208971 0.698 0.0\nC 1.208971 -0.698 0.0\nC 0.0 -1.396 0.0\nC -1.208971 -0.698 0.0\nC -1.208971 0.698 0.0\nH 0.0 2.482 0.0\nH 2.149475 1.241 0.0\nH 2.149475 -1.241 0.0\nH 0.0 -2.482 0.0\nH -2.149475 -1.241 0.0\nH -2.149475 1.241 0.0\n",
+                "# B3LYP/6-31G(d) SCF=VeryTight\n\nbenzene_vt\n\n0 1\nC 0.0 1.396 0.0\nC 1.208971 0.698 0.0\nC 1.208971 -0.698 0.0\nC 0.0 -1.396 0.0\nC -1.208971 -0.698 0.0\nC -1.208971 0.698 0.0\nH 0.0 2.482 0.0\nH 2.149475 1.241 0.0\nH 2.149475 -1.241 0.0\nH 0.0 -2.482 0.0\nH -2.149475 -1.241 0.0\nH -2.149475 1.241 0.0\n",
+            ),
+            (
+                "glycine_b3lyp",
+                "# B3LYP/6-31G(d)\n\nglycine\n\n0 1\nN -1.318 0.222 0.0\nC -0.111 -0.503 0.0\nC 1.159 0.291 0.0\nO 1.138 1.513 0.0\nO 2.254 -0.503 0.0\nH -2.196 -0.307 0.0\nH -1.328 1.233 0.0\nH -0.101 -1.132 0.884\nH -0.101 -1.132 -0.884\nH 2.990 0.079 0.0\n",
+                "# B3LYP/6-31G(d) SCF=VeryTight\n\nglycine_vt\n\n0 1\nN -1.318 0.222 0.0\nC -0.111 -0.503 0.0\nC 1.159 0.291 0.0\nO 1.138 1.513 0.0\nO 2.254 -0.503 0.0\nH -2.196 -0.307 0.0\nH -1.328 1.233 0.0\nH -0.101 -1.132 0.884\nH -0.101 -1.132 -0.884\nH 2.990 0.079 0.0\n",
+            ),
+            (
+                "ch3_uhf",
+                "# UHF/6-31G(d)\n\nch3\n\n0 2\nC 0.0 0.0 0.0\nH 1.079 0.0 0.0\nH -0.5395 0.934441 0.0\nH -0.5395 -0.934441 0.0\n",
+                "# UHF/6-31G(d) SCF=VeryTight\n\nch3_vt\n\n0 2\nC 0.0 0.0 0.0\nH 1.079 0.0 0.0\nH -0.5395 0.934441 0.0\nH -0.5395 -0.934441 0.0\n",
+            ),
+            (
+                "oh_minus_rhf",
+                "# RHF/6-31G(d)\n\noh_minus\n\n-1 1\nO 0.0 0.0 0.0\nH 0.0 0.0 0.964\n",
+                "# RHF/6-31G(d) SCF=VeryTight\n\noh_minus_vt\n\n-1 1\nO 0.0 0.0 0.0\nH 0.0 0.0 0.964\n",
+            ),
+            (
+                "co_rhf_def2svp",
+                "# RHF/def2-SVP\n\nco\n\n0 1\nC 0.0 0.0 0.0\nO 0.0 0.0 1.128\n",
+                "# RHF/def2-SVP SCF=VeryTight\n\nco_vt\n\n0 1\nC 0.0 0.0 0.0\nO 0.0 0.0 1.128\n",
+            ),
+            (
+                "hi_rhf_lanl2dz",
+                "# RHF/LANL2DZ\n\nhi\n\n0 1\nH 0.0 0.0 0.0\nI 0.0 0.0 1.609\n",
+                "# RHF/LANL2DZ SCF=VeryTight\n\nhi_vt\n\n0 1\nH 0.0 0.0 0.0\nI 0.0 0.0 1.609\n",
+            ),
+        ];
+
+        let extract_props = |payload: &serde_json::Value| -> (usize, Vec<f64>, Vec<f64>) {
+            let scf = payload
+                .get("dft")
+                .or_else(|| payload.get("rhf"))
+                .or_else(|| payload.get("uhf"))
+                .or_else(|| payload.get("rohf"))
+                .unwrap_or(payload);
+            let cyc = scf["cycles"].as_array().expect("cycles").len();
+            let dip: Vec<f64> = scf["dipole_au"]
+                .as_array()
+                .expect("dipole_au")
+                .iter()
+                .map(|x| x.as_f64().unwrap())
+                .collect();
+            let mul: Vec<f64> = scf["mulliken_charges"]
+                .as_array()
+                .expect("mulliken_charges")
+                .iter()
+                .map(|x| x.as_f64().unwrap())
+                .collect();
+            (cyc, dip, mul)
+        };
+
+        for (label, gjf_sp, gjf_vt) in sp_cases {
+            let mut deck_sp = input_parser::parse_gjf(gjf_sp).expect("parse sp");
+            assert!(!deck_sp.scf_config.require_density_rms);
+            assert_eq!(deck_sp.scf_config.energy_tol, 1.0e-9);
+            assert_eq!(deck_sp.scf_config.commutator_tol, Some(1.0e-5));
+
+            let deck_vt = input_parser::parse_gjf(gjf_vt).expect("parse vt");
+            let mut deck_old = input_parser::parse_gjf(gjf_sp).expect("parse old");
+            deck_old.scf_config.energy_tol = 1.0e-8;
+            deck_old.scf_config.density_rms_tol = 1.0e-8;
+            deck_old.scf_config.require_density_rms = true;
+            deck_old.scf_config.commutator_tol = None;
+
+            let res_sp = execute_deck(&deck_sp, &backend, None, &mut |_| {}).expect("run sp");
+            let res_old = execute_deck(&deck_old, &backend, None, &mut |_| {}).expect("run old");
+            let res_vt = execute_deck(&deck_vt, &backend, None, &mut |_| {}).expect("run vt");
+
+            let e_sp = res_sp.json_payload["total_energy_ha"].as_f64().unwrap();
+            let e_vt = res_vt.json_payload["total_energy_ha"].as_f64().unwrap();
+            let de = (e_sp - e_vt).abs();
+            assert!(de <= 1.0e-9, "{label}: |dE|={de:.3e} > 1e-9");
+
+            let (cyc_sp, dip_sp, mul_sp) = extract_props(&res_sp.json_payload);
+            let (cyc_old, _, _) = extract_props(&res_old.json_payload);
+            let (cyc_vt, dip_vt, mul_vt) = extract_props(&res_vt.json_payload);
+
+            let max_ddip = dip_sp
+                .iter()
+                .zip(dip_vt.iter())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f64, f64::max);
+
+            let max_dmul = mul_sp
+                .iter()
+                .zip(mul_vt.iter())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f64, f64::max);
+
+            eprintln!(
+                "[SCF SPLIT {label}] sp={cyc_sp} cyc, old_default={cyc_old} cyc, verytight={cyc_vt} cyc | dE={de:.2e}, dDip={max_ddip:.2e}, dMul={max_dmul:.2e}"
+            );
+            assert!(
+                max_ddip <= 5.0e-6,
+                "{label}: max |dDip|={max_ddip:.3e} > 5e-6"
+            );
+            assert!(
+                max_dmul <= 1.0e-5,
+                "{label}: max |dMulliken|={max_dmul:.3e} > 1e-5"
+            );
+            let _ = &mut deck_sp;
+        }
+
+        // Tight-criteria Force check (water B3LYP/6-31G(d) Force vs SCF=VeryTight Force)
+        let deck_force = input_parser::parse_gjf(
+            "# B3LYP/6-31G(d) Force\n\nwater_f\n\n0 1\nO 0.0 0.0 0.117297\nH 0.0 0.757200 -0.469169\nH 0.0 -0.757200 -0.469169\n",
+        )
+        .unwrap();
+        assert!(deck_force.scf_config.require_density_rms);
+        assert_eq!(deck_force.scf_config.commutator_tol, Some(1.0e-6));
+        let deck_force_vt = input_parser::parse_gjf(
+            "# B3LYP/6-31G(d) Force SCF=VeryTight\n\nwater_f_vt\n\n0 1\nO 0.0 0.0 0.117297\nH 0.0 0.757200 -0.469169\nH 0.0 -0.757200 -0.469169\n",
+        )
+        .unwrap();
+        let res_f = execute_deck(&deck_force, &backend, None, &mut |_| {}).unwrap();
+        let res_f_vt = execute_deck(&deck_force_vt, &backend, None, &mut |_| {}).unwrap();
+        let g1 = res_f.gradient_au.as_ref().expect("force gradient");
+        let g2 = res_f_vt.gradient_au.as_ref().expect("verytight gradient");
+        let mut max_dg = 0.0_f64;
+        for (r1, r2) in g1.iter().zip(g2.iter()) {
+            for q in 0..3 {
+                max_dg = max_dg.max((r1[q] - r2[q]).abs());
+            }
+        }
+        eprintln!("[SCF SPLIT water_b3lyp_force] max |dGrad|={max_dg:.2e}");
+        assert!(max_dg <= 1.0e-7, "water Force |dGrad|={max_dg:.3e} > 1e-7");
     }
 }

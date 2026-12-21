@@ -1213,6 +1213,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
     let mut basis_convention: Option<BasisConvention> = None;
     let mut job_kind = JobKind::SinglePoint;
     let mut scf_config = RhfConfig::default();
+    let mut explicit_scf_tol = false;
     let mut dft_grid = GridLevel::UltraFine;
     let mut empirical_dispersion_d3bj = false;
     let mut pcm: Option<PcmConfig> = None;
@@ -1476,6 +1477,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                 {
                     scf_config.density_rms_tol = 10.0_f64.powi(-n);
                     scf_config.energy_tol = 10.0_f64.powi(-(n + 1).min(12));
+                    explicit_scf_tol = true;
                 }
             }
             "scfcyc" => {
@@ -1513,7 +1515,11 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                     }
                 }
             }
-            "scf" => apply_scf_options(opt.as_deref(), &mut scf_config)?,
+            "scf" => {
+                if apply_scf_options(opt.as_deref(), &mut scf_config)? {
+                    explicit_scf_tol = true;
+                }
+            }
             "int" | "integral" => {
                 if let Some(o) = opt.as_deref() {
                     for part in o.split(',').map(str::trim).filter(|s| !s.is_empty()) {
@@ -1621,6 +1627,28 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
     } else {
         base_method
     };
+
+    if !explicit_scf_tol {
+        let is_energy_only_scf = job_kind == JobKind::SinglePoint
+            && !nmr
+            && matches!(
+                resolved_method,
+                CalculationMethod::Rhf
+                    | CalculationMethod::Uhf
+                    | CalculationMethod::Rohf
+                    | CalculationMethod::Dft { .. }
+            );
+        if is_energy_only_scf {
+            scf_config.energy_tol = 1.0e-9;
+            scf_config.require_density_rms = false;
+            scf_config.commutator_tol = Some(1.0e-5);
+        } else {
+            scf_config.energy_tol = 1.0e-8;
+            scf_config.density_rms_tol = 1.0e-8;
+            scf_config.require_density_rms = true;
+            scf_config.commutator_tol = Some(1.0e-6);
+        }
+    }
 
     Ok(ParsedRoute {
         method: resolved_method,
@@ -1744,17 +1772,22 @@ fn parse_method_token(m: &str) -> Result<(CalculationMethod, bool)> {
     }
 }
 
-fn apply_scf_options(opt: Option<&str>, cfg: &mut RhfConfig) -> Result<()> {
+fn apply_scf_options(opt: Option<&str>, cfg: &mut RhfConfig) -> Result<bool> {
     let Some(opt_str) = opt else {
-        return Ok(());
+        return Ok(false);
     };
+    let mut set_tol = false;
     for item in opt_str.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         if item == "tight" {
             cfg.energy_tol = 1.0e-10;
             cfg.density_rms_tol = 1.0e-9;
+            cfg.require_density_rms = true;
+            set_tol = true;
         } else if item == "verytight" {
             cfg.energy_tol = 1.0e-12;
             cfg.density_rms_tol = 1.0e-10;
+            cfg.require_density_rms = true;
+            set_tol = true;
         } else if item == "novaracc"
             || item == "varacc"
             || item == "direct"
@@ -1790,6 +1823,8 @@ fn apply_scf_options(opt: Option<&str>, cfg: &mut RhfConfig) -> Result<()> {
             })?;
             cfg.density_rms_tol = 10.0_f64.powi(-n);
             cfg.energy_tol = 10.0_f64.powi(-(n + 1).min(12));
+            cfg.require_density_rms = true;
+            set_tol = true;
         } else if let Some(v_str) = item.strip_prefix("vshift=") {
             let v: f64 = v_str.parse().unwrap_or(250.0);
             cfg.level_shift_ha = Some((v / 1000.0).max(0.0));
@@ -1799,7 +1834,7 @@ fn apply_scf_options(opt: Option<&str>, cfg: &mut RhfConfig) -> Result<()> {
             )));
         }
     }
-    Ok(())
+    Ok(set_tol)
 }
 
 fn split_route_preserving_parens(route: &str) -> Vec<String> {

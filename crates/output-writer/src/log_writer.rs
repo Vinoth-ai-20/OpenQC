@@ -233,6 +233,7 @@ pub fn format_log(
         rhf.total_energy_ha,
         rhf.cycles.len()
     );
+    write_scf_criteria_and_achieved(&mut out, &deck.scf_config, rhf.cycles.last());
     let _ = writeln!(
         out,
         "            Electronic Energy = {:18.12} A.U. | -V/T = {:.6}",
@@ -289,6 +290,7 @@ pub fn format_log_uhf(
         uhf.total_energy_ha,
         uhf.cycles.len()
     );
+    write_scf_criteria_and_achieved(&mut out, &deck.scf_config, uhf.cycles.last());
     let _ = writeln!(
         out,
         "            <S^2> = {:.6} (exact {:.6})",
@@ -347,6 +349,7 @@ pub fn format_log_rohf(
         rohf.total_energy_ha,
         rohf.cycles.len()
     );
+    write_scf_criteria_and_achieved(&mut out, &deck.scf_config, rohf.cycles.last());
     let _ = writeln!(
         out,
         "            <S^2> = {:.6} (exact {:.6})",
@@ -397,6 +400,7 @@ pub fn format_log_dft(
         dft.total_energy_ha,
         dft.cycles.len()
     );
+    write_scf_criteria_and_achieved(&mut out, &deck.scf_config, dft.cycles.last());
     let _ = writeln!(out, "            E_xc = {:18.12} A.U.", dft.xc_energy_ha);
     if deck.print_population {
         write_mulliken_section(&mut out, &deck.molecule, &dft.mulliken_charges);
@@ -404,6 +408,35 @@ pub fn format_log_dft(
     write_dipole_section(&mut out, &dft.dipole_au, dft.dipole_debye);
     let _ = writeln!(out, "\nNormal termination of OpenQC.");
     out
+}
+
+fn write_scf_criteria_and_achieved(
+    out: &mut String,
+    cfg: &scf_core::RhfConfig,
+    last: Option<&scf_core::ScfCycleRecord>,
+) {
+    let rms_str = if cfg.require_density_rms {
+        format!("{:.1e}", cfg.density_rms_tol)
+    } else {
+        "off".to_string()
+    };
+    let comm_str = cfg
+        .commutator_tol
+        .map_or_else(|| "off".to_string(), |v| format!("{v:.1e}"));
+    let _ = writeln!(
+        out,
+        "            SCF Criteria: |dE| < {:.1e} | RMS(dP) < {} | max|[F,D]| < {}",
+        cfg.energy_tol, rms_str, comm_str
+    );
+    if let Some(c) = last {
+        let _ = writeln!(
+            out,
+            "            SCF Achieved: |dE| = {:.3e} | RMS(dP) = {:.2e} | max|[F,D]| = {:.2e}",
+            c.delta_energy_ha.abs(),
+            c.rms_density_change,
+            c.max_diis_error
+        );
+    }
 }
 
 fn splice_before_termination(log_text: &mut String, section: &str) {

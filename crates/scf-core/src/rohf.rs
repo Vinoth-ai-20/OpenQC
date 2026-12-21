@@ -21,11 +21,19 @@ use crate::{
 };
 
 /// Configuration for Restricted Open-Shell Hartree-Fock (ROHF).
+fn default_true_rohf() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RohfConfig {
     pub max_cycles: usize,
     pub energy_tol: f64,
     pub density_rms_tol: f64,
+    #[serde(default = "default_true_rohf")]
+    pub require_density_rms: bool,
+    #[serde(default)]
+    pub commutator_tol: Option<f64>,
     pub eri_threshold: f64,
     pub overlap_threshold: f64,
     pub diis_subspace: usize,
@@ -41,6 +49,8 @@ impl Default for RohfConfig {
             max_cycles: 128,
             energy_tol: 1.0e-8,
             density_rms_tol: 1.0e-8,
+            require_density_rms: true,
+            commutator_tol: None,
             eri_threshold: 1.0e-12,
             overlap_threshold: DEFAULT_OVERLAP_THRESHOLD,
             diis_subspace: 8,
@@ -276,7 +286,10 @@ where
         on_cycle(&rec);
         cycles.push(rec);
 
-        if cycle > 1 && delta_e.abs() < config.energy_tol && rms_dp < config.density_rms_tol {
+        let e_ok = delta_e.abs() < config.energy_tol;
+        let d_ok = !config.require_density_rms || rms_dp < config.density_rms_tol;
+        let c_ok = config.commutator_tol.is_none_or(|tol| max_diis_err < tol);
+        if cycle > 1 && e_ok && d_ok && c_ok {
             converged = true;
             break;
         }

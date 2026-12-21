@@ -115,6 +115,12 @@ pub struct RhfConfig {
     pub max_cycles: usize,
     pub energy_tol: f64,
     pub density_rms_tol: f64,
+    /// Require `RMS(dP) < density_rms_tol` for convergence (default `true`; `false` for energy-only SP).
+    #[serde(default = "default_true")]
+    pub require_density_rms: bool,
+    /// Optional maximum commutator error `max|[F,D]|` threshold.
+    #[serde(default)]
+    pub commutator_tol: Option<f64>,
     pub eri_threshold: f64,
     pub overlap_threshold: f64,
     pub diis_subspace: usize,
@@ -140,6 +146,8 @@ impl Default for RhfConfig {
             max_cycles: 128,
             energy_tol: 1.0e-8,
             density_rms_tol: 1.0e-8,
+            require_density_rms: true,
+            commutator_tol: None,
             eri_threshold: 1.0e-12,
             overlap_threshold: DEFAULT_OVERLAP_THRESHOLD,
             diis_subspace: 8,
@@ -454,7 +462,10 @@ where
             prev_energy = total_energy;
             final_elec_energy = elec_energy;
 
-            if cycle > 1 && delta_e.abs() < config.energy_tol && rms_dp < config.density_rms_tol {
+            let e_ok = delta_e.abs() < config.energy_tol;
+            let d_ok = !config.require_density_rms || rms_dp < config.density_rms_tol;
+            let c_ok = config.commutator_tol.is_none_or(|tol| max_diis_err < tol);
+            if cycle > 1 && e_ok && d_ok && c_ok {
                 converged = true;
                 break;
             }
