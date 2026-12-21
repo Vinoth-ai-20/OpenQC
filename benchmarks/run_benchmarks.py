@@ -250,6 +250,134 @@ def run_once(
     }
 
 
+def detect_power_and_throttle_state() -> dict[str, object]:
+    info: dict[str, object] = {
+        "ac_online": None,
+        "power_plan": None,
+        "cpu_cur_mhz": None,
+        "cpu_max_mhz": None,
+        "throttle_hint": None,
+    }
+    sys_name = platform.system()
+    if sys_name == "Windows":
+        try:
+            import ctypes
+
+            class SYSTEM_POWER_STATUS(ctypes.Structure):
+                _fields_ = [
+                    ("ACLineStatus", ctypes.c_ubyte),
+                    ("BatteryFlag", ctypes.c_ubyte),
+                    ("BatteryLifePercent", ctypes.c_ubyte),
+                    ("SystemStatusFlag", ctypes.c_ubyte),
+                    ("BatteryLifeTime", ctypes.c_ulong),
+                    ("BatteryFullLifeTime", ctypes.c_ulong),
+                ]
+
+            sps = SYSTEM_POWER_STATUS()
+            if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(sps)):
+                if sps.ACLineStatus == 1:
+                    info["ac_online"] = True
+                elif sps.ACLineStatus == 0:
+                    info["ac_online"] = False
+                if sps.SystemStatusFlag == 1:
+                    info["throttle_hint"] = "battery_saver_active"
+        except Exception:
+            pass
+        try:
+            out = subprocess.check_output(
+                ["powercfg", "/getactivescheme"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            ).strip()
+            if out:
+                info["power_plan"] = out
+        except Exception:
+            pass
+        try:
+            ps_cmd = (
+                "$c = Get-CimInstance Win32_Processor | Select-Object -First 1 CurrentClockSpeed,MaxClockSpeed; "
+                "@{ cur=$c.CurrentClockSpeed; max=$c.MaxClockSpeed } | ConvertTo-Json -Compress"
+            )
+            out = subprocess.check_output(
+                ["powershell", "-NoProfile", "-Command", ps_cmd],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+            ).strip()
+            cinfo = json.loads(out)
+            if cinfo.get("cur"):
+                info["cpu_cur_mhz"] = int(cinfo["cur"])
+            if cinfo.get("max"):
+                info["cpu_max_mhz"] = int(cinfo["max"])
+        except Exception:
+            pass
+    elif sys_name == "Linux":
+        cur_p = Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
+        max_p = Path("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")
+        if cur_p.is_file():
+            try:
+                info["cpu_cur_mhz"] = round(int(cur_p.read_text().strip()) / 1000.0, 1)
+            except Exception:
+                pass
+        if max_p.is_file():
+            try:
+                info["cpu_max_mhz"] = round(int(max_p.read_text().strip()) / 1000.0, 1)
+            except Exception:
+                pass
+        for ps_dir in Path("/sys/class/power_supply").glob("*"):
+            online = ps_dir / "online"
+            if online.is_file() and (ps_dir.name.startswith("AC") or ps_dir.name.startswith("ADP")):
+                try:
+                    info["ac_online"] = online.read_text().strip() == "1"
+                    break
+                except Exception:
+                    pass
+    return info
+
+
+def run_cpu_calibration(openqc_bin: Path) -> dict[str, object]:
+    """Fixed deterministic CPU calibration kernel (~1-2s) + timer micro-benchmark."""
+    n = 48
+    reps = 40
+    a = [[((i * 13 + j * 7) % 101) * 0.01 for j in range(n)] for i in range(n)]
+    b = [[((i * 5 + j * 11) % 97) * 0.01 for j in range(n)] for i in range(n)]
+    acc = 0.0
+    t0 = time.perf_counter()
+    for _ in range(reps):
+        for i in range(n):
+            ai = a[i]
+            s = 0.0
+            for k in range(n):
+                aik = ai[k]
+                bk = b[k]
+                for j in range(n):
+                    s += aik * bk[j]
+            acc += s
+    kernel_secs = time.perf_counter() - t0
+    timer_ns = None
+    try:
+        bench_out = json.loads(
+            subprocess.check_output([str(openqc_bin), "--bench-timers"], text=True).strip()
+        )
+        timer_ns = float(bench_out["ns_per_call"])
+    except Exception:
+        pass
+    power = detect_power_and_throttle_state()
+    print(
+        f"[calibration] matmul_kernel={kernel_secs:.4f}s | timer={timer_ns} ns/call | "
+        f"AC={power['ac_online']} | CPU={power['cpu_cur_mhz']}/{power['cpu_max_mhz']} MHz | "
+        f"plan={power['power_plan']}"
+    )
+    return {
+        "kernel": f"python_matmul_{n}x{n}x{reps}",
+        "kernel_secs": kernel_secs,
+        "checksum": round(acc, 6),
+        "timer_ns_per_call": timer_ns,
+        "power_state": power,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run OpenQC benchmark matrix")
     parser.add_argument("--bin", help="Path to release openqc binary")
@@ -368,7 +496,9 @@ def main() -> int:
 
         if args.no_overhead:
             overhead_payload = {"skipped": True}
+            calibration_payload = run_cpu_calibration(openqc_bin)
         else:
+            calibration_payload = run_cpu_calibration(openqc_bin)
             bench_out = json.loads(
                 subprocess.check_output([str(openqc_bin), "--bench-timers"], text=True).strip()
             )
@@ -408,6 +538,7 @@ def main() -> int:
         "host": host,
         "warmup_runs": 1,
         "repeats": repeats,
+        "calibration": calibration_payload,
         "timer_overhead_check": overhead_payload,
         "cases": results,
     }

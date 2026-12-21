@@ -38,9 +38,55 @@ def min_of(case: dict) -> float:
     return min(vals) if vals else float(case["median_wall_secs"])
 
 
+def calibration_metric(data: dict) -> tuple[str, float] | None:
+    cal = data.get("calibration") or {}
+    if cal.get("kernel_secs") is not None:
+        return ("kernel_secs", float(cal["kernel_secs"]))
+    if cal.get("timer_ns_per_call") is not None:
+        return ("timer_ns_per_call", float(cal["timer_ns_per_call"]))
+    ov = data.get("timer_overhead_check") or {}
+    if ov.get("method") == "micro_benchmark" and ov.get("ns_per_call") is not None:
+        return ("timer_ns_per_call", float(ov["ns_per_call"]))
+    return None
+
+
+def fastest_calibration_for_machine(machine_id: str, metric_kind: str) -> float | None:
+    best: float | None = None
+    for p in RESULTS_DIR.glob("*.json"):
+        if "pyscf" in p.name:
+            continue
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if d.get("machine_id") != machine_id:
+            continue
+        m = calibration_metric(d)
+        if m is not None and m[0] == metric_kind:
+            best = m[1] if best is None else min(best, m[1])
+    return best
+
+
 def generate_markdown(baseline_path: Path, current_path: Path) -> str:
     base = json.loads(baseline_path.read_text(encoding="utf-8"))
     curr = json.loads(current_path.read_text(encoding="utf-8"))
+
+    cal_metric = calibration_metric(curr)
+    cal_deviated = False
+    cal_note = ""
+    if cal_metric is not None:
+        mkind, mval = cal_metric
+        best_val = fastest_calibration_for_machine(curr["machine_id"], mkind)
+        if best_val is not None and best_val > 0.0:
+            ratio = mval / best_val
+            if ratio > 1.15:
+                cal_deviated = True
+                cal_note = (
+                    f"> **CALIBRATION WARNING:** `{mkind}={mval:.4f}` deviates by "
+                    f"`+{(ratio - 1.0) * 100.0:.1f}%` (> 15%) from the fastest recorded run "
+                    f"for `{curr['machine_id']}` (`{best_val:.4f}`). "
+                    "Performance labels (`faster` / `slower` / `no change`) are suppressed."
+                )
 
     base_map = {c["id"]: c for c in base["cases"]}
     host = curr["host"]
@@ -66,6 +112,10 @@ def generate_markdown(baseline_path: Path, current_path: Path) -> str:
         "## 1. Timer Overhead Verification",
         "",
     ]
+
+    if cal_deviated:
+        lines.insert(3, cal_note)
+        lines.insert(4, "")
 
     ov = curr.get("timer_overhead_check", {})
     if ov.get("method") == "micro_benchmark":
@@ -115,7 +165,9 @@ def generate_markdown(baseline_path: Path, current_path: Path) -> str:
             b_med = float(b["median_wall_secs"])
             b_spr = spread_of(b)
             thresh = max(b_spr, c_spr)
-            if abs(b_med - c_med) <= thresh:
+            if cal_deviated:
+                status = "uncalibrated (calibration > 15% slower)"
+            elif abs(b_med - c_med) <= thresh:
                 status = f"no change (`{b_med / c_med:.2f}×` within spread `{thresh:.4f}s`)"
             else:
                 status = f"`{b_med / c_med:.2f}×` faster" if c_med < b_med else f"`{c_med / b_med:.2f}×` slower"
