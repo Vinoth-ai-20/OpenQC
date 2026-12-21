@@ -3295,6 +3295,7 @@ mod acceptance_tests {
 
     #[test]
     fn split_scf_criteria_matches_verytight_reference_across_seven_molecules() {
+        let _guard = TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let backend = compute_backend::CpuReferenceBackend::detect();
         let sp_cases: Vec<(&str, &str, &str)> = vec![
             (
