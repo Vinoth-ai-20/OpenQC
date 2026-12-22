@@ -45,7 +45,11 @@ use zed_theme::{UiDensity, ZedThemeMode};
 
 fn main() -> eframe::Result<()> {
     if std::env::args().any(|a| a == "--version" || a == "-V") {
-        println!("openqc-gui {}", env!("CARGO_PKG_VERSION"));
+        println!(
+            "openqc-gui {} (git {})",
+            env!("CARGO_PKG_VERSION"),
+            env!("OPENQC_GIT_HASH")
+        );
         return Ok(());
     }
     let mut viewport = egui::ViewportBuilder::default()

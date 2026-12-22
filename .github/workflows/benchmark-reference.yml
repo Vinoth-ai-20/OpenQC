@@ -34,7 +34,7 @@ jobs:
         shell: bash -el {0}
         run: |
           python - <<'PY'
-          import json, os, platform, re, statistics, subprocess, tempfile, time, tomllib
+          import json, os, platform, re, resource, statistics, subprocess, tempfile, time, tomllib
           from pathlib import Path
           import pyscf
           from pyscf import dft, gto, lib, scf
@@ -129,7 +129,10 @@ jobs:
                   )
 
                   py_scf_runs, py_tot_runs, oq_scf_runs, oq_tot_runs = [], [], [], []
+                  py_df_runs = []
                   py_cycles, py_energy, oq_cycles, oq_energy = 0, None, 0, None
+                  py_df_energy = None
+                  py_maxrss_kb = 0
                   py_settings = {}
                   oq_settings = {
                       "integrals": "conventional (in-core ERI cache / direct)",
@@ -173,6 +176,25 @@ jobs:
                           hess = mf.Hessian().kernel()
                           thermo.harmonic_analysis(pmol, hess)
                       py_tot_runs.append(time.perf_counter() - t0)
+                      py_maxrss_kb = max(py_maxrss_kb, int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss))
+                      # Informational density-fitted PySCF run (not used for conventional ratio)
+                      if rep == 0:
+                          t_df = time.perf_counter()
+                          mf_df = (dft.RKS(pmol) if is_dft else scf.RHF(pmol)).density_fit()
+                          if is_dft:
+                              mf_df.xc = "b3lyp"
+                              mf_df.grids.atom_grid = (99, 590)
+                              mf_df.grids.prune = None
+                          mf_df.conv_tol = 1e-8
+                          mf_df.conv_tol_grad = 1e-5
+                          mf_df.kernel()
+                          if c["job"] == "Force":
+                              mf_df.nuc_grad_method().kernel()
+                          elif c["job"] == "Freq":
+                              h_df = mf_df.Hessian().kernel()
+                              thermo.harmonic_analysis(pmol, h_df)
+                          py_df_runs.append(time.perf_counter() - t_df)
+                          py_df_energy = float(mf_df.e_tot)
                       py_settings = {
                           "pyscf_version": pyscf.__version__,
                           "integrals": "conventional",
@@ -228,6 +250,9 @@ jobs:
                       "pyscf_scf_secs": statistics.median(py_scf_runs),
                       "pyscf_total_secs": py_med,
                       "pyscf_total_runs_secs": py_tot_runs,
+                      "pyscf_df_info_secs": statistics.median(py_df_runs) if py_df_runs else None,
+                      "pyscf_df_info_energy_ha": py_df_energy,
+                      "pyscf_maxrss_mb": round(py_maxrss_kb / 1024.0, 2),
                       "pyscf_cycles": py_cycles,
                       "pyscf_energy_ha": py_energy,
                       "pyscf_settings": py_settings,

@@ -75,7 +75,11 @@ fn dispatch(args: &[String]) -> Result<()> {
         return Ok(());
     }
     if args[0] == "--version" || args[0] == "-V" {
-        println!("openqc {}", env!("CARGO_PKG_VERSION"));
+        println!(
+            "openqc {} (git {})",
+            env!("CARGO_PKG_VERSION"),
+            env!("OPENQC_GIT_HASH")
+        );
         return Ok(());
     }
     if args[0] == "--runtime-probe" {

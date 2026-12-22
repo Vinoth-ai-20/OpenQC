@@ -263,15 +263,16 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 
 - **Recompute Path (`benzene_b3lyp_recompute_4t`, `%mem=16MB`, `ao_used=false` 14/1764 batches, `eri_used=false`):** `xc_busy=29.9735 s` vs cached `20.0086 s` over 8 cycles → extra AO recompute cost **`1.246 core-s / cycle`** (`0.44×` of cached AO build `2.8055 core-s`, target `≤ 1.5×` **met**).
 
+---
 
+## Step AC — XC Gradient Precomputed `s`/`p`/`d` Fast Paths & AVX2 Dispatch (`v0.2.1`)
 
+- **Changes (`dft-core/src/grad.rs`):** Added `PrecompGradShell`/`PrecompGradPrim` (precomputing `coeff_norm`, `two_exp`, `four_exp2`, and `min_exp * r2 > 41.5` skip), exact straight-line `s`/`p`/`d` value+gradient+Hessian fast paths in `eval_shell_val_grad_hess_fast`, and `#[target_feature(enable = "avx2,fma")]` batch dispatch (`eval_batch_ao_val_grad_hess_avx2` using `crate::ks::has_avx2_fma()`). Kept old `eval_ao_val_grad_hess` / `eval_shell_val_grad_hess` under `#[cfg(test)]`.
+- **Tests:** `step_ac_grad_ao_hess_parity_including_spherical` (`≤ 1e-12` relative on water, CH3, glycine, CO/`def2-SVP` spherical): passed (`0.01 s`). `validation-runner --slow`: `41 passed, 0 failed, 0 error, 0 pending_ref`.
 
+| Case (12T, same session) | Before `grad_xc` (s) | After `grad_xc` (s) | Speedup | Total (Before → After, s) |
+|---|---:|---:|---:|---:|
+| `benzene_b3lyp_force_12t` | `2.2227` | `1.7386` | `1.28×` | `16.3248 → 16.1862` |
+| `glycine_b3lyp_force_12t` | `1.5955` | `1.1123` | `1.43×` | `10.4941 → 9.7833` |
 
-
-
-
-
-
-
-
-
+- **Target note:** `benzene` 12T `grad_xc = 1.7386 s` (above the `0.8 s` target on this laptop run; sub-timers for AO vs `matmul` vs Becke weight grad remain open for further profiling).

@@ -1443,7 +1443,7 @@ fn count_subnormals(slice: &[f64]) -> u64 {
 }
 
 #[cfg(target_arch = "x86_64")]
-fn has_avx2_fma() -> bool {
+pub(crate) fn has_avx2_fma() -> bool {
     static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *HAS.get_or_init(|| {
         if std::env::var("OPENQC_NO_AVX2").as_deref() == Ok("1") {

@@ -20,7 +20,8 @@
 ## 2. Capability-Based Backend Selection
 
 At startup (`ComputeDevice::discover()`), the engine probes available devices and builds a `DeviceCapabilityProfile`:
-```
+
+```text
 DeviceCapabilityProfile {
     backend_kind: Cpu | Cuda | Hip | Vulkan | Metal,
     device_name: String,
@@ -33,6 +34,7 @@ DeviceCapabilityProfile {
 ```
 
 ### Dispatch Decision Rules
+
 1. **FP64 Gate:** Never dispatch an FP64-required kernel to a backend where `supports_fp64 == false` (e.g., Metal or Vulkan without `VK_KHR_shader_float64` / `shaderFloat64`).
 2. **Roofline / Break-Even Gate:** For small molecules ($N_{\text{basis}} < 150$) or throttled 1:64 consumer GPUs (like RTX 3050 Laptop 4 GiB), a micro-benchmark or cost model compares estimated CPU time vs. GPU compute + host↔device copy time. If CPU wins, **auto-select CPU** (user can override via `--force-gpu` for testing/benchmarking).
 3. **VRAM Budget Gate:** Query free VRAM before allocation. If density fitting $(P|\mu\nu)$ or ERI buffers exceed `0.8 * free_vram`, automatically tile into VRAM batches or fall back to out-of-core / CPU.

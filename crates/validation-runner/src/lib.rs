@@ -739,7 +739,7 @@ pub fn write_report_md(root: &Path, results: &[RowResult]) -> Result<(), String>
     let _ = writeln!(out, "# OpenQC Validation Report\n");
     let _ = writeln!(
         out,
-        "| ID | Feature | Molecule | Basis (`conv`) | Property | Reference | OpenQC | `|diff|` | Tol | Status |"
+        "| ID | Feature | Molecule | Basis (`conv`) | Property | Reference | OpenQC | `\\|diff\\|` | Tol | Status |"
     );
     let _ = writeln!(out, "|---|---|---|---|---|---|---|---|---|---|");
     for r in results {
@@ -777,7 +777,7 @@ pub fn render_readme_table(results: &[RowResult]) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "| Feature / Method | Tested Molecule, Basis & Quantity | `|diff|` | Tol | Status | Test / Source |"
+        "| Feature / Method | Tested Molecule, Basis & Quantity | `\\|diff\\|` | Tol | Status | Test / Source |"
     );
     let _ = writeln!(out, "|---|---|---|---|---|---|");
     for r in results {
@@ -1257,5 +1257,47 @@ mod tests {
             diff_openqc_ana < 1.0e-10,
             "OpenQC eigenvalues disagree with analytic: {diff_openqc_ana:.3e}"
         );
+    }
+
+    #[test]
+    fn validation_report_has_equal_table_columns() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let text = fs::read_to_string(root.join("validation/report.md"))
+            .expect("read validation/report.md");
+        let mut expected: Option<usize> = None;
+        for (idx, line) in text.lines().enumerate() {
+            let s = line.trim();
+            if !(s.starts_with('|') && s.ends_with('|')) {
+                expected = None;
+                continue;
+            }
+            let inner = &s[1..s.len() - 1];
+            let mut cols = 1usize;
+            let bytes = inner.as_bytes();
+            let mut i = 0usize;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == b'|' {
+                    cols += 1;
+                }
+                i += 1;
+            }
+            if let Some(exp) = expected {
+                assert_eq!(
+                    cols,
+                    exp,
+                    "validation/report.md:{} has {} columns, expected {}: {}",
+                    idx + 1,
+                    cols,
+                    exp,
+                    s
+                );
+            } else {
+                expected = Some(cols);
+            }
+        }
     }
 }

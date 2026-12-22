@@ -1,7 +1,7 @@
 # OpenQC Reproducible Benchmark & Hardware Report
 
-**Date:** 2026-11-30  
-**Release Binaries:** `target/release/openqc.exe` (`5,017,088` bytes), `target/release/openqc-gui.exe` (`18,428,928` bytes)  
+**Date:** 2026-11-30
+**Release Binaries:** `target/release/openqc.exe` (`5,017,088` bytes), `target/release/openqc-gui.exe` (`18,428,928` bytes)
 **Host Environment:** Windows 11 x64 (`10.0.26300.0`), AMD Ryzen 5 5600H (12 logical CPUs), NVIDIA GeForce RTX 3050 Laptop GPU (`sm_86`, GA107, 16 SMs, 4095 MiB VRAM, CUDA 13.5 UMD), AMD Radeon(TM) Graphics iGPU (Vulkan 1.3.260, `FP64: false`)
 
 ---

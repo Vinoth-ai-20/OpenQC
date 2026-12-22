@@ -4,7 +4,7 @@
 
 # OpenQC
 
-**Independent, Open-Source, Pure-Rust Quantum Chemistry Computational Engine (`v0.2.0`, `MIT OR Apache-2.0`)**
+**Independent, Open-Source, Pure-Rust Quantum Chemistry Computational Engine (`v<!-- version -->0.2.1<!-- /version -->`, `MIT OR Apache-2.0`)**
 
 | Component | Icon |
 |---|---|
@@ -30,6 +30,7 @@ OpenQC is an independent implementation based on published literature and open-s
 ## Install & Run
 
 ### From Release Archives
+
 Download the pre-release archive for your platform, verify `SHA256SUMS.txt`, and extract `openqc` and `openqc-gui`:
 
 ```bash
@@ -73,7 +74,7 @@ cargo test --workspace --locked
 ## Method Validation Status
 
 <!-- VALIDATION_TABLE_START -->
-| Feature / Method | Tested Molecule, Basis & Quantity | `|diff|` | Tol | Status | Test / Source |
+| Feature / Method | Tested Molecule, Basis & Quantity | `\|diff\|` | Tol | Status | Test / Source |
 |---|---|---|---|---|---|
 | `RHF` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.407e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_631gd`) |
 | `RHF` | `benzene` / `STO-3G` (`cartesian`) `energy_ha` | `6.565e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`benzene_rhf_sto3g`) |
@@ -124,31 +125,30 @@ cargo test --workspace --locked
 
 ## Performance
 
-### CI Comparison vs PySCF (4 threads, matched settings)
+### CI Comparison vs PySCF (Commit `33010f6`, 4 Threads, Matched Settings)
 
-OpenQC's `B3LYP` results vs PySCF vary strongly by runner CPU:
-- **AMD EPYC 9V74 (Azure):** `B3LYP` is **`1.6×` to `2.2×` faster** than PySCF.
-- **Intel Xeon 6975P-C (AWS, KVM):** `B3LYP` is **`1.2×` to `1.7×` slower** than PySCF.
-- **`RHF`:** **`1.7×` to `2.8×` slower** than PySCF.
-- **Status:** The Intel Xeon slowdown (specifically in `libm`-heavy stages: XC evaluation, AO values on grid, and XC gradient) is **under investigation**. Diagnostic tools (`--runtime-probe`, `OPENQC_XC_STATS=1`, `OPENQC_FTZ=1`, `OPENQC_RHO_CUTOFF`, and `runtime-diagnostics.yml`) have been added.
+Matched settings: conventional (non-density-fitted) integrals, unpruned `(99, 590)` Becke-Treutler-Lebedev grids, `4` threads, `%mem=8GB`, matched SCF convergence tolerances, 3 interleaved repeats (median reported).
 
-**Matched settings:** conventional (non-density-fitted) integrals, unpruned `(99, 590)` Becke-Lebedev grids, `4` threads, matched SCF convergence tolerances (`|dE| < 1e-9 Eh` and gradient/commutator criteria), and 3 repeats (median reported).
+| Case | OpenQC / PySCF Ratio (`Xeon 6975P-C` / `EPYC 7763`) | Summary |
+|---|---|---|
+| `B3LYP` SP | `0.16` to `0.24` | OpenQC is `4.2×` to `6.2×` faster than PySCF |
+| `B3LYP` Force | `0.29` to `0.59` | OpenQC is `1.7×` to `3.4×` faster than PySCF |
+| `benzene` `RHF` SP | `1.29` to `1.86` | Conventional integrals |
+| `water` `RHF` Freq | `1.58` to `1.75` | Finite-difference Hessian |
 
-### Laptop Benchmark (Single Consumer Machine)
+See [docs/PERFORMANCE.md](docs/PERFORMANCE.md), [benchmarks/REPORT.md](benchmarks/REPORT.md), and [benchmarks/OPTIMIZATION_LOG.md](benchmarks/OPTIMIZATION_LOG.md) for methodology, calibration guard, and laptop benchmarks. On memory-constrained systems where the ERI or AO-on-grid cache exceeds the runtime budget, OpenQC falls back cleanly to direct J/K and recomputed AOs (`~2.2–3.3×` slower on 2-monomer glycine clusters, matching energies to `≤ 3.1e-12 Eh`).
 
-Latest valid clean-tree laptop benchmark (`vinoth-lenovo-ideapad-2026-12-16-e6dcbaa.json`, `AMD Ryzen 5 5600H` 6C/12T, 31.6 GiB RAM, Windows 11, 1 warm-up + 3 measured runs, median reported; see [benchmarks/REPORT.md](benchmarks/REPORT.md) and [benchmarks/OPTIMIZATION_LOG.md](benchmarks/OPTIMIZATION_LOG.md)):
+---
 
-| Case (12 threads, CPU) | Baseline `873d8f3` (s) | Current `e6dcbaa` (s) | Speedup |
-|---|---:|---:|---:|
-| `water_rhf_sp` (RHF/6-31G(d)) | `2.1075` | `0.0440` | `47.9×` |
-| `benzene_rhf_sp` (RHF/6-31G(d)) | `35.6266` | `1.1522` | `30.9×` |
-| `benzene_b3lyp_sp` (B3LYP/6-31G(d)) | `44.1407` | `6.0481` | `7.3×` |
-| `benzene_b3lyp_force` (B3LYP/6-31G(d)) | `58.8860` | `10.8455` | `5.4×` |
-| `water_rhf_freq` (RHF/6-31G(d)) | `4.5832` | `0.3119` | `14.7×` |
-| `glycine_b3lyp_sp` (B3LYP/6-31G(d)) | — | `4.7477` | — |
-| `glycine_b3lyp_force` (B3LYP/6-31G(d)) | — | `7.4371` | — |
+## Documentation & Environment Variables
 
-On memory-constrained systems where the in-core ERI cache or AO-on-grid cache exceeds the runtime budget, OpenQC falls back cleanly to direct J/K and recomputed AOs (`~2.2–3.3×` slower on 2-monomer glycine clusters, matching energies to `≤ 3.1e-12 Eh`).
+- [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — CLI usage, input decks, outputs, cancellation, and memory behavior
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Crate map, SCF flow, ERI/AO caches, AVX2 dispatch, and convergence criteria
+- [docs/ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md) — Every `OPENQC_*` variable and CLI flag with defaults
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — Benchmark methodology, calibration guard, and CI comparisons
+- [docs/VALIDATION.md](docs/VALIDATION.md) — Validation matrix, sync gates, and reference regeneration
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — Standing engineering rules (`S1`–`S4`) and CI jobs
+- [DIAGNOSTICS.md](DIAGNOSTICS.md) — Why `OPENQC_FTZ` and `OPENQC_RHO_CUTOFF` remain default off
 
 ---
 

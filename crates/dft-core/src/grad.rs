@@ -97,7 +97,7 @@ pub fn xc_gradient_contraction_with_threshold(
         }
     }
 
-    let shell_tuples: Vec<Vec<[u8; 3]>> = basis
+    let _shell_tuples: Vec<Vec<[u8; 3]>> = basis
         .shells
         .iter()
         .map(|s| cartesian_tuples(s.angular_momentum.0))
@@ -190,6 +190,21 @@ pub fn xc_gradient_contraction_with_threshold(
         }
     }
 
+    let precomp_shells: Vec<PrecompGradShell> = basis
+        .shells
+        .iter()
+        .map(PrecompGradShell::from_shell)
+        .collect();
+    let use_avx2 = {
+        #[cfg(target_arch = "x86_64")]
+        {
+            crate::ks::has_avx2_fma()
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            false
+        }
+    };
     let final_scratch = grid
         .points
         .par_chunks(chunk_size)
@@ -281,44 +296,69 @@ pub fn xc_gradient_contraction_with_threshold(
                 }
 
                 // 1) Evaluate AO values, gradients, and (if GGA/mGGA) Hessians over the batch
-                for (ip, pt) in chunk.iter().enumerate() {
-                    let row = ip * m..(ip + 1) * m;
-                    let (hxx_s, hyy_s, hzz_s, hxy_s, hxz_s, hyz_s) = if is_gga {
-                        (
-                            &mut sc.hxx_mat[row.clone()],
-                            &mut sc.hyy_mat[row.clone()],
-                            &mut sc.hzz_mat[row.clone()],
-                            &mut sc.hxy_mat[row.clone()],
-                            &mut sc.hxz_mat[row.clone()],
-                            &mut sc.hyz_mat[row.clone()],
-                        )
-                    } else {
-                        (
-                            &mut [][..],
-                            &mut [][..],
-                            &mut [][..],
-                            &mut [][..],
-                            &mut [][..],
-                            &mut [][..],
-                        )
-                    };
-                    eval_ao_val_grad_hess(
-                        pt.coords_bohr,
-                        basis,
+                #[cfg(target_arch = "x86_64")]
+                if use_avx2 {
+                    // SAFETY: `crate::ks::has_avx2_fma()` verified `avx2` and `fma` CPU features.
+                    unsafe {
+                        eval_batch_ao_val_grad_hess_avx2(
+                            chunk,
+                            &precomp_shells,
+                            &sph_mats,
+                            &active_shells,
+                            is_gga,
+                            m,
+                            &mut sc.phi_mat,
+                            &mut sc.gx_mat,
+                            &mut sc.gy_mat,
+                            &mut sc.gz_mat,
+                            &mut sc.hxx_mat,
+                            &mut sc.hyy_mat,
+                            &mut sc.hzz_mat,
+                            &mut sc.hxy_mat,
+                            &mut sc.hxz_mat,
+                            &mut sc.hyz_mat,
+                        );
+                    }
+                } else {
+                    eval_batch_ao_val_grad_hess_generic(
+                        chunk,
+                        &precomp_shells,
                         &sph_mats,
-                        &shell_tuples,
                         &active_shells,
                         is_gga,
-                        &mut sc.phi_mat[row.clone()],
-                        &mut sc.gx_mat[row.clone()],
-                        &mut sc.gy_mat[row.clone()],
-                        &mut sc.gz_mat[row],
-                        hxx_s,
-                        hyy_s,
-                        hzz_s,
-                        hxy_s,
-                        hxz_s,
-                        hyz_s,
+                        m,
+                        &mut sc.phi_mat,
+                        &mut sc.gx_mat,
+                        &mut sc.gy_mat,
+                        &mut sc.gz_mat,
+                        &mut sc.hxx_mat,
+                        &mut sc.hyy_mat,
+                        &mut sc.hzz_mat,
+                        &mut sc.hxy_mat,
+                        &mut sc.hxz_mat,
+                        &mut sc.hyz_mat,
+                    );
+                }
+                #[cfg(not(target_arch = "x86_64"))]
+                {
+                    let _ = use_avx2;
+                    eval_batch_ao_val_grad_hess_generic(
+                        chunk,
+                        &precomp_shells,
+                        &sph_mats,
+                        &active_shells,
+                        is_gga,
+                        m,
+                        &mut sc.phi_mat,
+                        &mut sc.gx_mat,
+                        &mut sc.gy_mat,
+                        &mut sc.gz_mat,
+                        &mut sc.hxx_mat,
+                        &mut sc.hyy_mat,
+                        &mut sc.hzz_mat,
+                        &mut sc.hxy_mat,
+                        &mut sc.hxz_mat,
+                        &mut sc.hyz_mat,
                     );
                 }
 
@@ -702,6 +742,578 @@ pub fn xc_gradient_contraction_with_threshold(
     final_scratch.g_local
 }
 
+struct PrecompGradPrim {
+    exp: f64,
+    two_exp: f64,
+    four_exp2: f64,
+    coeff_norm: Vec<f64>,
+    cn0: f64,
+    cn_off: f64,
+}
+
+struct PrecompGradShell {
+    center: [f64; 3],
+    am: u8,
+    nf: usize,
+    nc: usize,
+    tuples: Vec<[u8; 3]>,
+    prims: Vec<PrecompGradPrim>,
+    min_exp: f64,
+}
+
+impl PrecompGradShell {
+    fn from_shell(shell: &ContractedShell) -> Self {
+        let am = shell.angular_momentum.0;
+        let tuples = cartesian_tuples(am);
+        let nc = tuples.len();
+        let mut min_exp = f64::INFINITY;
+        let prims = shell
+            .primitives
+            .iter()
+            .map(|prim| {
+                min_exp = min_exp.min(prim.exponent);
+                let coeff_norm: Vec<f64> = tuples
+                    .iter()
+                    .map(|&[lx, ly, lz]| {
+                        prim.coefficient * cartesian_normalization(prim.exponent, lx, ly, lz)
+                    })
+                    .collect();
+                let cn0 = coeff_norm[0];
+                let cn_off = if am == 2 && nc == 6 {
+                    coeff_norm[1]
+                } else {
+                    cn0
+                };
+                let two_exp = 2.0 * prim.exponent;
+                PrecompGradPrim {
+                    exp: prim.exponent,
+                    two_exp,
+                    four_exp2: two_exp * two_exp,
+                    coeff_norm,
+                    cn0,
+                    cn_off,
+                }
+            })
+            .collect();
+        Self {
+            center: shell.center_bohr.0,
+            am,
+            nf: shell.n_functions(),
+            nc,
+            tuples,
+            prims,
+            min_exp,
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+#[allow(clippy::too_many_arguments)]
+unsafe fn eval_batch_ao_val_grad_hess_avx2(
+    chunk: &[crate::grid::GridPoint],
+    shells: &[PrecompGradShell],
+    sph_mats: &[Option<(usize, usize, Vec<f64>)>],
+    active_shells: &[usize],
+    need_hess: bool,
+    m: usize,
+    phi_mat: &mut [f64],
+    gx_mat: &mut [f64],
+    gy_mat: &mut [f64],
+    gz_mat: &mut [f64],
+    hxx_mat: &mut [f64],
+    hyy_mat: &mut [f64],
+    hzz_mat: &mut [f64],
+    hxy_mat: &mut [f64],
+    hxz_mat: &mut [f64],
+    hyz_mat: &mut [f64],
+) {
+    eval_batch_ao_val_grad_hess_generic(
+        chunk,
+        shells,
+        sph_mats,
+        active_shells,
+        need_hess,
+        m,
+        phi_mat,
+        gx_mat,
+        gy_mat,
+        gz_mat,
+        hxx_mat,
+        hyy_mat,
+        hzz_mat,
+        hxy_mat,
+        hxz_mat,
+        hyz_mat,
+    );
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn eval_batch_ao_val_grad_hess_generic(
+    chunk: &[crate::grid::GridPoint],
+    shells: &[PrecompGradShell],
+    sph_mats: &[Option<(usize, usize, Vec<f64>)>],
+    active_shells: &[usize],
+    need_hess: bool,
+    m: usize,
+    phi_mat: &mut [f64],
+    gx_mat: &mut [f64],
+    gy_mat: &mut [f64],
+    gz_mat: &mut [f64],
+    hxx_mat: &mut [f64],
+    hyy_mat: &mut [f64],
+    hzz_mat: &mut [f64],
+    hxy_mat: &mut [f64],
+    hxz_mat: &mut [f64],
+    hyz_mat: &mut [f64],
+) {
+    for (ip, pt) in chunk.iter().enumerate() {
+        let row = ip * m..(ip + 1) * m;
+        let (hxx_s, hyy_s, hzz_s, hxy_s, hxz_s, hyz_s) = if need_hess {
+            (
+                &mut hxx_mat[row.clone()],
+                &mut hyy_mat[row.clone()],
+                &mut hzz_mat[row.clone()],
+                &mut hxy_mat[row.clone()],
+                &mut hxz_mat[row.clone()],
+                &mut hyz_mat[row.clone()],
+            )
+        } else {
+            (
+                &mut [][..],
+                &mut [][..],
+                &mut [][..],
+                &mut [][..],
+                &mut [][..],
+                &mut [][..],
+            )
+        };
+        let mut off = 0_usize;
+        for &s_idx in active_shells {
+            let shell = &shells[s_idx];
+            let nf = shell.nf;
+            let (hxx_sh, hyy_sh, hzz_sh, hxy_sh, hxz_sh, hyz_sh) = if need_hess {
+                (
+                    &mut hxx_s[off..off + nf],
+                    &mut hyy_s[off..off + nf],
+                    &mut hzz_s[off..off + nf],
+                    &mut hxy_s[off..off + nf],
+                    &mut hxz_s[off..off + nf],
+                    &mut hyz_s[off..off + nf],
+                )
+            } else {
+                (
+                    &mut [][..],
+                    &mut [][..],
+                    &mut [][..],
+                    &mut [][..],
+                    &mut [][..],
+                    &mut [][..],
+                )
+            };
+            eval_shell_val_grad_hess_fast(
+                pt.coords_bohr,
+                shell,
+                sph_mats[s_idx].as_ref(),
+                need_hess,
+                &mut phi_mat[row.start + off..row.start + off + nf],
+                &mut gx_mat[row.start + off..row.start + off + nf],
+                &mut gy_mat[row.start + off..row.start + off + nf],
+                &mut gz_mat[row.start + off..row.start + off + nf],
+                hxx_sh,
+                hyy_sh,
+                hzz_sh,
+                hxy_sh,
+                hxz_sh,
+                hyz_sh,
+            );
+            off += nf;
+        }
+    }
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn eval_shell_val_grad_hess_fast(
+    r: [f64; 3],
+    shell: &PrecompGradShell,
+    sph: Option<&(usize, usize, Vec<f64>)>,
+    need_hess: bool,
+    phi_out: &mut [f64],
+    gx_out: &mut [f64],
+    gy_out: &mut [f64],
+    gz_out: &mut [f64],
+    hxx_out: &mut [f64],
+    hyy_out: &mut [f64],
+    hzz_out: &mut [f64],
+    hxy_out: &mut [f64],
+    hxz_out: &mut [f64],
+    hyz_out: &mut [f64],
+) {
+    let dx = r[0] - shell.center[0];
+    let dy = r[1] - shell.center[1];
+    let dz = r[2] - shell.center[2];
+    let r2 = dx * dx + dy * dy + dz * dz;
+
+    if shell.min_exp * r2 > 41.5 {
+        phi_out.fill(0.0);
+        gx_out.fill(0.0);
+        gy_out.fill(0.0);
+        gz_out.fill(0.0);
+        if need_hess {
+            hxx_out.fill(0.0);
+            hyy_out.fill(0.0);
+            hzz_out.fill(0.0);
+            hxy_out.fill(0.0);
+            hxz_out.fill(0.0);
+            hyz_out.fill(0.0);
+        }
+        return;
+    }
+
+    match shell.am {
+        0 => {
+            let (mut s0, mut s1, mut s2) = (0.0_f64, 0.0_f64, 0.0_f64);
+            for prim in &shell.prims {
+                let e = (-prim.exp * r2).exp();
+                if e < 1.0e-18 {
+                    continue;
+                }
+                let w = prim.cn0 * e;
+                s0 += w;
+                s1 -= prim.two_exp * w;
+                if need_hess {
+                    s2 += prim.four_exp2 * w;
+                }
+            }
+            phi_out[0] = s0;
+            gx_out[0] = s1 * dx;
+            gy_out[0] = s1 * dy;
+            gz_out[0] = s1 * dz;
+            if need_hess {
+                hxx_out[0] = s1 + s2 * dx * dx;
+                hyy_out[0] = s1 + s2 * dy * dy;
+                hzz_out[0] = s1 + s2 * dz * dz;
+                hxy_out[0] = s2 * dx * dy;
+                hxz_out[0] = s2 * dx * dz;
+                hyz_out[0] = s2 * dy * dz;
+            }
+            return;
+        }
+        1 => {
+            let (mut s0, mut s1, mut s2) = (0.0_f64, 0.0_f64, 0.0_f64);
+            for prim in &shell.prims {
+                let e = (-prim.exp * r2).exp();
+                if e < 1.0e-18 {
+                    continue;
+                }
+                let w = prim.cn0 * e;
+                s0 += w;
+                s1 -= prim.two_exp * w;
+                if need_hess {
+                    s2 += prim.four_exp2 * w;
+                }
+            }
+            phi_out[0] = dx * s0;
+            phi_out[1] = dy * s0;
+            phi_out[2] = dz * s0;
+            let xy = dx * dy;
+            let xz = dx * dz;
+            let yz = dy * dz;
+            let xx = dx * dx;
+            let yy = dy * dy;
+            let zz = dz * dz;
+            gx_out[0] = s0 + xx * s1;
+            gx_out[1] = xy * s1;
+            gx_out[2] = xz * s1;
+            gy_out[0] = xy * s1;
+            gy_out[1] = s0 + yy * s1;
+            gy_out[2] = yz * s1;
+            gz_out[0] = xz * s1;
+            gz_out[1] = yz * s1;
+            gz_out[2] = s0 + zz * s1;
+            if need_hess {
+                let xyz_s2 = xy * dz * s2;
+                let xs1 = dx * s1;
+                let ys1 = dy * s1;
+                let zs1 = dz * s1;
+                let xxs2 = xx * s2;
+                let yys2 = yy * s2;
+                let zzs2 = zz * s2;
+                // p_x
+                hxx_out[0] = 3.0 * xs1 + dx * xxs2;
+                hyy_out[0] = xs1 + dx * yys2;
+                hzz_out[0] = xs1 + dx * zzs2;
+                hxy_out[0] = ys1 + dy * xxs2;
+                hxz_out[0] = zs1 + dz * xxs2;
+                hyz_out[0] = xyz_s2;
+                // p_y
+                hxx_out[1] = ys1 + dy * xxs2;
+                hyy_out[1] = 3.0 * ys1 + dy * yys2;
+                hzz_out[1] = ys1 + dy * zzs2;
+                hxy_out[1] = xs1 + dx * yys2;
+                hxz_out[1] = xyz_s2;
+                hyz_out[1] = zs1 + dz * yys2;
+                // p_z
+                hxx_out[2] = zs1 + dz * xxs2;
+                hyy_out[2] = zs1 + dz * yys2;
+                hzz_out[2] = 3.0 * zs1 + dz * zzs2;
+                hxy_out[2] = xyz_s2;
+                hxz_out[2] = xs1 + dx * zzs2;
+                hyz_out[2] = ys1 + dy * zzs2;
+            }
+            return;
+        }
+        2 if shell.nc == 6 => {
+            let (mut s0d, mut s1d, mut s2d) = (0.0_f64, 0.0_f64, 0.0_f64);
+            let (mut s0o, mut s1o, mut s2o) = (0.0_f64, 0.0_f64, 0.0_f64);
+            for prim in &shell.prims {
+                let e = (-prim.exp * r2).exp();
+                if e < 1.0e-18 {
+                    continue;
+                }
+                let wd = prim.cn0 * e;
+                let wo = prim.cn_off * e;
+                s0d += wd;
+                s1d -= prim.two_exp * wd;
+                s0o += wo;
+                s1o -= prim.two_exp * wo;
+                if need_hess {
+                    s2d += prim.four_exp2 * wd;
+                    s2o += prim.four_exp2 * wo;
+                }
+            }
+            let xx = dx * dx;
+            let xy = dx * dy;
+            let xz = dx * dz;
+            let yy = dy * dy;
+            let yz = dy * dz;
+            let zz = dz * dz;
+            let c_val = [xx * s0d, xy * s0o, xz * s0o, yy * s0d, yz * s0o, zz * s0d];
+            let c_gx = [
+                2.0 * dx * s0d + xx * dx * s1d,
+                dy * s0o + xy * dx * s1o,
+                dz * s0o + xz * dx * s1o,
+                yy * dx * s1d,
+                yz * dx * s1o,
+                zz * dx * s1d,
+            ];
+            let c_gy = [
+                xx * dy * s1d,
+                dx * s0o + xy * dy * s1o,
+                xz * dy * s1o,
+                2.0 * dy * s0d + yy * dy * s1d,
+                dz * s0o + yz * dy * s1o,
+                zz * dy * s1d,
+            ];
+            let c_gz = [
+                xx * dz * s1d,
+                xy * dz * s1o,
+                dx * s0o + xz * dz * s1o,
+                yy * dz * s1d,
+                dy * s0o + yz * dz * s1o,
+                2.0 * dz * s0d + zz * dz * s1d,
+            ];
+            let (c_hxx, c_hyy, c_hzz, c_hxy, c_hxz, c_hyz) = if need_hess {
+                (
+                    [
+                        2.0 * s0d + 5.0 * xx * s1d + xx * xx * s2d,
+                        3.0 * xy * s1o + xy * xx * s2o,
+                        3.0 * xz * s1o + xz * xx * s2o,
+                        yy * s1d + yy * xx * s2d,
+                        yz * s1o + yz * xx * s2o,
+                        zz * s1d + zz * xx * s2d,
+                    ],
+                    [
+                        xx * s1d + xx * yy * s2d,
+                        3.0 * xy * s1o + xy * yy * s2o,
+                        xz * s1o + xz * yy * s2o,
+                        2.0 * s0d + 5.0 * yy * s1d + yy * yy * s2d,
+                        3.0 * yz * s1o + yz * yy * s2o,
+                        zz * s1d + zz * yy * s2d,
+                    ],
+                    [
+                        xx * s1d + xx * zz * s2d,
+                        xy * s1o + xy * zz * s2o,
+                        3.0 * xz * s1o + xz * zz * s2o,
+                        yy * s1d + yy * zz * s2d,
+                        3.0 * yz * s1o + yz * zz * s2o,
+                        2.0 * s0d + 5.0 * zz * s1d + zz * zz * s2d,
+                    ],
+                    [
+                        2.0 * xy * s1d + xx * xy * s2d,
+                        s0o + (xx + yy) * s1o + xy * xy * s2o,
+                        yz * s1o + xz * xy * s2o,
+                        2.0 * xy * s1d + yy * xy * s2d,
+                        xz * s1o + yz * xy * s2o,
+                        zz * xy * s2d,
+                    ],
+                    [
+                        2.0 * xz * s1d + xx * xz * s2d,
+                        yz * s1o + xy * xz * s2o,
+                        s0o + (xx + zz) * s1o + xz * xz * s2o,
+                        yy * xz * s2d,
+                        xy * s1o + yz * xz * s2o,
+                        2.0 * xz * s1d + zz * xz * s2d,
+                    ],
+                    [
+                        xx * yz * s2d,
+                        xz * s1o + xy * yz * s2o,
+                        xy * s1o + xz * yz * s2o,
+                        2.0 * yz * s1d + yy * yz * s2d,
+                        s0o + (yy + zz) * s1o + yz * yz * s2o,
+                        2.0 * yz * s1d + zz * yz * s2d,
+                    ],
+                )
+            } else {
+                ([0.0; 6], [0.0; 6], [0.0; 6], [0.0; 6], [0.0; 6], [0.0; 6])
+            };
+            if let Some((n_sph, _, mat)) = sph {
+                for i in 0..*n_sph {
+                    let row = &mat[i * 6..i * 6 + 6];
+                    let (mut v, mut gx, mut gy, mut gz) = (0.0, 0.0, 0.0, 0.0);
+                    let (mut xx, mut yy, mut zz, mut xy, mut xz, mut yz) =
+                        (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+                    for j in 0..6 {
+                        let m = row[j];
+                        if m == 0.0 {
+                            continue;
+                        }
+                        v += m * c_val[j];
+                        gx += m * c_gx[j];
+                        gy += m * c_gy[j];
+                        gz += m * c_gz[j];
+                        if need_hess {
+                            xx += m * c_hxx[j];
+                            yy += m * c_hyy[j];
+                            zz += m * c_hzz[j];
+                            xy += m * c_hxy[j];
+                            xz += m * c_hxz[j];
+                            yz += m * c_hyz[j];
+                        }
+                    }
+                    phi_out[i] = v;
+                    gx_out[i] = gx;
+                    gy_out[i] = gy;
+                    gz_out[i] = gz;
+                    if need_hess {
+                        hxx_out[i] = xx;
+                        hyy_out[i] = yy;
+                        hzz_out[i] = zz;
+                        hxy_out[i] = xy;
+                        hxz_out[i] = xz;
+                        hyz_out[i] = yz;
+                    }
+                }
+            } else {
+                phi_out.copy_from_slice(&c_val);
+                gx_out.copy_from_slice(&c_gx);
+                gy_out.copy_from_slice(&c_gy);
+                gz_out.copy_from_slice(&c_gz);
+                if need_hess {
+                    hxx_out.copy_from_slice(&c_hxx);
+                    hyy_out.copy_from_slice(&c_hyy);
+                    hzz_out.copy_from_slice(&c_hzz);
+                    hxy_out.copy_from_slice(&c_hxy);
+                    hxz_out.copy_from_slice(&c_hxz);
+                    hyz_out.copy_from_slice(&c_hyz);
+                }
+            }
+            return;
+        }
+        _ => {}
+    }
+
+    let nc = shell.nc;
+    debug_assert!(nc <= 28, "shell angular momentum exceeds stack buffer");
+    let mut c_val = [0.0_f64; 28];
+    let mut c_gx = [0.0_f64; 28];
+    let mut c_gy = [0.0_f64; 28];
+    let mut c_gz = [0.0_f64; 28];
+    let mut c_hxx = [0.0_f64; 28];
+    let mut c_hyy = [0.0_f64; 28];
+    let mut c_hzz = [0.0_f64; 28];
+    let mut c_hxy = [0.0_f64; 28];
+    let mut c_hxz = [0.0_f64; 28];
+    let mut c_hyz = [0.0_f64; 28];
+    for prim in &shell.prims {
+        let exp_val = (-prim.exp * r2).exp();
+        if exp_val < 1.0e-18 {
+            continue;
+        }
+        for (ic, &[lx, ly, lz]) in shell.tuples.iter().enumerate() {
+            let w = prim.coeff_norm[ic] * exp_val;
+            let (px, dpx, hpx) = poly_1d_012(dx, lx, prim.two_exp, need_hess);
+            let (py, dpy, hpy) = poly_1d_012(dy, ly, prim.two_exp, need_hess);
+            let (pz, dpz, hpz) = poly_1d_012(dz, lz, prim.two_exp, need_hess);
+            c_val[ic] += w * px * py * pz;
+            c_gx[ic] += w * dpx * py * pz;
+            c_gy[ic] += w * px * dpy * pz;
+            c_gz[ic] += w * px * py * dpz;
+            if need_hess {
+                c_hxx[ic] += w * hpx * py * pz;
+                c_hyy[ic] += w * px * hpy * pz;
+                c_hzz[ic] += w * px * py * hpz;
+                c_hxy[ic] += w * dpx * dpy * pz;
+                c_hxz[ic] += w * dpx * py * dpz;
+                c_hyz[ic] += w * px * dpy * dpz;
+            }
+        }
+    }
+    if let Some((n_sph, _, mat)) = sph {
+        for i in 0..*n_sph {
+            let mut v = 0.0;
+            let (mut gx, mut gy, mut gz) = (0.0, 0.0, 0.0);
+            let (mut xx, mut yy, mut zz, mut xy, mut xz, mut yz) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+            for j in 0..nc {
+                let m = mat[i * nc + j];
+                if m == 0.0 {
+                    continue;
+                }
+                v += m * c_val[j];
+                gx += m * c_gx[j];
+                gy += m * c_gy[j];
+                gz += m * c_gz[j];
+                if need_hess {
+                    xx += m * c_hxx[j];
+                    yy += m * c_hyy[j];
+                    zz += m * c_hzz[j];
+                    xy += m * c_hxy[j];
+                    xz += m * c_hxz[j];
+                    yz += m * c_hyz[j];
+                }
+            }
+            phi_out[i] = v;
+            gx_out[i] = gx;
+            gy_out[i] = gy;
+            gz_out[i] = gz;
+            if need_hess {
+                hxx_out[i] = xx;
+                hyy_out[i] = yy;
+                hzz_out[i] = zz;
+                hxy_out[i] = xy;
+                hxz_out[i] = xz;
+                hyz_out[i] = yz;
+            }
+        }
+    } else {
+        phi_out.copy_from_slice(&c_val[..nc]);
+        gx_out.copy_from_slice(&c_gx[..nc]);
+        gy_out.copy_from_slice(&c_gy[..nc]);
+        gz_out.copy_from_slice(&c_gz[..nc]);
+        if need_hess {
+            hxx_out.copy_from_slice(&c_hxx[..nc]);
+            hyy_out.copy_from_slice(&c_hyy[..nc]);
+            hzz_out.copy_from_slice(&c_hzz[..nc]);
+            hxy_out.copy_from_slice(&c_hxy[..nc]);
+            hxz_out.copy_from_slice(&c_hxz[..nc]);
+            hyz_out.copy_from_slice(&c_hyz[..nc]);
+        }
+    }
+}
+
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn eval_ao_val_grad_hess(
     r: [f64; 3],
@@ -788,6 +1400,7 @@ fn poly_1d_012(u: f64, l: u8, two_a: f64, need_second: bool) -> (f64, f64, f64) 
     (f0, df1, d2f)
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn eval_shell_val_grad_hess(
     r: [f64; 3],
@@ -1174,6 +1787,178 @@ mod step_k_xc_grad_tests {
                 max_diff < 1.0e-10,
                 "{label} XC grad screened vs unscreened diff {max_diff:.3e}"
             );
+        }
+    }
+
+    #[test]
+    fn step_ac_grad_ao_hess_parity_including_spherical() {
+        let mk = |atoms: &[(&str, f64, f64, f64)], mult: u16| {
+            let out = atoms
+                .iter()
+                .map(|&(s, x, y, z)| {
+                    Atom::from_angstrom(Element::from_symbol(s).expect("el"), [x, y, z])
+                })
+                .collect();
+            Molecule::new("test", out, Charge(0), SpinMultiplicity(mult)).expect("mol")
+        };
+        let water = mk(
+            &[
+                ("O", 0.0, 0.0, 0.1173),
+                ("H", 0.0, 0.7572, -0.4692),
+                ("H", 0.0, -0.7572, -0.4692),
+            ],
+            1,
+        );
+        let ch3 = mk(
+            &[
+                ("C", 0.0, 0.0, 0.0),
+                ("H", 1.079, 0.0, 0.0),
+                ("H", -0.5395, 0.9344, 0.0),
+                ("H", -0.5395, -0.9344, 0.0),
+            ],
+            2,
+        );
+        let glycine = mk(
+            &[
+                ("H", 0.1622, -1.0628, 1.5533),
+                ("C", 0.3567, -0.0905, 1.0501),
+                ("H", -0.0181, 0.6975, 1.7355),
+                ("N", 1.7875, 0.1811, 0.7976),
+                ("H", 2.2858, 0.1158, 1.6592),
+                ("H", 2.1579, -0.4801, 0.1480),
+                ("C", -0.4086, -0.0874, -0.2553),
+                ("O", -0.1765, -0.7075, -1.2773),
+                ("O", -1.5162, 0.6883, -0.2681),
+                ("H", -1.9411, 0.6382, -1.1188),
+            ],
+            1,
+        );
+        let co = mk(&[("C", 0.0, 0.0, 0.0), ("O", 0.0, 0.0, 1.128)], 1);
+        let pts = [
+            [0.1, -0.2, 0.3],
+            [0.8, 0.5, -0.4],
+            [-1.3, 0.9, 1.1],
+            [2.2, -1.7, 0.6],
+            [0.0, 0.0, 4.5],
+        ];
+        for (label, mol, bname) in [
+            ("water", &water, "6-31G(d)"),
+            ("ch3", &ch3, "6-31G(d)"),
+            ("glycine", &glycine, "6-31G(d)"),
+            ("co_def2svp", &co, "def2-SVP"),
+        ] {
+            let basis = basis_sets::load_builtin_basis(bname, mol, None).expect("basis");
+            let sph_mats: Vec<Option<(usize, usize, Vec<f64>)>> = basis
+                .shells
+                .iter()
+                .map(|s| {
+                    if s.is_spherical && s.angular_momentum.0 >= 2 {
+                        Some(cartesian_to_spherical_matrix(s.angular_momentum.0).expect("sph"))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            let shell_tuples: Vec<Vec<[u8; 3]>> = basis
+                .shells
+                .iter()
+                .map(|s| cartesian_tuples(s.angular_momentum.0))
+                .collect();
+            let precomp: Vec<PrecompGradShell> = basis
+                .shells
+                .iter()
+                .map(PrecompGradShell::from_shell)
+                .collect();
+            let active_shells: Vec<usize> = (0..basis.shells.len()).collect();
+            let n = basis.n_basis();
+            let gpts: Vec<crate::grid::GridPoint> = pts
+                .iter()
+                .map(|&c| crate::grid::GridPoint {
+                    coords_bohr: c,
+                    weight: 1.0,
+                    parent_atom: 0,
+                })
+                .collect();
+            let p = gpts.len();
+            let mut phi_n = vec![0.0; p * n];
+            let mut gx_n = vec![0.0; p * n];
+            let mut gy_n = vec![0.0; p * n];
+            let mut gz_n = vec![0.0; p * n];
+            let mut hxx_n = vec![0.0; p * n];
+            let mut hyy_n = vec![0.0; p * n];
+            let mut hzz_n = vec![0.0; p * n];
+            let mut hxy_n = vec![0.0; p * n];
+            let mut hxz_n = vec![0.0; p * n];
+            let mut hyz_n = vec![0.0; p * n];
+            eval_batch_ao_val_grad_hess_generic(
+                &gpts,
+                &precomp,
+                &sph_mats,
+                &active_shells,
+                true,
+                n,
+                &mut phi_n,
+                &mut gx_n,
+                &mut gy_n,
+                &mut gz_n,
+                &mut hxx_n,
+                &mut hyy_n,
+                &mut hzz_n,
+                &mut hxy_n,
+                &mut hxz_n,
+                &mut hyz_n,
+            );
+            let mut phi_r = vec![0.0; n];
+            let mut gx_r = vec![0.0; n];
+            let mut gy_r = vec![0.0; n];
+            let mut gz_r = vec![0.0; n];
+            let mut hxx_r = vec![0.0; n];
+            let mut hyy_r = vec![0.0; n];
+            let mut hzz_r = vec![0.0; n];
+            let mut hxy_r = vec![0.0; n];
+            let mut hxz_r = vec![0.0; n];
+            let mut hyz_r = vec![0.0; n];
+            for (ip, pt) in gpts.iter().enumerate() {
+                eval_ao_val_grad_hess(
+                    pt.coords_bohr,
+                    &basis,
+                    &sph_mats,
+                    &shell_tuples,
+                    &active_shells,
+                    true,
+                    &mut phi_r,
+                    &mut gx_r,
+                    &mut gy_r,
+                    &mut gz_r,
+                    &mut hxx_r,
+                    &mut hyy_r,
+                    &mut hzz_r,
+                    &mut hxy_r,
+                    &mut hxz_r,
+                    &mut hyz_r,
+                );
+                let row = ip * n..(ip + 1) * n;
+                for (tag, a, b) in [
+                    ("phi", &phi_n[row.clone()], &phi_r[..]),
+                    ("gx", &gx_n[row.clone()], &gx_r[..]),
+                    ("gy", &gy_n[row.clone()], &gy_r[..]),
+                    ("gz", &gz_n[row.clone()], &gz_r[..]),
+                    ("hxx", &hxx_n[row.clone()], &hxx_r[..]),
+                    ("hyy", &hyy_n[row.clone()], &hyy_r[..]),
+                    ("hzz", &hzz_n[row.clone()], &hzz_r[..]),
+                    ("hxy", &hxy_n[row.clone()], &hxy_r[..]),
+                    ("hxz", &hxz_n[row.clone()], &hxz_r[..]),
+                    ("hyz", &hyz_n[row], &hyz_r[..]),
+                ] {
+                    for (&vn, &vr) in a.iter().zip(b.iter()) {
+                        let rel = (vn - vr).abs() / vr.abs().max(1.0);
+                        assert!(
+                            rel <= 1.0e-12,
+                            "{label} {tag} pt={ip} rel={rel:.3e} > 1e-12 (new={vn}, ref={vr})"
+                        );
+                    }
+                }
+            }
         }
     }
 }

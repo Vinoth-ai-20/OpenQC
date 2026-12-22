@@ -29,7 +29,27 @@ fn find_rc_exe() -> Option<PathBuf> {
     None
 }
 
+fn emit_git_hash() {
+    let hash = Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_string());
+    let dirty = Command::new("git")
+        .args(["status", "--porcelain"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .is_some_and(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty());
+    let full = if dirty { format!("{hash}+dirty") } else { hash };
+    println!("cargo:rustc-env=OPENQC_GIT_HASH={full}");
+}
+
 fn main() {
+    emit_git_hash();
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let ico_path = manifest_dir.join("../../icons/openqc-cli.ico");
     println!("cargo:rerun-if-changed={}", ico_path.display());

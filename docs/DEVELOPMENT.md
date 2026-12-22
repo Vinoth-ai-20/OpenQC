@@ -1,0 +1,75 @@
+# Development Guide and Standing Rules
+
+This document defines the standing engineering rules (`S1`–`S4`) that govern all OpenQC commits, builds, tests, and documentation.
+
+## Standing Rules
+
+### S1. Version Per Commit (`0.2.N`)
+
+- The workspace version is `0.2.N`. Every commit increments `N` by one.
+- Run `python scripts/bump_version.py --note "<one line>" --section Added|Changed|Fixed` before committing.
+- The bump script updates `[workspace.package]` version and internal dependency versions in `Cargo.toml`, refreshes `Cargo.lock` offline (`cargo check --workspace --offline`), updates `CHANGELOG.md` (adds a new `## [0.2.N] - YYYY-MM-DD` section without editing older sections), updates any `<!-- version -->...<!-- /version -->` doc markers, and updates packaging files (`Info.plist`, `.desktop`, DEB fallbacks) when present.
+- All member crates inherit `version.workspace = true`.
+- Commit subjects start with `[v0.2.N]`. Never bump twice in one commit.
+- Binaries print `<name> 0.2.N (git <short-hash>[+dirty])` via `build.rs`.
+- `RELEASE_NOTES.md` stays version-neutral.
+- CI runs `scripts/check_version.py` and `scripts/test_version_scripts.py`.
+
+### S2. Markdown Standard
+
+- All `.md` files follow `markdownlint` defaults with line length (`MD013`) disabled:
+  - One H1 heading per file.
+  - Blank lines around headings, lists, tables, and fenced code blocks.
+  - Language identifier on every fenced code block.
+  - Consistent `-` unordered list markers.
+  - No trailing spaces, no literal tabs, final newline.
+  - Equal column count on every row of a table, escaping any literal pipe inside a cell as `\|`.
+- Configuration lives in `.markdownlint-cli2.jsonc`.
+- CI runs both `markdownlint-cli2` and `scripts/check_markdown.py`.
+
+### S3. Always Build Both Binaries
+
+- Every verification run builds both `openqc` and `openqc-gui` in release mode (`cargo build --release --locked --bin openqc --bin openqc-gui`) and smoke-tests:
+  - `openqc --version`
+  - `openqc-gui --version`
+- `cargo test -p openqc-gui` runs with the workspace tests.
+- CI includes a `build-gui` job (Linux with desktop dependencies, and Windows) running `cargo build --release --locked --workspace`.
+
+### S4. Numerical Integrity & Hard Rules
+
+- All 41 validation rows in `validation/matrix.toml` must pass.
+- No row's measured difference may shift by more than `1e-9`.
+- Never loosen a tolerance or edit a committed reference JSON.
+- The CPU execution path is the reference implementation; GPU acceleration is optional.
+- No C dependencies or custom allocator crates.
+- `unsafe` is restricted to architecture dispatch wrappers and MXCSR setup, each with a `// SAFETY:` comment.
+- One logical change per commit. Never push or tag automatically. Report anything not run.
+- Benchmark comparisons require passing the calibration guard in `benchmarks/generate_report.py`.
+
+## Verification Commands
+
+```bash
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --locked
+cargo build --release --locked --bin openqc --bin openqc-gui
+./target/release/openqc --version
+./target/release/openqc-gui --version
+cargo run --release --locked -p validation-runner -- --slow
+python3 scripts/check_version.py
+python3 scripts/check_docs.py
+python3 scripts/check_markdown.py
+```
+
+## CI Jobs (`.github/workflows/ci.yml`)
+
+| Job | Purpose |
+|---|---|
+| `rust-check` | `fmt`, `clippy -D warnings`, workspace tests, release build of `openqc` and `openqc-gui` |
+| `validation-matrix` | Python reference-conversion tests and release `validation-runner` fast matrix |
+| `deny-audit` | `cargo-deny` license, ban, and source audit |
+| `generic-no-avx2-tests` | `molecular-integrals` and `dft-core` tests with `OPENQC_NO_AVX2=1` |
+| `aarch64-check` | Cross-compilation `cargo check` for `aarch64-unknown-linux-gnu` |
+| `build-gui` | Full workspace release build + `--version` smoke tests on Linux and Windows |
+| `checks-python-and-docs` | `check_version.py`, `test_version_scripts.py`, `check_docs.py`, `check_markdown.py` |
+| `markdownlint` | `markdownlint-cli2` over all `.md` files |

@@ -27,12 +27,14 @@ $$\phi_\mu(\mathbf{r}) = \sum_{p=1}^K d_p \, N_{p}\, (x - A_x)^{l_x}(y - A_y)^{l
 ## 3. Molecular Integrals
 
 ### 3.1 One-Electron Integrals ($O(N^2)$ storage & compute)
+
 1. **Overlap matrix:** $S_{\mu\nu} = \int \phi_\mu(\mathbf{r}) \phi_\nu(\mathbf{r})\,d\mathbf{r}$
 2. **Kinetic energy matrix:** $T_{\mu\nu} = \int \phi_\mu(\mathbf{r}) \left(-\frac{1}{2}\nabla^2\right) \phi_\nu(\mathbf{r})\,d\mathbf{r}$
 3. **Nuclear attraction matrix:** $V_{\mu\nu}^{\text{nuc}} = -\sum_{A=1}^{N_{\text{atoms}}} Z_A \int \frac{\phi_\mu(\mathbf{r})\phi_\nu(\mathbf{r})}{|\mathbf{r}-\mathbf{R}_A|}\,d\mathbf{r}$
 4. **Core Hamiltonian:** $H^{\text{core}}_{\mu\nu} = T_{\mu\nu} + V_{\mu\nu}^{\text{nuc}}$
 
 ### 3.2 Two-Electron Repulsion Integrals (ERIs, $O(N^4)$ formal scaling)
+
 $$(\mu\nu|\lambda\sigma) = \iint \frac{\phi_\mu(\mathbf{r}_1)\phi_\nu(\mathbf{r}_1)\,\phi_\lambda(\mathbf{r}_2)\phi_\sigma(\mathbf{r}_2)}{|\mathbf{r}_1 - \mathbf{r}_2|}\,d\mathbf{r}_1\,d\mathbf{r}_2$$
 - **8-fold permutational symmetry:** $(\mu\nu|\lambda\sigma) = (\nu\mu|\lambda\sigma) = (\mu\nu|\sigma\lambda) = (\lambda\sigma|\mu\nu) = \dots$ reduces storage/compute by up to $8\times$.
 - **Schwarz Screening:** $|(\mu\nu|\lambda\sigma)| \le Q_{\mu\nu}\,Q_{\lambda\sigma}$ where $Q_{\mu\nu} = \sqrt{(\mu\nu|\mu\nu)}$. For large molecules, this reduces asymptotically evaluated shell quartets from $O(N^4)$ toward $O(N^2)$.
@@ -44,6 +46,7 @@ $$(\mu\nu|\lambda\sigma) = \iint \frac{\phi_\mu(\mathbf{r}_1)\phi_\nu(\mathbf{r}
 ## 4. Restricted & Unrestricted Hartree-Fock (RHF / UHF)
 
 ### 4.1 Governing Equations (Roothaan-Hall)
+
 For a closed-shell molecule with $N_{\text{occ}} = N_e / 2$ doubly occupied orbitals:
 - **Density Matrix:** $P_{\mu\nu} = 2 \sum_{i=1}^{N_{\text{occ}}} C_{\mu i} C_{\nu i}$
 - **Fock Matrix:**
@@ -56,11 +59,13 @@ For a closed-shell molecule with $N_{\text{occ}} = N_e / 2$ doubly occupied orbi
 - **DIIS Acceleration (Pulay):** Minimizes orbital gradient residual $e_k = F_k P_k S - S P_k F_k$ (in orthonormal basis $X^T e_k X$) as a linear combination of the last $m \le 8$ Fock matrices, dramatically stabilizing and accelerating SCF convergence.
 
 ### 4.2 UHF (Open-Shell)
+
 Uses separate spin densities $P^\alpha, P^\beta$ ($P = P^\alpha + P^\beta$), coupled via Coulomb $J[P^\alpha + P^\beta]$ and spin-pure exchange $K[P^\alpha], K[P^\beta]$:
 $$F^\alpha = H^{\text{core}} + J[P] - K[P^\alpha], \qquad F^\beta = H^{\text{core}} + J[P] - K[P^\beta]$$
 Reports spin expectation value $\langle \hat{S}^2 \rangle = S(S+1) + N_\beta - \operatorname{Tr}(P^\alpha S P^\beta S)$.
 
 ### 4.3 Complexity & Hardware Profile
+
 - **Data Dependencies:** Basis + geometry → 1e integrals → $X = S^{-1/2}$ → Initial guess (`Hcore` or SAD superposition of atomic densities) → SCF loop (Fock build $O(N^4)$ or $O(N^2)$ screened → DIIS → $O(N^3)$ eigensolve) → Properties.
 - **CPU Strategy:** `rayon` parallel shell-quartet Fock builds with thread-local Fock accumulators; `faer`/BLAS `dgemm` & `dsyevd`.
 - **GPU Strategy:** Offload $J/K$ contractions and dense $O(N^3)$ `dgemm`/eigensolve (only when $N$ is large enough to amortize PCIe transfer, and FP64 is supported).

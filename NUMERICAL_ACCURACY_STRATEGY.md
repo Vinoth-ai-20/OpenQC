@@ -20,7 +20,7 @@ In electronic structure theory, total energies of even small molecules are $-76\
 | **2e- ERI Schwarz Cutoff** | $10^{-12}$ (G16 default) | $10^{-14}$ | Configurable; never looser than $10^{-10}$ for gradients |
 | **Overlap Eigenvalue Threshold** | $\lambda_{\min}(S) \ge 10^{-7}$ | $10^{-6}$ (canonical ortho) | Drop linearly dependent combinations cleanly & warn user |
 | **SCF Energy Convergence ($\Delta E$)** | $10^{-8}\ E_h$ | $10^{-10}\ E_h$ | Paired with density convergence |
-| **SCF Density RMS ($\Delta P_{\text{rms}}$)** | $10^{-8}$ (G16 default) | $10^{-9}$ | Max $|\Delta P_{ij}| < 10^{-6}$ |
+| **SCF Density RMS ($\Delta P_{\text{rms}}$)** | $10^{-8}$ (G16 default) | $10^{-9}$ | Max $\|\Delta P_{ij}\| < 10^{-6}$ |
 | **DFT Electron Count ($\int \rho\,d\mathbf{r}$)** | Error $< 10^{-5}\ e^-$ | $< 10^{-6}\ e^-$ | Sanity-checks grid quality (`UltraFine` `(99,590)` default) |
 | **Analytical vs. Numerical Gradient** | $< 10^{-6}\ E_h / a_0$ | $< 10^{-7}\ E_h / a_0$ | Tested on every gradient kernel in CI |
 | **Geometry Opt Convergence** | Max F $< 4.5\times 10^{-4}$, RMS F $< 3.0\times 10^{-4}$ | `Tight`: $1.5\times 10^{-5}$ / $1.0\times 10^{-5}$ | Matches standard G16 `Opt` force/displacement thresholds |

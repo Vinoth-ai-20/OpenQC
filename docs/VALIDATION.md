@@ -1,0 +1,26 @@
+# OpenQC Validation
+
+## Validation Matrix
+
+All 41 rows are defined in `validation/matrix.toml` and compared against external reference JSONs in `validation/reference/*.json` by `crates/validation-runner`.
+
+```bash
+cargo test --release --locked -p validation-runner
+cargo run --release --locked -p validation-runner -- --slow
+```
+
+## Sync Gates
+
+The validation runner enforces three automated sync gates:
+
+- **README table sync:** Matches `validation/matrix.toml` between `<!-- VALIDATION_TABLE_START -->` and `<!-- VALIDATION_TABLE_END -->`.
+- **`EXPERIMENTAL_METHODS` registry:** Methods with any failing row and no passing row must remain in `EXPERIMENTAL_METHODS`.
+- **Supported-methods coverage & report integrity:** Every row in `validation/report.md` has equal column counts, and stale `known_mismatch` rows fail until promoted via `--promote --note "<text>"`.
+
+## Regenerating References
+
+Reference files are generated exclusively by `.github/workflows/regenerate-validation.yml` (`workflow_dispatch`, Ubuntu, PySCF + Psi4 from conda-forge) and never edited by hand. See [validation/README.md](../validation/README.md) for details on reference-side input verification (including the BSE-to-PySCF ECP layout unit tests).
+
+## Current `EXPERIMENTAL_METHODS`
+
+- `CCSD(T)`, `CASSCF`, `SMD`, `Anharmonic`, `Raman`, `IRC`, `QST2/QST3`, `ECP/GenECP`, `Excited states (CIS/TD-DFT)`, `HF NMR (common gauge origin, not GIAO)`, `NBO-style`.

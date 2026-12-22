@@ -33,6 +33,7 @@ All initial molecules must be run with **identical** Cartesian geometry (Bohr), 
 | **$\text{O}_2$ (Triplet) / $\text{CH}_3^\bullet$** | Open-shell (`UHF`, mult=3 / mult=2) | Tests spin-polarized $\alpha/\beta$ Fock & $\langle S^2 \rangle$ | $E_{\text{UHF}}$, spin contamination $\langle S^2 \rangle$ |
 
 ### Acceptance Tolerances vs. PySCF / Psi4
+
 - **1e- Matrices ($S, T, V_{ne}$):** $\max |A_{ij}^{\text{OpenQC}} - A_{ij}^{\text{PySCF}}| < 10^{-12}$
 - **Total RHF/UHF Energy:** $|\Delta E| < 10^{-8}\ E_h$
 - **Orbital Energies ($\varepsilon_i$):** $|\Delta \varepsilon_i| < 10^{-7}\ E_h$

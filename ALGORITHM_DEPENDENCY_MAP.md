@@ -40,6 +40,7 @@ flowchart TD
 ## 2. Proposed Crate Layout (Phased Creation — No Premature Boilerplate)
 
 ### Tier 1: Foundation & Phase 2–3 MVP Crates (Create First)
+
 | Crate | Responsibility | Key Dependencies |
 |---|---|---|
 | `quantum-types` | Units (`Bohr`, `Angstrom`, `Hartree`), physical constants (CODATA), `Element`, spin/charge types, `EngineError` | `thiserror`, `serde` |
@@ -54,6 +55,7 @@ flowchart TD
 | `engine-cli` / `engine-api` | CLI binary (`openqc`), JSON-RPC 2.0 stdio server (`openqc --rpc`), job lifecycle & cancellation | `input-parser`, `scf-core`, `output-writer`, `tracing` |
 
 ### Tier 2: Phase 4 Scientific Expansion Crates (Add When Phase 3 Validates)
+
 - `dft-core`: Becke-Lebedev numerical grid generator, XC evaluation trait (`libxc` / native Rust), Grimme D3/D3BJ.
 - `gradients` & `geometry-optimizer`: Analytical 1e-/2e-/XC nuclear gradients, Wilson $B$-matrix redundant internals, L-BFGS / RFO / TS / IRC.
 - `vibrations`: Hessian assembly, Eckart projection, normal modes, IR intensities, RRHO thermochemistry.
@@ -61,6 +63,7 @@ flowchart TD
 - `solvent-models`: IEF-PCM / CPCM / SMD smooth surface tessellation.
 
 ### Tier 3: Phase 5 Hardware Acceleration Crates (Add After CPU Reference)
+
 - `gpu-cuda` (`cudarc` + custom CUDA kernels / cuBLAS)
 - `gpu-vulkan` (`ash` SPIR-V compute with explicit `shaderFloat64` check)
 - `gpu-metal` (`metal` / `objc2-metal` for Apple Silicon FP32/CPU-hybrid workflows)

@@ -10,6 +10,7 @@ From OpenQB's workspace (`Cargo.toml`, `EXTERNAL_ENGINE_INTEGRATION.md`, `crates
 - **Frontend UI:** `eframe` + `egui_dock` + `wgpu` (`molecular-workbench` binary).
 - **Input AST:** `gaussian-io::GaussianJobSpec` generates `.gjf` inputs from a typed UI dialog.
 - **Engine Trait:** `external-engine-adapter::ComputationalEngine`:
+
   ```rust
   pub trait ComputationalEngine: Send + Sync {
       fn id(&self) -> &'static str;
@@ -19,6 +20,7 @@ From OpenQB's workspace (`Cargo.toml`, `EXTERNAL_ENGINE_INTEGRATION.md`, `crates
       fn prepare_command(&self, cfg: &ExternalEnginePreferences, work_dir: &Path, input_path: &Path, output_log: &Path) -> Result<PreparedCommand, AdapterError>;
   }
   ```
+
 - **Job Supervisor (`job-manager`):** Spawns subprocesses, captures stdout/stderr to `stdout_log_path`, live-tails `.log` for SCF energies, and performs process-tree cancellation.
 - **Output Parsers (`gaussian-output-parser`, `volumetric-data`):** Reads `.log`/`.out`, `.fchk`/`.fch`, and `.cub`/`.cube`.
 
@@ -29,18 +31,23 @@ From OpenQB's workspace (`Cargo.toml`, `EXTERNAL_ENGINE_INTEGRATION.md`, `crates
 To integrate `OpenQC` without forcing `Molecular-Workbench` to embed quantum chemistry math or lose standalone stability:
 
 ### Stage A: Drop-In External Subprocess Adapter (Zero Protocol Risk, Matches Existing `JobManager`)
+
 1. `OpenQC` provides the `openqc` CLI binary accepting standard `.gjf` input:
+
    ```bash
    openqc run job.gjf --log job.log --fchk job.fchk --chk job.ochk --json-events job.events.jsonl
    ```
+
    plus subcommands for volumetric grids (`openqc cube --fchk job.fchk --kind mo=homo --out homo.cub`) and capability probing (`openqc capabilities --json`).
 2. `OpenQB` provides an `OpenQcEngine` implementation of `ComputationalEngine` (`id = "openqc"`) and `openqc_executable: Option<PathBuf>` in `ExternalEnginePreferences`.
 3. **Graceful Degradation:** If `openqc` is not installed or unconfigured, `probe_installation` returns `EngineStatus::NotConfigured` / `MissingExecutable`, keeping `Molecular-Workbench` 100% functional with clear setup instructions!
 
 ### Stage B: Structured JSON-RPC 2.0 over `stdin`/`stdout` (NDJSON Streaming Interface)
+
 For richer real-time feedback (live SCF convergence curves, orbital preview, progress bars, clean cancellation, geometry step streaming without brittle `.log` regex scraping), `openqc --rpc` runs a line-delimited JSON-RPC 2.0 server over `stdio`:
 
 #### Requests (`Molecular-Workbench` → `openqc --rpc`)
+
 | Method | Parameters | Response |
 |---|---|---|
 | `engine.info` | `{}` | Engine version, supported methods/basis sets, detected CPU/GPU capabilities |
@@ -51,6 +58,7 @@ For richer real-time feedback (live SCF convergence curves, orbital preview, pro
 | `cube.generate` | `{ "checkpoint_path": "...", "kind": "mo", "index": 5, "grid": "medium", "out_path": "..." }` | `{ "cube_path": "...", "dimensions": [nx, ny, nz] }` |
 
 #### Streaming Notifications (`openqc --rpc` → `Molecular-Workbench`)
+
 - `event.job_started`: `{ "job_id": "...", "backend": "cpu-rayon-fp64", "nbasis": 24 }`
 - `event.scf_cycle`: `{ "job_id": "...", "step": 3, "energy_ha": -76.0214, "delta_e": -0.0041, "rms_dp": 1.2e-4, "diis_err": 3.5e-4 }`
 - `event.opt_step`: `{ "job_id": "...", "step": 2, "energy_ha": ..., "max_force": ..., "coords_angstrom": [...] }`
@@ -59,6 +67,7 @@ For richer real-time feedback (live SCF convergence curves, orbital preview, pro
 ---
 
 ## 3. Contract Stability & Safety Rules
+
 - **Versioned Protocol:** `"protocol_version": "1.0"`; breaking changes increment major version.
 - **No Shared Memory / Unsafe IPC Required:** Plain UTF-8 JSON lines over `stdin`/`stdout` + standard files (`.fchk`, `.cub`, `.ochk`) keeps the engine crash-isolated from the GUI process.
 - **Rust Library API:** `openqc-api` crate exposes the identical `JobRequest` / `JobEvent` / `JobResult` structs for callers that want in-process Rust embedding.

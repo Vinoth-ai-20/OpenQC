@@ -26,9 +26,9 @@ This matrix maps Gaussian 16's documented scientific capabilities across Categor
 |---|---|---|---|
 | **1e- Overlap ($S$), Kinetic ($T$), Nuclear Attraction ($V_{ne}$)** | **MVP (Phase 3)** | Obara-Saika / McMurchie-Davidson or `libcint` FFI (`cint1e_ovlp`, `kin`, `nuc`) | CPU (fast $O(N^2)$) |
 | **2e- Electron Repulsion Integrals (ERIs)** | **MVP (Phase 3)** | `libcint` / pure-Rust Obara-Saika + Head-Gordon-Pople for Cartesian & Spherical GTOs | CPU (`rayon` + SIMD) → GPU (Phase 5) |
-| **Integral Screening (Schwarz)** | **MVP / Phase 4a** | $|(\mu\nu|\lambda\sigma)| \le \sqrt{(\mu\nu|\mu\nu)} \sqrt{(\lambda\sigma|\lambda\sigma)}$ | Essential for CPU & GPU |
+| **Integral Screening (Schwarz)** | **MVP / Phase 4a** | $\|(\mu\nu\|\lambda\sigma)\| \le \sqrt{(\mu\nu\|\mu\nu)} \sqrt{(\lambda\sigma\|\lambda\sigma)}$ | Essential for CPU & GPU |
 | **Integral-Direct SCF** | **Phase 4a** | Recompute ERIs on the fly per SCF step (avoids $O(N^4)$ disk/RAM) | High arithmetic intensity → ideal for GPU |
-| **Density Fitting / RI-J / RI-JK** | **Phase 4b** | Auxiliary basis $(P|Q)^{-1/2} (P|\mu\nu)$ reduces 4-center to 3-center ERIs | Massive speedup on CPU & GPU |
+| **Density Fitting / RI-J / RI-JK** | **Phase 4b** | Auxiliary basis $(P\|Q)^{-1/2} (P\|\mu\nu)$ reduces 4-center to 3-center ERIs | Massive speedup on CPU & GPU |
 
 ---
 
