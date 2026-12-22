@@ -8,6 +8,14 @@
 - **Telemetry & Portability:** Subprocess-free OS telemetry with non-blocking finalize (`io_and_logging <= 4 ms`), safe runtime AVX2+FMA dispatch (`OPENQC_NO_AVX2=1` disables it), generic fallback, portable release binaries (no `-C target-cpu=native`), and `SHA256SUMS.txt`.
 - **Benchmarks & Calibration:** CPU calibration guard, power/clock recording, invalid-run quarantine, glycine cluster generator, and interleaved PySCF comparison workflow (`benchmark-reference.yml`).
 
+## Performance vs PySCF (CI, 4 threads)
+- **Matched settings:** conventional (non-density-fitted) integrals, unpruned `(99, 590)` Becke-Lebedev grids, `4` threads, matched SCF convergence tolerances, 3 repeats.
+- **AMD EPYC 9V74 (Azure):** `B3LYP` is **`1.6×` to `2.2×` faster** than PySCF.
+- **Intel Xeon 6975P-C (AWS, KVM):** `B3LYP` is **`1.2×` to `1.7×` slower** than PySCF.
+- **`RHF`:** **`1.7×` to `2.8×` slower** than PySCF.
+- **Note:** The Intel Xeon slowdown (concentrated in `libm`-heavy XC/AO stages) is under investigation.
+- **Laptop reference (`vinoth-lenovo-ideapad-2026-12-16-e6dcbaa.json`, AMD Ryzen 5 5600H 6C/12T, 12 threads):** `benzene_rhf_sp` `1.1522 s`, `benzene_b3lyp_sp` `6.0481 s`, `glycine_b3lyp_sp` `4.7477 s`.
+
 ## Known Limitations
 - **ECP/GenECP:** Validated for single-point energies and 1e/2e integrals on `I/LANL2DZ` and `HI/LANL2DZ` (`s` and `p` valence only). `d`/`f` valence functions, spherical `d` handling, other ECP families, and multiple heavy atoms are not validated. ECP gradients/`Opt`/`Freq`/`IRC` return `UnsupportedFeature`.
 - **D3(BJ):** Unavailable in this release (returns `UnsupportedFeature`).

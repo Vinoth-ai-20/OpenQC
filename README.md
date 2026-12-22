@@ -124,7 +124,19 @@ cargo test --workspace --locked
 
 ## Performance
 
-Latest valid clean-tree laptop benchmark (`vinoth-lenovo-ideapad-2026-12-16-e6dcbaa.json`, `AMD Ryzen 5 5600H` 6C/12T, 31.6 GiB RAM, 1 warm-up + 3 measured runs, median reported; see [benchmarks/REPORT.md](benchmarks/REPORT.md) and [benchmarks/OPTIMIZATION_LOG.md](benchmarks/OPTIMIZATION_LOG.md)):
+### CI Comparison vs PySCF (4 threads, matched settings)
+
+OpenQC's `B3LYP` results vs PySCF vary strongly by runner CPU:
+- **AMD EPYC 9V74 (Azure):** `B3LYP` is **`1.6×` to `2.2×` faster** than PySCF.
+- **Intel Xeon 6975P-C (AWS, KVM):** `B3LYP` is **`1.2×` to `1.7×` slower** than PySCF.
+- **`RHF`:** **`1.7×` to `2.8×` slower** than PySCF.
+- **Status:** The Intel Xeon slowdown (specifically in `libm`-heavy stages: XC evaluation, AO values on grid, and XC gradient) is **under investigation**. Diagnostic tools (`--runtime-probe`, `OPENQC_XC_STATS=1`, `OPENQC_FTZ=1`, `OPENQC_RHO_CUTOFF`, and `runtime-diagnostics.yml`) have been added.
+
+**Matched settings:** conventional (non-density-fitted) integrals, unpruned `(99, 590)` Becke-Lebedev grids, `4` threads, matched SCF convergence tolerances (`|dE| < 1e-9 Eh` and gradient/commutator criteria), and 3 repeats (median reported).
+
+### Laptop Benchmark (Single Consumer Machine)
+
+Latest valid clean-tree laptop benchmark (`vinoth-lenovo-ideapad-2026-12-16-e6dcbaa.json`, `AMD Ryzen 5 5600H` 6C/12T, 31.6 GiB RAM, Windows 11, 1 warm-up + 3 measured runs, median reported; see [benchmarks/REPORT.md](benchmarks/REPORT.md) and [benchmarks/OPTIMIZATION_LOG.md](benchmarks/OPTIMIZATION_LOG.md)):
 
 | Case (12 threads, CPU) | Baseline `873d8f3` (s) | Current `e6dcbaa` (s) | Speedup |
 |---|---:|---:|---:|
@@ -136,7 +148,7 @@ Latest valid clean-tree laptop benchmark (`vinoth-lenovo-ideapad-2026-12-16-e6dc
 | `glycine_b3lyp_sp` (B3LYP/6-31G(d)) | — | `4.7477` | — |
 | `glycine_b3lyp_force` (B3LYP/6-31G(d)) | — | `7.4371` | — |
 
-**Methodology & Caveats:** All comparisons use conventional (non-density-fitted) integrals and unpruned `(99, 590)` Becke-Lebedev grids. Laptop results reflect a single consumer machine (Windows 11); CI PySCF comparisons (`benchmark-reference.yml`, pending re-run with 3 interleaved repeats and `lscpu` artifact) depend on the hosted runner CPU model and are not interchangeable across different runners. On memory-constrained systems where the in-core ERI cache or AO-on-grid cache exceeds the runtime budget, OpenQC falls back cleanly to direct J/K and recomputed AOs (`~2.2–3.3×` slower on 2-monomer glycine clusters, matching energies to `≤ 3.1e-12 Eh`).
+On memory-constrained systems where the in-core ERI cache or AO-on-grid cache exceeds the runtime budget, OpenQC falls back cleanly to direct J/K and recomputed AOs (`~2.2–3.3×` slower on 2-monomer glycine clusters, matching energies to `≤ 3.1e-12 Eh`).
 
 ---
 
