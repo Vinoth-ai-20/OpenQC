@@ -94,6 +94,7 @@ impl RuntimeResourceBudget {
                 let _setup = quantum_types::stage_timers::scope(
                     quantum_types::stage_timers::Stage::SetupAndBasis,
                 );
+                #[cfg_attr(not(target_arch = "x86_64"), allow(unused_mut))]
                 let mut builder =
                     rayon::ThreadPoolBuilder::new().num_threads(self.effective_threads);
                 #[cfg(target_arch = "x86_64")]

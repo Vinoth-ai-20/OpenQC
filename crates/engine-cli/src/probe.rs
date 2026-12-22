@@ -158,14 +158,16 @@ fn detect_cpu_info() -> Value {
     #[cfg(target_os = "linux")]
     if let Ok(cpuinfo) = std::fs::read_to_string("/proc/cpuinfo") {
         for line in cpuinfo.lines() {
-            if model.is_empty() && line.starts_with("model name") {
-                if let Some((_, v)) = line.split_once(':') {
-                    model = v.trim().to_string();
-                }
-            } else if flags.is_empty() && line.starts_with("flags") {
-                if let Some((_, v)) = line.split_once(':') {
-                    flags = v.split_whitespace().map(str::to_string).collect();
-                }
+            if model.is_empty()
+                && line.starts_with("model name")
+                && let Some((_, v)) = line.split_once(':')
+            {
+                model = v.trim().to_string();
+            } else if flags.is_empty()
+                && line.starts_with("flags")
+                && let Some((_, v)) = line.split_once(':')
+            {
+                flags = v.split_whitespace().map(str::to_string).collect();
             }
             if !model.is_empty() && !flags.is_empty() {
                 break;
@@ -177,7 +179,8 @@ fn detect_cpu_info() -> Value {
         model = std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_default();
     }
     let detected = {
-        let mut f = Vec::new();
+        #[cfg_attr(not(target_arch = "x86_64"), allow(unused_mut))]
+        let mut f: Vec<&'static str> = Vec::new();
         #[cfg(target_arch = "x86_64")]
         {
             if std::arch::is_x86_feature_detected!("sse4.2") {
