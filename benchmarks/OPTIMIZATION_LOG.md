@@ -276,3 +276,14 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 | `glycine_b3lyp_force_12t` | `1.5955` | `1.1123` | `1.43×` | `10.4941 → 9.7833` |
 
 - **Target note:** `benzene` 12T `grad_xc = 1.7386 s` (above the `0.8 s` target on this laptop run; sub-timers for AO vs `matmul` vs Becke weight grad remain open for further profiling).
+
+---
+
+## Valid Laptop Run — `149955d` (`v0.2.2`, High Performance, Full Clock)
+
+- **Results file:** `benchmarks/results/vinoth-lenovo-ideapad-2026-12-22-149955d.json` (`git_dirty: false`)
+- **Power & calibration:** `High performance` (`AC=True`, `3301/3301 MHz`). Pre-suite `kernel=0.1513 s` / `timer=65.94 ns/call`; in-suite `0.1504 s` / `65.82 ns/call`; post-suite `0.1541 s` (`+1.81%`) / `65.96 ns/call` (`+0.03%`). No throttling.
+- **Timer overhead micro-bench:** `65.80 ns/call × 157 calls = 0.000010 s` on `benzene_b3lyp_sp` (`0.0003%`).
+- **Caches:** `eri_cache_used = true` on all 14 cases; `ao_cache_used = true` on all 4 DFT cases.
+- **Key medians (12T vs `873d8f3` / `e6dcbaa`):** `water_rhf_sp 0.0337 s` (`62.47×` / `1.30×`), `benzene_rhf_sp 0.7886 s` (`45.18×` / `1.46×`), `benzene_b3lyp_sp 4.0268 s` (`10.96×` / `1.50×`), `benzene_b3lyp_force 9.6747 s` (`6.09×` / `1.12×`), `glycine_b3lyp_sp 3.1487 s` (`—` / `1.51×`), `glycine_b3lyp_force 6.1866 s` (`—` / `1.20×`).
+- **Targets now met on full clock:** `benzene_rhf_sp_t4` cached contraction `0.297 s` (`2.30 ns/int/cyc`, target `≤ 4.0`); `glycine_b3lyp_sp` (12T) `ao_values_on_grid = 0.217 s` (target `≤ 0.30 s`). Zero regressions vs `e6dcbaa`.
