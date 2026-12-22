@@ -152,7 +152,10 @@ fn bench_ao_microkernel() -> Value {
 }
 
 fn detect_cpu_info() -> Value {
-    #[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(unused_mut))]
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "windows")),
+        allow(unused_mut)
+    )]
     let mut model = String::new();
     #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
     let mut flags = Vec::<String>::new();
