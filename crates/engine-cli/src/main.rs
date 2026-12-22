@@ -1,5 +1,6 @@
 //! `openqc` command-line executable and JSON-RPC 2.0 stdio server.
 
+mod probe;
 mod rpc;
 
 use std::env;
@@ -75,6 +76,10 @@ fn dispatch(args: &[String]) -> Result<()> {
     }
     if args[0] == "--version" || args[0] == "-V" {
         println!("openqc {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if args[0] == "--runtime-probe" {
+        probe::run_runtime_probe();
         return Ok(());
     }
     if args[0] == "--bench-timers" {

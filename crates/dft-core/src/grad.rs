@@ -456,7 +456,8 @@ pub fn xc_gradient_contraction_with_threshold(
                         rho_b = rho_a;
                         grb = gra;
                     }
-                    if rho_a + rho_b < 1.0e-16 {
+                    let rho_cutoff = crate::ks::xc_rho_cutoff().unwrap_or(1.0e-16);
+                    if rho_a + rho_b < rho_cutoff {
                         xc_pts.push(None);
                         continue;
                     }

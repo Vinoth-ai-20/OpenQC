@@ -1139,6 +1139,15 @@ impl PrecomputedGridAo {
                         gy.truncate(kept * m);
                         gz.truncate(kept * m);
                     }
+                    if quantum_types::stage_timers::xc_stats_enabled() {
+                        let mut ao_sub = count_subnormals(&phi);
+                        if need_grad {
+                            ao_sub += count_subnormals(&gx);
+                            ao_sub += count_subnormals(&gy);
+                            ao_sub += count_subnormals(&gz);
+                        }
+                        quantum_types::stage_timers::record_ao_subnormals(ao_sub);
+                    }
                     Some(GridBatchStorage::Cached(GridBatchAo {
                         weights,
                         active_aos: pl.active_aos,
@@ -1307,6 +1316,29 @@ fn row_dot_slice(p: usize, m: usize, a: &[f64], b: &[f64], out: &mut [f64]) {
         }
         *slot = s;
     }
+}
+
+/// Optional override for the XC density skip threshold via `OPENQC_RHO_CUTOFF=<value>`.
+#[inline]
+pub fn xc_rho_cutoff() -> Option<f64> {
+    static CUTOFF: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    *CUTOFF.get_or_init(|| {
+        std::env::var("OPENQC_RHO_CUTOFF")
+            .ok()
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v >= 0.0)
+    })
+}
+
+#[inline]
+fn count_subnormals(slice: &[f64]) -> u64 {
+    let mut n = 0_u64;
+    for &v in slice {
+        if v.is_subnormal() {
+            n += 1;
+        }
+    }
+    n
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -1533,13 +1565,49 @@ fn eval_batch_vxc_into_generic(
         }
     }
 
+    let stats_on = quantum_types::stage_timers::xc_stats_enabled();
+    let rho_cutoff = xc_rho_cutoff().unwrap_or(1.0e-18);
+    let mut st_eval = 0_u64;
+    let mut st_skip = 0_u64;
+    let mut st_r10 = 0_u64;
+    let mut st_r12 = 0_u64;
+    let mut st_r14 = 0_u64;
+    let mut st_r16 = 0_u64;
+    let mut st_in_sub = 0_u64;
+    let mut st_out_sub = 0_u64;
+    if stats_on && matches!(storage, GridBatchStorage::Recompute(_)) {
+        let mut ao_sub = count_subnormals(phi);
+        if let (Some(gx), Some(gy), Some(gz)) = (gx_opt, gy_opt, gz_opt) {
+            ao_sub += count_subnormals(gx) + count_subnormals(gy) + count_subnormals(gz);
+        }
+        quantum_types::stage_timers::record_ao_subnormals(ao_sub);
+    }
+
     for g in 0..p {
         let w = weights[g];
         let ra = sc.rho_a[g];
         let rb = if polarized { sc.rho_b[g] } else { ra };
-        state.ne_tot += w * (ra + rb);
+        let rho_tot = ra + rb;
+        state.ne_tot += w * rho_tot;
+        if stats_on {
+            if rho_tot < 1.0e-10 {
+                st_r10 += 1;
+            }
+            if rho_tot < 1.0e-12 {
+                st_r12 += 1;
+            }
+            if rho_tot < 1.0e-14 {
+                st_r14 += 1;
+            }
+            if rho_tot < 1.0e-16 {
+                st_r16 += 1;
+            }
+        }
         let row_off = g * m;
-        if ra + rb < 1.0e-18 {
+        if rho_tot < rho_cutoff {
+            if stats_on {
+                st_skip += 1;
+            }
             sc.ya[row_off..row_off + m].fill(0.0);
             if polarized {
                 sc.yb[row_off..row_off + m].fill(0.0);
@@ -1574,6 +1642,24 @@ fn eval_batch_vxc_into_generic(
         };
 
         let xc = evaluate_xc_point_meta(func, ra, rb, gaa, gab, gbb, ta_val, tb_val);
+        if stats_on {
+            st_eval += 1;
+            st_in_sub += u64::from(ra.is_subnormal())
+                + u64::from(rb.is_subnormal())
+                + u64::from(gaa.is_subnormal())
+                + u64::from(gab.is_subnormal())
+                + u64::from(gbb.is_subnormal())
+                + u64::from(ta_val.is_subnormal())
+                + u64::from(tb_val.is_subnormal());
+            st_out_sub += u64::from(xc.e_xc.is_subnormal())
+                + u64::from(xc.v_rho_alpha.is_subnormal())
+                + u64::from(xc.v_rho_beta.is_subnormal())
+                + u64::from(xc.v_gamma_aa.is_subnormal())
+                + u64::from(xc.v_gamma_ab.is_subnormal())
+                + u64::from(xc.v_gamma_bb.is_subnormal())
+                + u64::from(xc.v_tau_alpha.is_subnormal())
+                + u64::from(xc.v_tau_beta.is_subnormal());
+        }
         state.e_tot += w * xc.e_xc;
         if is_meta {
             sc.tau_wa[g] = 0.5 * w * xc.v_tau_alpha;
@@ -1616,6 +1702,11 @@ fn eval_batch_vxc_into_generic(
                 }
             }
         }
+    }
+    if stats_on {
+        quantum_types::stage_timers::record_xc_stats(
+            st_eval, st_skip, st_r10, st_r12, st_r14, st_r16, st_in_sub, st_out_sub,
+        );
     }
 
     sc.ma.resize(m * m, 0.0);

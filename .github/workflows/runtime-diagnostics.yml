@@ -1,0 +1,166 @@
+name: Runtime Diagnostics (Xeon vs EPYC)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: runtime-diagnostics
+
+      - name: Record CPU info and system details
+        run: |
+          mkdir -p diag-out
+          lscpu | tee diag-out/lscpu.txt
+          grep -m1 "model name" /proc/cpuinfo | tee diag-out/cpu-model.txt || true
+          grep -m1 "flags" /proc/cpuinfo > diag-out/cpu-flags.txt || true
+          ldd --version | head -n 1 | tee diag-out/glibc.txt || true
+
+      - name: Build release openqc
+        run: cargo build --release --locked --bin openqc
+
+      - name: Run runtime probe
+        run: |
+          ./target/release/openqc --runtime-probe | tee diag-out/runtime-probe.json
+          OPENQC_FTZ=1 ./target/release/openqc --runtime-probe > diag-out/runtime-probe-ftz.json
+
+      - name: Run benzene_b3lyp_sp and glycine_b3lyp_sp variants (3 repeats, 4 threads)
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, statistics, subprocess, tempfile
+
+          out_dir = pathlib.Path("diag-out")
+          out_dir.mkdir(exist_ok=True)
+          openqc = pathlib.Path("target/release/openqc").resolve()
+
+          benzene = [
+              ("C", 0.000000, 1.396000, 0.000000),
+              ("C", 1.208971, 0.698000, 0.000000),
+              ("C", 1.208971, -0.698000, 0.000000),
+              ("C", 0.000000, -1.396000, 0.000000),
+              ("C", -1.208971, -0.698000, 0.000000),
+              ("C", -1.208971, 0.698000, 0.000000),
+              ("H", 0.000000, 2.482000, 0.000000),
+              ("H", 2.149475, 1.241000, 0.000000),
+              ("H", 2.149475, -1.241000, 0.000000),
+              ("H", 0.000000, -2.482000, 0.000000),
+              ("H", -2.149475, -1.241000, 0.000000),
+              ("H", -2.149475, 1.241000, 0.000000),
+          ]
+          glycine_lines = pathlib.Path("benchmarks/molecules/glycine.xyz").read_text().splitlines()[2:]
+          glycine = []
+          for line in glycine_lines:
+              parts = line.split()
+              if len(parts) == 4:
+                  glycine.append((parts[0], float(parts[1]), float(parts[2]), float(parts[3])))
+
+          def write_gjf(path, atoms, title):
+              lines = [
+                  "%nprocshared=4",
+                  "%mem=8GB",
+                  "#p B3LYP/6-31G(d) SP",
+                  "",
+                  title,
+                  "",
+                  "0 1",
+              ]
+              for sym, x, y, z in atoms:
+                  lines.append(f"{sym:<2s} {x:12.6f} {y:12.6f} {z:12.6f}")
+              lines.append("")
+              path.write_text("\n".join(lines))
+
+          variants = [
+              ("default", {}),
+              ("OPENQC_NO_AVX2=1", {"OPENQC_NO_AVX2": "1"}),
+              ("OPENQC_FTZ=1", {"OPENQC_FTZ": "1"}),
+              ("OPENQC_RHO_CUTOFF=1e-14", {"OPENQC_RHO_CUTOFF": "1e-14"}),
+          ]
+          cases = [
+              ("benzene_b3lyp_sp", benzene),
+              ("glycine_b3lyp_sp", glycine),
+          ]
+
+          rows = []
+          with tempfile.TemporaryDirectory() as td:
+              tdir = pathlib.Path(td)
+              for case_id, atoms in cases:
+                  gjf = tdir / f"{case_id}.gjf"
+                  write_gjf(gjf, atoms, case_id)
+                  for vname, extra_env in variants:
+                      env = os.environ.copy()
+                      env["OPENQC_XC_STATS"] = "1"
+                      env.update(extra_env)
+                      repeats = []
+                      for r in range(3):
+                          tpath = out_dir / f"{case_id}__{vname.replace('=','_')}__r{r+1}.timings.json"
+                          lpath = tdir / f"{case_id}_{r}.log"
+                          proc = subprocess.run(
+                              [str(openqc), "run", str(gjf), "--backend", "cpu", "--log", str(lpath), "--timings-json", str(tpath), "--json"],
+                              env=env,
+                              capture_output=True,
+                              text=True,
+                              check=True,
+                          )
+                          payload = json.loads(proc.stdout)
+                          timings = json.loads(tpath.read_text())
+                          stage_map = {s["key"]: s["wall_secs"] for s in timings["stages"]}
+                          repeats.append({
+                              "total": timings["total_wall_secs"],
+                              "eri_cache_build": stage_map.get("eri_cache_build", 0.0),
+                              "eri_cached_contraction": stage_map.get("eri_cached_contraction", 0.0),
+                              "ao_values_on_grid": stage_map.get("ao_values_on_grid", 0.0),
+                              "xc_evaluation": stage_map.get("xc_evaluation", 0.0),
+                              "energy": payload.get("energy_ha") or payload.get("final_energy_ha") or payload.get("scf_energy_ha"),
+                              "xc_stats": timings.get("xc_stats"),
+                              "ns_per_int_cycle": timings["counters"].get("eri_cache_ns_per_integral_per_cycle", 0.0),
+                          })
+                      rows.append({
+                          "case": case_id,
+                          "variant": vname,
+                          "median_total": statistics.median(x["total"] for x in repeats),
+                          "median_eri_cache_build": statistics.median(x["eri_cache_build"] for x in repeats),
+                          "median_eri_cached_contraction": statistics.median(x["eri_cached_contraction"] for x in repeats),
+                          "median_ao": statistics.median(x["ao_values_on_grid"] for x in repeats),
+                          "median_xc": statistics.median(x["xc_evaluation"] for x in repeats),
+                          "median_ns_per_int_cycle": statistics.median(x["ns_per_int_cycle"] for x in repeats),
+                          "energy": repeats[0]["energy"],
+                          "xc_stats": repeats[0]["xc_stats"],
+                      })
+
+          (out_dir / "summary.json").write_text(json.dumps(rows, indent=2))
+          md = [
+              "## Runtime Diagnostics Summary (3 repeats median, 4 threads)",
+              "",
+              "| Case | Variant | Total (s) | ERI build (s) | ERI contract (s) | ns/int/cyc | AO grid (s) | XC eval (s) | Energy (Eh) |",
+              "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+          ]
+          for row in rows:
+              e_str = f"{row['energy']:.12f}" if isinstance(row["energy"], (int, float)) else str(row["energy"])
+              md.append(
+                  f"| `{row['case']}` | `{row['variant']}` | {row['median_total']:.4f} | "
+                  f"{row['median_eri_cache_build']:.4f} | {row['median_eri_cached_contraction']:.4f} | "
+                  f"{row['median_ns_per_int_cycle']:.3f} | {row['median_ao']:.4f} | "
+                  f"{row['median_xc']:.4f} | `{e_str}` |"
+              )
+          summary_md = "\n".join(md) + "\n"
+          (out_dir / "summary.md").write_text(summary_md)
+          print(summary_md)
+          gh_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if gh_summary:
+              with open(gh_summary, "a", encoding="utf-8") as fh:
+                  fh.write(summary_md)
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-diagnostics
+          path: diag-out/**
+          if-no-files-found: error

@@ -15,6 +15,7 @@ compute-backend.workspace = true
 input-parser.workspace = true
 job-runner.workspace = true
 linear-algebra.workspace = true
+molecular-integrals.workspace = true
 output-writer.workspace = true
 quantum-types.workspace = true
 serde.workspace = true

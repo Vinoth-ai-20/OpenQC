@@ -94,19 +94,34 @@ impl RuntimeResourceBudget {
                 let _setup = quantum_types::stage_timers::scope(
                     quantum_types::stage_timers::Stage::SetupAndBasis,
                 );
-                let built = Arc::new(
-                    rayon::ThreadPoolBuilder::new()
-                        .num_threads(self.effective_threads)
-                        .build()
-                        .map_err(|e| {
-                            EngineError::Io(format!("failed to build rayon thread pool: {e}"))
-                        })?,
-                );
+                let mut builder =
+                    rayon::ThreadPoolBuilder::new().num_threads(self.effective_threads);
+                #[cfg(target_arch = "x86_64")]
+                if std::env::var("OPENQC_FTZ").ok().as_deref() == Some("1") {
+                    builder = builder.start_handler(|_| enable_ftz_daz());
+                }
+                let built = Arc::new(builder.build().map_err(|e| {
+                    EngineError::Io(format!("failed to build rayon thread pool: {e}"))
+                })?);
                 guard.insert(self.effective_threads, Arc::clone(&built));
                 built
             }
         };
         pool.install(f)
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn enable_ftz_daz() {
+    const MXCSR_FTZ: u32 = 1 << 15;
+    const MXCSR_DAZ: u32 = 1 << 6;
+    let mut mxcsr: u32 = 0;
+    // SAFETY: `stmxcsr` and `ldmxcsr` are part of baseline x86_64 SSE and only update
+    // the calling worker thread's MXCSR control register to enable FTZ and DAZ.
+    unsafe {
+        std::arch::asm!("stmxcsr [{ptr}]", ptr = in(reg) &mut mxcsr, options(nostack, preserves_flags));
+        mxcsr |= MXCSR_FTZ | MXCSR_DAZ;
+        std::arch::asm!("ldmxcsr [{ptr}]", ptr = in(reg) &mxcsr, options(readonly, nostack, preserves_flags));
     }
 }
 
