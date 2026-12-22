@@ -121,7 +121,7 @@ jobs:
                   log_p = td_p / f"{c['id']}.log"
                   tjson = td_p / f"{c['id']}.timings.json"
                   gjf.write_text(
-                      f"%nprocshared={nthreads}\n#P {c['method']}/{c['basis']}{job_kw}\n\n{c['id']}\n\n"
+                      f"%nprocshared={nthreads}\n%mem=8GB\n#P {c['method']}/{c['basis']}{job_kw}\n\n{c['id']}\n\n"
                       f"{charge} {mult}\n"
                       + "\n".join(f"{s} {x} {y} {z}" for s, x, y, z in atoms)
                       + "\n\n",
@@ -261,6 +261,38 @@ jobs:
                   "cases": rows,
               }, indent=2) + "\n", encoding="utf-8"
           )
+          PY
+      - name: Check that ERI and AO caches were not disabled
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, sys
+          tdir = pathlib.Path("benchmarks/results/ci-timings")
+          warnings = []
+          for p in sorted(tdir.glob("*.timings.json")):
+              snap = json.loads(p.read_text(encoding="utf-8"))
+              c = snap.get("counters", {})
+              if c.get("eri_cache_disabled_needed_bytes", 0) > 0:
+                  warnings.append(
+                      f"{p.stem}: ERI cache DISABLED (needed={c['eri_cache_disabled_needed_bytes']} B, budget={c['eri_cache_disabled_budget_bytes']} B)"
+                  )
+              if c.get("ao_cache_total_batches", 0) > 0 and not c.get("ao_cache_used", False):
+                  warnings.append(
+                      f"{p.stem}: AO cache NOT fully used ({c.get('ao_cache_cached_batches')}/{c.get('ao_cache_total_batches')} batches, needed={c.get('ao_cache_needed_bytes')} B, budget={c.get('ao_cache_budget_bytes')} B)"
+                  )
+          gh_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if warnings:
+              msg = "### WARNING: Memory-limited cache fallback detected\n" + "\n".join(f"- {w}" for w in warnings) + "\n"
+              print(msg, file=sys.stderr)
+              if gh_summary:
+                  with open(gh_summary, "a", encoding="utf-8") as fh:
+                      fh.write(msg)
+              sys.exit(1)
+          else:
+              msg = "All ERI and AO caches enabled across all benchmark cases.\n"
+              print(msg)
+              if gh_summary:
+                  with open(gh_summary, "a", encoding="utf-8") as fh:
+                      fh.write(msg)
           PY
       - uses: actions/upload-artifact@v4
         if: always()

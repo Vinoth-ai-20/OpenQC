@@ -201,21 +201,19 @@ where
             return Err(EngineError::Numerical("ROHF cancelled by caller".into()));
         }
 
-        let (j_tot, _) = if let Some(ref cache) = eri_cache {
-            cache.contract_jk(basis, &p_tot)?
+        let (j_a, ka, j_b, kb) = if let Some(ref cache) = eri_cache {
+            cache.contract_jk_spin_pair(basis, &pa, &pb)?
         } else {
-            build_jk_direct(basis, &schwarz, &p_tot, config.eri_threshold)?
+            let (ja, k_a) = build_jk_direct(basis, &schwarz, &pa, config.eri_threshold)?;
+            let (jb, k_b) = build_jk_direct(basis, &schwarz, &pb, config.eri_threshold)?;
+            (ja, k_a, jb, k_b)
         };
-        let (_, ka) = if let Some(ref cache) = eri_cache {
-            cache.contract_jk(basis, &pa)?
-        } else {
-            build_jk_direct(basis, &schwarz, &pa, config.eri_threshold)?
-        };
-        let (_, kb) = if let Some(ref cache) = eri_cache {
-            cache.contract_jk(basis, &pb)?
-        } else {
-            build_jk_direct(basis, &schwarz, &pb, config.eri_threshold)?
-        };
+        let mut j_tot = Matrix64::zeros(n_basis, n_basis);
+        for r in 0..n_basis {
+            for c in 0..n_basis {
+                j_tot.set(r, c, j_a.get(r, c) + j_b.get(r, c));
+            }
+        }
 
         let mut fa = Matrix64::zeros(n_basis, n_basis);
         let mut fb = Matrix64::zeros(n_basis, n_basis);
