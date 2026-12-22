@@ -1059,6 +1059,7 @@ dependencies = [
  "input-parser",
  "job-runner",
  "linear-algebra",
+ "molecular-integrals",
  "output-writer",
  "quantum-types",
  "serde",
