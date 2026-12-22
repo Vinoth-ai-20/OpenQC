@@ -7,6 +7,7 @@
 ## 1. Why FP32 Alone Fails in Quantum Chemistry
 
 In electronic structure theory, total energies of even small molecules are $-76\ E_h$ (water) to $-1000+\ E_h$ (organometallics), while **chemical accuracy** requires resolving energy differences of **1 kcal/mol $\approx 1.6 \times 10^{-3}\ E_h$** and conformational/vibrational differences of **$\sim 10^{-5}\ E_h$**.
+
 - With **FP32 (`f32`)**, $\epsilon_{\text{mach}} \approx 1.19 \times 10^{-7}$. Subtracting two numbers near $-1000\ E_h$ loses $\sim 10$ bits immediately, leaving rounding noise around $10^{-4}\ E_h$—**100× worse** than SCF convergence requirements ($10^{-8}\ E_h$)!
 - Furthermore, overlap matrices $S$ in diffuse basis sets (`aug-cc-pVDZ`, `6-311++G(d,p)`) commonly have condition numbers $\kappa(S) \sim 10^5\text{--}10^8$, causing catastrophic loss of orthogonality in FP32.
 
@@ -30,6 +31,7 @@ In electronic structure theory, total energies of even small molecules are $-76\
 ## 3. Mixed-Precision Policy (Where FP32 Is & Is Not Allowed)
 
 Mixed precision (e.g., FP32 or TF32) is **forbidden** in final energy evaluation, eigensolves, DIIS linear solves, or gradients. It may be considered **only in Phase 5+** under three strict guardrails:
+
 1. **Permitted Roles:**
    - Pre-screening / Schwarz bound estimation (conservative upper bounds).
    - Early coarse SCF cycles ($|\Delta P_{\text{rms}}| > 10^{-3}$) or integral-direct ERI batches for very large shells where small-magnitude shell quartets ($< 10^{-5}$) use FP32 and large quartets use FP64, **immediately followed by full FP64 polishing cycles**.

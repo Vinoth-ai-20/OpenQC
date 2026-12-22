@@ -7,6 +7,7 @@
 ## 1. Architecture of OpenQB
 
 From OpenQB's workspace (`Cargo.toml`, `EXTERNAL_ENGINE_INTEGRATION.md`, `crates/external-engine-adapter/src/lib.rs`, `crates/gaussian-output-parser/src/fchk.rs`, and `crates/job-manager/src/lib.rs`):
+
 - **Frontend UI:** `eframe` + `egui_dock` + `wgpu` (`molecular-workbench` binary).
 - **Input AST:** `gaussian-io::GaussianJobSpec` generates `.gjf` inputs from a typed UI dialog.
 - **Engine Trait:** `external-engine-adapter::ComputationalEngine`:
@@ -39,6 +40,7 @@ To integrate `OpenQC` without forcing `Molecular-Workbench` to embed quantum che
    ```
 
    plus subcommands for volumetric grids (`openqc cube --fchk job.fchk --kind mo=homo --out homo.cub`) and capability probing (`openqc capabilities --json`).
+
 2. `OpenQB` provides an `OpenQcEngine` implementation of `ComputationalEngine` (`id = "openqc"`) and `openqc_executable: Option<PathBuf>` in `ExternalEnginePreferences`.
 3. **Graceful Degradation:** If `openqc` is not installed or unconfigured, `probe_installation` returns `EngineStatus::NotConfigured` / `MissingExecutable`, keeping `Molecular-Workbench` 100% functional with clear setup instructions!
 

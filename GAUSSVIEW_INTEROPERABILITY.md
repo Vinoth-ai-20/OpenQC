@@ -19,6 +19,7 @@
 ## 2. Critical `.fchk` Ordering & Normalization Trap
 
 A well-known pitfall when writing `.fchk` files for external visualizers (including OpenQB):
+
 1. **Basis Function Ordering:** Gaussian orders Cartesian $d$-functions as `XX, YY, ZZ, XY, XZ, YZ` (and $p$ as `X, Y, Z`; spherical $5d$ as $d_0, d_{+1}, d_{-1}, d_{+2}, d_{-2}$). If `libcint` or our internal integral engine uses a different order (e.g., `XY, XZ, YZ, XX, YY, ZZ` or Condon-Shortley phase differences), the MO coefficient columns **must** be permuted into documented Gaussian `.fchk` order upon export, otherwise orbital lobes render rotated/corrupted!
 2. **Primitive Normalization:** Gaussian's `.fchk` `Contraction coefficients` assume specific primitive radial/angular normalizations. Every exported `.fchk` must be tested in Phase 3/7 by computing orbital density $\sum_i |\psi_i(\mathbf{r})|^2$ from the `.fchk` and verifying $\int \rho(\mathbf{r})\,d\mathbf{r} = N_e$!
 

@@ -14,6 +14,7 @@ Our parser in `input-parser` supports standard Gaussian-style multi-section deck
 ### 1.2 Route Section (`#`, `#P`, `#T`, `#N`)
 
 Case-insensitive, parenthesized options parser recognizing `Method/Basis`, job types, and modifiers:
+
 - **Example:** `#P B3LYP/6-31G(d) Opt=(Tight) Freq EmpiricalDispersion=GD3BJ SCRF=(PCM,Solvent=Water)`
 - **Strict Validation Rule:** Every parsed token must resolve to either:
   1. A **Supported** capability in the active engine version, OR

@@ -1,6 +1,7 @@
 # Cross-Platform Architecture Plan
 
 **Target Matrix:**
+
 - **Operating Systems:** Windows (x86_64/AMD64, ARM64), Linux (x86_64/AMD64, AArch64), macOS (Intel x86_64, Apple Silicon ARM64).
 
 ---
