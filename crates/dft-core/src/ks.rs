@@ -165,8 +165,9 @@ where
     };
     let sph_mats = precompute_sph_mats(basis);
     let pre_grid = {
-        let _ao =
-            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::AoValuesOnGrid);
+        let _ao = quantum_types::stage_timers::parallel_scope(
+            quantum_types::stage_timers::Stage::AoValuesOnGrid,
+        );
         PrecomputedGridAo::build(
             basis,
             &sph_mats,
@@ -511,8 +512,9 @@ where
     };
     let sph_mats = precompute_sph_mats(basis);
     let pre_grid = {
-        let _ao =
-            quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::AoValuesOnGrid);
+        let _ao = quantum_types::stage_timers::parallel_scope(
+            quantum_types::stage_timers::Stage::AoValuesOnGrid,
+        );
         PrecomputedGridAo::build(
             basis,
             &sph_mats,
@@ -1001,9 +1003,75 @@ enum GridBatchStorage {
     Recompute(GridBatchRecompute),
 }
 
+struct PrecompPrim {
+    exp: f64,
+    two_exp: f64,
+    /// `prim.coefficient * cartesian_normalization(prim.exponent, lx, ly, lz)` per Cartesian component.
+    coeff_norm: Vec<f64>,
+    /// Fast scalar `coeff_norm[0]` (for `s`, `p`, and diagonal `d` `xx/yy/zz`).
+    cn0: f64,
+    /// Fast scalar `coeff_norm[1]` (for off-diagonal `d` `xy/xz/yz`).
+    cn_off: f64,
+}
+
+struct PrecompShell {
+    center: [f64; 3],
+    am: u8,
+    nf: usize,
+    nc: usize,
+    tuples: Vec<[u8; 3]>,
+    prims: Vec<PrecompPrim>,
+    min_exp: f64,
+}
+
+impl PrecompShell {
+    fn from_shell(shell: &ContractedShell) -> Self {
+        let am = shell.angular_momentum.0;
+        let tuples = cartesian_tuples(am);
+        let nc = tuples.len();
+        let mut min_exp = f64::INFINITY;
+        let prims = shell
+            .primitives
+            .iter()
+            .map(|prim| {
+                min_exp = min_exp.min(prim.exponent);
+                let coeff_norm: Vec<f64> = tuples
+                    .iter()
+                    .map(|&[lx, ly, lz]| {
+                        prim.coefficient * cartesian_normalization(prim.exponent, lx, ly, lz)
+                    })
+                    .collect();
+                let cn0 = coeff_norm[0];
+                let cn_off = if am == 2 && nc == 6 {
+                    coeff_norm[1]
+                } else {
+                    cn0
+                };
+                PrecompPrim {
+                    exp: prim.exponent,
+                    two_exp: 2.0 * prim.exponent,
+                    coeff_norm,
+                    cn0,
+                    cn_off,
+                }
+            })
+            .collect();
+        Self {
+            center: shell.center_bohr.0,
+            am,
+            nf: shell.n_functions(),
+            nc,
+            tuples,
+            prims,
+            min_exp,
+        }
+    }
+}
+
 struct PrecomputedGridAo {
     n_basis: usize,
     batches: Vec<GridBatchStorage>,
+    precomp_shells: Vec<PrecompShell>,
     cache_note: String,
 }
 
@@ -1070,6 +1138,14 @@ impl PrecomputedGridAo {
         }
 
         let total_batches = plans.len();
+        quantum_types::stage_timers::record_ao_cache_decision(
+            cached_count,
+            total_batches,
+            total_needed,
+            budget,
+        );
+        let precomp_shells: Vec<PrecompShell> =
+            basis.shells.iter().map(PrecompShell::from_shell).collect();
         let avg_m = if total_batches > 0 {
             m_sum as f64 / total_batches as f64
         } else {
@@ -1096,6 +1172,9 @@ impl PrecomputedGridAo {
             .into_par_iter()
             .zip(cache_flags.into_par_iter())
             .filter_map(|(pl, do_cache)| {
+                let _ao_busy = quantum_types::stage_timers::thread_busy_scope(
+                    quantum_types::stage_timers::Stage::AoValuesOnGrid,
+                );
                 let p = pl.pts.len();
                 let m = pl.active_aos.len();
                 if do_cache {
@@ -1119,9 +1198,9 @@ impl PrecomputedGridAo {
                     let mut kept = 0_usize;
                     for pt in pl.pts {
                         let row = kept * m;
-                        eval_active_ao_and_grad(
+                        eval_active_ao_and_grad_fast(
                             pt.coords_bohr,
-                            basis,
+                            &precomp_shells,
                             sph_mats,
                             &pl.active_shells,
                             need_grad,
@@ -1198,6 +1277,7 @@ impl PrecomputedGridAo {
         Ok(Self {
             n_basis: n,
             batches,
+            precomp_shells,
             cache_note,
         })
     }
@@ -1376,7 +1456,7 @@ fn has_avx2_fma() -> bool {
 #[allow(clippy::too_many_arguments)]
 fn eval_batch_vxc_into(
     storage: &GridBatchStorage,
-    basis: &BasisSet,
+    precomp_shells: &[PrecompShell],
     sph_mats: &[Option<(usize, usize, Vec<f64>)>],
     n: usize,
     da: &Matrix64,
@@ -1389,11 +1469,31 @@ fn eval_batch_vxc_into(
     if has_avx2_fma() {
         // SAFETY: `has_avx2_fma()` verified `avx2` and `fma` CPU features at startup.
         unsafe {
-            eval_batch_vxc_into_avx2(storage, basis, sph_mats, n, da, db, func, polarized, state);
+            eval_batch_vxc_into_avx2(
+                storage,
+                precomp_shells,
+                sph_mats,
+                n,
+                da,
+                db,
+                func,
+                polarized,
+                state,
+            );
         }
         return;
     }
-    eval_batch_vxc_into_generic(storage, basis, sph_mats, n, da, db, func, polarized, state);
+    eval_batch_vxc_into_generic(
+        storage,
+        precomp_shells,
+        sph_mats,
+        n,
+        da,
+        db,
+        func,
+        polarized,
+        state,
+    );
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -1401,7 +1501,7 @@ fn eval_batch_vxc_into(
 #[allow(clippy::too_many_arguments)]
 unsafe fn eval_batch_vxc_into_avx2(
     storage: &GridBatchStorage,
-    basis: &BasisSet,
+    precomp_shells: &[PrecompShell],
     sph_mats: &[Option<(usize, usize, Vec<f64>)>],
     n: usize,
     da: &Matrix64,
@@ -1410,14 +1510,24 @@ unsafe fn eval_batch_vxc_into_avx2(
     polarized: bool,
     state: &mut XcThreadState,
 ) {
-    eval_batch_vxc_into_generic(storage, basis, sph_mats, n, da, db, func, polarized, state);
+    eval_batch_vxc_into_generic(
+        storage,
+        precomp_shells,
+        sph_mats,
+        n,
+        da,
+        db,
+        func,
+        polarized,
+        state,
+    );
 }
 
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn eval_batch_vxc_into_generic(
     storage: &GridBatchStorage,
-    basis: &BasisSet,
+    precomp_shells: &[PrecompShell],
     sph_mats: &[Option<(usize, usize, Vec<f64>)>],
     n: usize,
     da: &Matrix64,
@@ -1451,9 +1561,9 @@ fn eval_batch_vxc_into_generic(
             }
             for (g, &coords) in rec.coords.iter().enumerate() {
                 let row = g * m;
-                eval_active_ao_and_grad(
+                eval_active_ao_and_grad_fast(
                     coords,
-                    basis,
+                    precomp_shells,
                     sph_mats,
                     &rec.active_shells,
                     rec.need_grad,
@@ -1777,7 +1887,7 @@ fn eval_batch_vxc_into_generic(
 
 fn evaluate_vxc_spin_pair_pre(
     pre: &PrecomputedGridAo,
-    basis: &BasisSet,
+    _basis: &BasisSet,
     sph_mats: &[Option<(usize, usize, Vec<f64>)>],
     da: &Matrix64,
     db: &Matrix64,
@@ -1800,7 +1910,15 @@ fn evaluate_vxc_spin_pair_pre(
                 );
                 quantum_types::check_cancelled(None)?;
                 eval_batch_vxc_into(
-                    batch, basis, sph_mats, n, da, db, func, polarized, &mut state,
+                    batch,
+                    &pre.precomp_shells,
+                    sph_mats,
+                    n,
+                    da,
+                    db,
+                    func,
+                    polarized,
+                    &mut state,
                 );
                 Ok(state)
             },
@@ -1829,6 +1947,318 @@ fn evaluate_vxc_spin_pair_pre(
     Ok((combined.e_tot, combined.ne_tot, va_mat, vb_mat))
 }
 
+#[allow(clippy::too_many_arguments)]
+fn eval_active_ao_and_grad_fast(
+    r: [f64; 3],
+    shells: &[PrecompShell],
+    sph_mats: &[Option<(usize, usize, Vec<f64>)>],
+    active_shells: &[usize],
+    need_grad: bool,
+    phi_out: &mut [f64],
+    gx_out: &mut [f64],
+    gy_out: &mut [f64],
+    gz_out: &mut [f64],
+) {
+    let mut off = 0_usize;
+    for &s_idx in active_shells {
+        let shell = &shells[s_idx];
+        let nf = shell.nf;
+        eval_shell_and_grad_fast(
+            r,
+            shell,
+            sph_mats[s_idx].as_ref(),
+            need_grad,
+            &mut phi_out[off..off + nf],
+            if need_grad {
+                &mut gx_out[off..off + nf]
+            } else {
+                &mut []
+            },
+            if need_grad {
+                &mut gy_out[off..off + nf]
+            } else {
+                &mut []
+            },
+            if need_grad {
+                &mut gz_out[off..off + nf]
+            } else {
+                &mut []
+            },
+        );
+        off += nf;
+    }
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn eval_shell_and_grad_fast(
+    r: [f64; 3],
+    shell: &PrecompShell,
+    sph: Option<&(usize, usize, Vec<f64>)>,
+    need_grad: bool,
+    phi_out: &mut [f64],
+    gx_out: &mut [f64],
+    gy_out: &mut [f64],
+    gz_out: &mut [f64],
+) {
+    let dx = r[0] - shell.center[0];
+    let dy = r[1] - shell.center[1];
+    let dz = r[2] - shell.center[2];
+    let r2 = dx * dx + dy * dy + dz * dz;
+
+    if shell.min_exp * r2 > 41.5 {
+        phi_out.fill(0.0);
+        if need_grad {
+            gx_out.fill(0.0);
+            gy_out.fill(0.0);
+            gz_out.fill(0.0);
+        }
+        return;
+    }
+
+    match shell.am {
+        0 => {
+            let mut s_rad = 0.0_f64;
+            let mut s_two_a = 0.0_f64;
+            for prim in &shell.prims {
+                let e = (-prim.exp * r2).exp();
+                if e < 1.0e-18 {
+                    continue;
+                }
+                let w = prim.cn0 * e;
+                s_rad += w;
+                if need_grad {
+                    s_two_a += w * prim.two_exp;
+                }
+            }
+            phi_out[0] = s_rad;
+            if need_grad {
+                gx_out[0] = -s_two_a * dx;
+                gy_out[0] = -s_two_a * dy;
+                gz_out[0] = -s_two_a * dz;
+            }
+            return;
+        }
+        1 => {
+            let mut s_rad = 0.0_f64;
+            let mut s_two_a = 0.0_f64;
+            for prim in &shell.prims {
+                let e = (-prim.exp * r2).exp();
+                if e < 1.0e-18 {
+                    continue;
+                }
+                let w = prim.cn0 * e;
+                s_rad += w;
+                if need_grad {
+                    s_two_a += w * prim.two_exp;
+                }
+            }
+            phi_out[0] = s_rad * dx;
+            phi_out[1] = s_rad * dy;
+            phi_out[2] = s_rad * dz;
+            if need_grad {
+                let tdx = s_two_a * dx;
+                let tdy = s_two_a * dy;
+                let tdz = s_two_a * dz;
+                gx_out[0] = s_rad - tdx * dx;
+                gx_out[1] = -tdx * dy;
+                gx_out[2] = -tdx * dz;
+                gy_out[0] = -tdy * dx;
+                gy_out[1] = s_rad - tdy * dy;
+                gy_out[2] = -tdy * dz;
+                gz_out[0] = -tdz * dx;
+                gz_out[1] = -tdz * dy;
+                gz_out[2] = s_rad - tdz * dz;
+            }
+            return;
+        }
+        2 if shell.nc == 6 => {
+            let mut s_d = 0.0_f64;
+            let mut s_o = 0.0_f64;
+            let mut t_d = 0.0_f64;
+            let mut t_o = 0.0_f64;
+            for prim in &shell.prims {
+                let e = (-prim.exp * r2).exp();
+                if e < 1.0e-18 {
+                    continue;
+                }
+                let wd = prim.cn0 * e;
+                let wo = prim.cn_off * e;
+                s_d += wd;
+                s_o += wo;
+                if need_grad {
+                    t_d += wd * prim.two_exp;
+                    t_o += wo * prim.two_exp;
+                }
+            }
+            let xx = dx * dx;
+            let xy = dx * dy;
+            let xz = dx * dz;
+            let yy = dy * dy;
+            let yz = dy * dz;
+            let zz = dz * dz;
+            let c_val = [s_d * xx, s_o * xy, s_o * xz, s_d * yy, s_o * yz, s_d * zz];
+            let (c_gx, c_gy, c_gz) = if need_grad {
+                let tdx_d = t_d * dx;
+                let tdy_d = t_d * dy;
+                let tdz_d = t_d * dz;
+                let tdx_o = t_o * dx;
+                let tdy_o = t_o * dy;
+                let tdz_o = t_o * dz;
+                (
+                    [
+                        (2.0 * s_d - t_d * xx) * dx,
+                        (s_o - tdx_o * dx) * dy,
+                        (s_o - tdx_o * dx) * dz,
+                        -tdx_d * yy,
+                        -tdx_o * yz,
+                        -tdx_d * zz,
+                    ],
+                    [
+                        -tdy_d * xx,
+                        (s_o - tdy_o * dy) * dx,
+                        -tdy_o * xz,
+                        (2.0 * s_d - t_d * yy) * dy,
+                        (s_o - tdy_o * dy) * dz,
+                        -tdy_d * zz,
+                    ],
+                    [
+                        -tdz_d * xx,
+                        -tdz_o * xy,
+                        (s_o - tdz_o * dz) * dx,
+                        -tdz_d * yy,
+                        (s_o - tdz_o * dz) * dy,
+                        (2.0 * s_d - t_d * zz) * dz,
+                    ],
+                )
+            } else {
+                ([0.0; 6], [0.0; 6], [0.0; 6])
+            };
+            if let Some((n_sph, _, mat)) = sph {
+                for i in 0..*n_sph {
+                    let row = &mat[i * 6..i * 6 + 6];
+                    let mut v = 0.0;
+                    let mut vx = 0.0;
+                    let mut vy = 0.0;
+                    let mut vz = 0.0;
+                    for j in 0..6 {
+                        let m = row[j];
+                        v += m * c_val[j];
+                        if need_grad {
+                            vx += m * c_gx[j];
+                            vy += m * c_gy[j];
+                            vz += m * c_gz[j];
+                        }
+                    }
+                    phi_out[i] = v;
+                    if need_grad {
+                        gx_out[i] = vx;
+                        gy_out[i] = vy;
+                        gz_out[i] = vz;
+                    }
+                }
+            } else {
+                phi_out.copy_from_slice(&c_val);
+                if need_grad {
+                    gx_out.copy_from_slice(&c_gx);
+                    gy_out.copy_from_slice(&c_gy);
+                    gz_out.copy_from_slice(&c_gz);
+                }
+            }
+            return;
+        }
+        _ => {}
+    }
+
+    let nc = shell.nc;
+    let mut c_val_buf = [0.0_f64; 28];
+    let mut c_gx_buf = [0.0_f64; 28];
+    let mut c_gy_buf = [0.0_f64; 28];
+    let mut c_gz_buf = [0.0_f64; 28];
+    let mut heap_buf = if nc > 28 {
+        vec![0.0_f64; 4 * nc]
+    } else {
+        Vec::new()
+    };
+    let (c_val, c_gx, c_gy, c_gz): (&mut [f64], &mut [f64], &mut [f64], &mut [f64]) = if nc <= 28 {
+        (
+            &mut c_val_buf[..nc],
+            &mut c_gx_buf[..nc],
+            &mut c_gy_buf[..nc],
+            &mut c_gz_buf[..nc],
+        )
+    } else {
+        let (a, rest) = heap_buf.split_at_mut(nc);
+        let (b, rest) = rest.split_at_mut(nc);
+        let (c, d) = rest.split_at_mut(nc);
+        (a, b, c, d)
+    };
+    for prim in &shell.prims {
+        let exp_val = (-prim.exp * r2).exp();
+        if exp_val < 1.0e-18 {
+            continue;
+        }
+        for (ic, &[lx, ly, lz]) in shell.tuples.iter().enumerate() {
+            let w = prim.coeff_norm[ic] * exp_val;
+            let px = dx.powi(i32::from(lx));
+            let py = dy.powi(i32::from(ly));
+            let pz = dz.powi(i32::from(lz));
+            c_val[ic] += w * px * py * pz;
+            if need_grad {
+                let dpx = if lx > 0 {
+                    f64::from(lx) * dx.powi(i32::from(lx - 1))
+                } else {
+                    0.0
+                } - prim.two_exp * dx * px;
+                let dpy = if ly > 0 {
+                    f64::from(ly) * dy.powi(i32::from(ly - 1))
+                } else {
+                    0.0
+                } - prim.two_exp * dy * py;
+                let dpz = if lz > 0 {
+                    f64::from(lz) * dz.powi(i32::from(lz - 1))
+                } else {
+                    0.0
+                } - prim.two_exp * dz * pz;
+                c_gx[ic] += w * dpx * py * pz;
+                c_gy[ic] += w * px * dpy * pz;
+                c_gz[ic] += w * px * py * dpz;
+            }
+        }
+    }
+    if let Some((n_sph, _, mat)) = sph {
+        for i in 0..*n_sph {
+            let mut v = 0.0;
+            let mut vx = 0.0;
+            let mut vy = 0.0;
+            let mut vz = 0.0;
+            for j in 0..nc {
+                let m = mat[i * nc + j];
+                v += m * c_val[j];
+                if need_grad {
+                    vx += m * c_gx[j];
+                    vy += m * c_gy[j];
+                    vz += m * c_gz[j];
+                }
+            }
+            phi_out[i] = v;
+            if need_grad {
+                gx_out[i] = vx;
+                gy_out[i] = vy;
+                gz_out[i] = vz;
+            }
+        }
+    } else {
+        phi_out.copy_from_slice(c_val);
+        if need_grad {
+            gx_out.copy_from_slice(c_gx);
+            gy_out.copy_from_slice(c_gy);
+            gz_out.copy_from_slice(c_gz);
+        }
+    }
+}
+
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn eval_active_ao_and_grad(
     r: [f64; 3],
@@ -1871,6 +2301,7 @@ fn eval_active_ao_and_grad(
     }
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn eval_shell_and_grad(
     r: [f64; 3],
@@ -2432,5 +2863,144 @@ mod step_h_tests {
         );
         let de = (r_c.total_energy_ha - r_r.total_energy_ha).abs();
         assert!(de <= 1.0e-9, "recompute vs cached |dE| = {de:.3e} > 1e-9");
+    }
+
+    #[test]
+    fn step_y_ao_kernel_parity_and_cache_log_lines() {
+        let water = mol_from_angstrom(&[
+            ("O", 0.0, 0.0, 0.1173),
+            ("H", 0.0, 0.7572, -0.4692),
+            ("H", 0.0, -0.7572, -0.4692),
+        ]);
+        let benzene = mol_from_angstrom(&[
+            ("C", 0.000000, 1.396200, 0.0),
+            ("C", 1.209145, 0.698100, 0.0),
+            ("C", 1.209145, -0.698100, 0.0),
+            ("C", 0.000000, -1.396200, 0.0),
+            ("C", -1.209145, -0.698100, 0.0),
+            ("C", -1.209145, 0.698100, 0.0),
+            ("H", 0.000000, 2.479200, 0.0),
+            ("H", 2.147050, 1.239600, 0.0),
+            ("H", 2.147050, -1.239600, 0.0),
+            ("H", 0.000000, -2.479200, 0.0),
+            ("H", -2.147050, -1.239600, 0.0),
+            ("H", -2.147050, 1.239600, 0.0),
+        ]);
+        let glycine = mol_from_angstrom(&[
+            ("H", 0.1622, -1.0628, 1.5533),
+            ("C", 0.3567, -0.0905, 1.0501),
+            ("H", -0.0181, 0.6975, 1.7355),
+            ("N", 1.7875, 0.1811, 0.7976),
+            ("H", 2.2858, 0.1158, 1.6592),
+            ("H", 2.1579, -0.4801, 0.1480),
+            ("C", -0.4086, -0.0874, -0.2553),
+            ("O", -0.1765, -0.7075, -1.2773),
+            ("O", -1.5162, 0.6883, -0.2681),
+            ("H", -1.9411, 0.6382, -1.1188),
+        ]);
+        let ch3 = Molecule::new(
+            "ch3",
+            vec![
+                Atom::from_angstrom(Element::from_symbol("C").unwrap(), [0.0, 0.0, 0.0]),
+                Atom::from_angstrom(Element::from_symbol("H").unwrap(), [1.079, 0.0, 0.0]),
+                Atom::from_angstrom(Element::from_symbol("H").unwrap(), [-0.5395, 0.9344, 0.0]),
+                Atom::from_angstrom(Element::from_symbol("H").unwrap(), [-0.5395, -0.9344, 0.0]),
+            ],
+            Charge(0),
+            SpinMultiplicity(2),
+        )
+        .unwrap();
+        let co = mol_from_angstrom(&[("C", 0.0, 0.0, 0.0), ("O", 0.0, 0.0, 1.128)]);
+
+        let pts = [
+            [0.1, -0.2, 0.3],
+            [0.8, 0.5, -0.4],
+            [-1.3, 0.9, 1.1],
+            [2.2, -1.7, 0.6],
+            [0.0, 0.0, 4.5],
+        ];
+        for (label, mol, bname) in [
+            ("water", &water, "6-31G(d)"),
+            ("benzene", &benzene, "6-31G(d)"),
+            ("glycine", &glycine, "6-31G(d)"),
+            ("ch3", &ch3, "6-31G(d)"),
+            ("co_def2svp", &co, "def2-SVP"),
+        ] {
+            let basis = basis_sets::load_builtin_basis(bname, mol, None).expect("basis");
+            let sph_mats = precompute_sph_mats(&basis);
+            let precomp: Vec<PrecompShell> =
+                basis.shells.iter().map(PrecompShell::from_shell).collect();
+            let active_shells: Vec<usize> = (0..basis.shells.len()).collect();
+            let n = basis.n_basis();
+            let mut phi_ref = vec![0.0; n];
+            let mut gx_ref = vec![0.0; n];
+            let mut gy_ref = vec![0.0; n];
+            let mut gz_ref = vec![0.0; n];
+            let mut phi_new = vec![0.0; n];
+            let mut gx_new = vec![0.0; n];
+            let mut gy_new = vec![0.0; n];
+            let mut gz_new = vec![0.0; n];
+            for &pt in &pts {
+                eval_active_ao_and_grad(
+                    pt,
+                    &basis,
+                    &sph_mats,
+                    &active_shells,
+                    true,
+                    &mut phi_ref,
+                    &mut gx_ref,
+                    &mut gy_ref,
+                    &mut gz_ref,
+                );
+                eval_active_ao_and_grad_fast(
+                    pt,
+                    &precomp,
+                    &sph_mats,
+                    &active_shells,
+                    true,
+                    &mut phi_new,
+                    &mut gx_new,
+                    &mut gy_new,
+                    &mut gz_new,
+                );
+                for (tag, a, b) in [
+                    ("phi", &phi_new, &phi_ref),
+                    ("gx", &gx_new, &gx_ref),
+                    ("gy", &gy_new, &gy_ref),
+                    ("gz", &gz_new, &gz_ref),
+                ] {
+                    for (&vn, &vr) in a.iter().zip(b.iter()) {
+                        let scale = vr.abs().max(1.0);
+                        let rel = (vn - vr).abs() / scale;
+                        assert!(
+                            rel <= 1.0e-14,
+                            "{label} {tag} pt={pt:?} rel diff {rel:.3e} > 1e-14 (new={vn}, ref={vr})"
+                        );
+                    }
+                }
+            }
+        }
+
+        // Verify AO & ERI cache decision log lines and JSON fields
+        quantum_types::stage_timers::reset();
+        quantum_types::stage_timers::record_eri_cache(1024, 5000);
+        quantum_types::stage_timers::record_eri_cache_decision(1024, 4096);
+        quantum_types::stage_timers::record_ao_cache_decision(3, 4, 8000, 6000);
+        let snap = quantum_types::stage_timers::snapshot(100_000);
+        assert!(snap.counters.eri_cache_used);
+        assert_eq!(snap.counters.eri_cache_needed_bytes, 1024);
+        assert_eq!(snap.counters.eri_cache_budget_bytes, 4096);
+        assert!(!snap.counters.ao_cache_used);
+        assert_eq!(snap.counters.ao_cache_cached_batches, 3);
+        assert_eq!(snap.counters.ao_cache_total_batches, 4);
+        let txt = quantum_types::stage_timers::format_stage_timings_lines(&snap).join("\n");
+        assert!(
+            txt.contains("ERI cache: used=true"),
+            "missing ERI cache log line: {txt}"
+        );
+        assert!(
+            txt.contains("AO cache: used=false (3/4 batches)"),
+            "missing AO cache log line: {txt}"
+        );
     }
 }

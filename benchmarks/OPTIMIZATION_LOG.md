@@ -239,6 +239,30 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 
 - **Targets:** `glycine_dense_2` contraction `3.30×` lower (**met**, target `≥ 3×`). `benzene` 4T `4.244 ns/int/cyc` (RHF) / `4.724` (B3LYP) — just above `4.0 ns/int/cyc` on this laptop run (which overlapped `validation-runner` compilation).
 
+---
+
+## Step Y & Z — AO Evaluation Optimization, Cache Visibility, Workflow Fix & ROHF Single-Pass
+
+- **Workflow Diff Root Cause:** `benchmark-reference.yml` omitted `%mem` (unlike `runtime-diagnostics.yml` which set `%mem=8GB`). Without `%mem`, `RuntimeResourceBudget` falls back to 50% of host RAM and `ao_cache_budget_bytes = effective_ram_bytes / 4` (1/8 of host RAM), pushing unpruned `(99, 590)` benzene B3LYP into recompute mode. Also `AoValuesOnGrid` used `stage_timers::scope` instead of `parallel_scope` + `thread_busy_scope`, making `busy_secs` appear equal to `wall_secs`.
+- **Changes:**
+  - `quantum-types/src/stage_timers.rs`: Added `ao_cache_used`, `ao_cache_cached_batches`, `ao_cache_total_batches`, `ao_cache_needed_bytes`, `ao_cache_budget_bytes`, `eri_cache_used`, `eri_cache_needed_bytes`, `eri_cache_budget_bytes` JSON fields and log lines.
+  - `molecular-integrals/src/two_electron.rs`: Recorded ERI cache decision (`record_eri_cache_decision`).
+  - `dft-core/src/ks.rs`: Added `PrecompShell`/`PrecompPrim` (precomputing `coeff_norm`, `two_exp`, `min_exp` shell skip at `min_exp * r2 > 41.5`) and straight-line `s`/`p`/`d` fast paths in `eval_shell_and_grad_fast`, shared by both cached precompute and recompute paths. Switched `AoValuesOnGrid` to `parallel_scope` + `thread_busy_scope`. Kept old `eval_shell_and_grad` under `#[cfg(test)]`.
+  - `scf-core/src/rohf.rs`: Switched ROHF from 3× `contract_jk` calls (`p_tot`, `pa`, `pb`) to 1× `contract_jk_spin_pair(&pa, &pb)`.
+  - `.github/workflows/benchmark-reference.yml`: Added `%mem=8GB` and a failing check if any ERI or AO cache is disabled/partial.
+  - `DIAGNOSTICS.md`: Documented why `OPENQC_FTZ` and `OPENQC_RHO_CUTOFF` stay default off.
+- **Tests:** `step_y_ao_kernel_parity_and_cache_log_lines` (`≤ 1e-14` relative on water, benzene, glycine, CH3, CO/def2-SVP spherical, plus cache log lines): passed (`0.01 s`). `validation-runner --slow`: `41 passed, 0 failed, 0 error, 0 pending_ref`.
+
+| Case (same session) | Before `ao_wall` (s) | After `ao_wall` (s) | After `ao_busy` (s) | AO Speedup | Total (Before → After, s) |
+|---|---:|---:|---:|---:|---:|
+| `benzene_b3lyp_sp_4t` | `3.5868` | `0.7068` | `2.8055` | **`5.07×`** | `12.0571 → 9.1126` |
+| `benzene_b3lyp_sp_12t` | `1.7471` | `0.4225` | `5.0003` | **`4.14×`** | `7.6831 → 6.6744` |
+| `glycine_b3lyp_sp_4t` | `2.0103` | `0.4832` | `1.8580` | **`4.16×`** | `8.8059 → 7.5865` |
+| `glycine_b3lyp_sp_12t` | `1.2019` | `0.3384` | `3.8630` | **`3.55×`** | `5.7631 → 5.0209` |
+| `benzene_b3lyp_force_12t` | `1.6520` | `0.4192` | `4.9475` | **`3.94×`** | `17.4474 → 16.8618` |
+
+- **Recompute Path (`benzene_b3lyp_recompute_4t`, `%mem=16MB`, `ao_used=false` 14/1764 batches, `eri_used=false`):** `xc_busy=29.9735 s` vs cached `20.0086 s` over 8 cycles → extra AO recompute cost **`1.246 core-s / cycle`** (`0.44×` of cached AO build `2.8055 core-s`, target `≤ 1.5×` **met**).
+
 
 
 

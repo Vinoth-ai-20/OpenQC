@@ -1447,6 +1447,7 @@ impl InCoreEriCache {
         let needed_bytes = meta_bytes.saturating_add(total_f64.saturating_mul(8));
 
         let env_disabled = std::env::var("OPENQC_ERI_CACHE").ok().as_deref() == Some("0");
+        quantum_types::stage_timers::record_eri_cache_decision(needed_bytes, budget_bytes);
         if env_disabled || budget_bytes == 0 || needed_bytes > budget_bytes {
             return Ok(EriCacheOutcome::Disabled {
                 needed_bytes,

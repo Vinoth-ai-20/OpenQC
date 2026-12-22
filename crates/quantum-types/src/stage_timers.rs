@@ -144,8 +144,15 @@ pub struct StageTimers {
     eri_cache_bytes: AtomicU64,
     eri_cache_build_ns: AtomicU64,
     eri_cache_integrals: AtomicU64,
+    eri_cache_needed_bytes: AtomicU64,
+    eri_cache_budget_bytes: AtomicU64,
     eri_cache_disabled_needed_bytes: AtomicU64,
     eri_cache_disabled_budget_bytes: AtomicU64,
+    ao_cache_used: AtomicU64,
+    ao_cache_cached_batches: AtomicU64,
+    ao_cache_total_batches: AtomicU64,
+    ao_cache_needed_bytes: AtomicU64,
+    ao_cache_budget_bytes: AtomicU64,
     xc_points_evaluated: AtomicU64,
     xc_points_skipped_cutoff: AtomicU64,
     xc_rho_lt_1e10: AtomicU64,
@@ -198,8 +205,15 @@ impl StageTimers {
             eri_cache_bytes: AtomicU64::new(0),
             eri_cache_build_ns: AtomicU64::new(0),
             eri_cache_integrals: AtomicU64::new(0),
+            eri_cache_needed_bytes: AtomicU64::new(0),
+            eri_cache_budget_bytes: AtomicU64::new(0),
             eri_cache_disabled_needed_bytes: AtomicU64::new(0),
             eri_cache_disabled_budget_bytes: AtomicU64::new(0),
+            ao_cache_used: AtomicU64::new(0),
+            ao_cache_cached_batches: AtomicU64::new(0),
+            ao_cache_total_batches: AtomicU64::new(0),
+            ao_cache_needed_bytes: AtomicU64::new(0),
+            ao_cache_budget_bytes: AtomicU64::new(0),
             xc_points_evaluated: AtomicU64::new(0),
             xc_points_skipped_cutoff: AtomicU64::new(0),
             xc_rho_lt_1e10: AtomicU64::new(0),
@@ -234,10 +248,17 @@ impl StageTimers {
         self.eri_cache_bytes.store(0, Ordering::Relaxed);
         self.eri_cache_build_ns.store(0, Ordering::Relaxed);
         self.eri_cache_integrals.store(0, Ordering::Relaxed);
+        self.eri_cache_needed_bytes.store(0, Ordering::Relaxed);
+        self.eri_cache_budget_bytes.store(0, Ordering::Relaxed);
         self.eri_cache_disabled_needed_bytes
             .store(0, Ordering::Relaxed);
         self.eri_cache_disabled_budget_bytes
             .store(0, Ordering::Relaxed);
+        self.ao_cache_used.store(0, Ordering::Relaxed);
+        self.ao_cache_cached_batches.store(0, Ordering::Relaxed);
+        self.ao_cache_total_batches.store(0, Ordering::Relaxed);
+        self.ao_cache_needed_bytes.store(0, Ordering::Relaxed);
+        self.ao_cache_budget_bytes.store(0, Ordering::Relaxed);
         self.xc_points_evaluated.store(0, Ordering::Relaxed);
         self.xc_points_skipped_cutoff.store(0, Ordering::Relaxed);
         self.xc_rho_lt_1e10.store(0, Ordering::Relaxed);
@@ -540,6 +561,41 @@ pub struct XcStatsSnapshot {
 }
 
 #[inline]
+pub fn record_eri_cache_decision(needed_bytes: u64, budget_bytes: u64) {
+    GLOBAL_TIMERS
+        .eri_cache_needed_bytes
+        .store(needed_bytes, Ordering::Relaxed);
+    GLOBAL_TIMERS
+        .eri_cache_budget_bytes
+        .store(budget_bytes, Ordering::Relaxed);
+}
+
+#[inline]
+pub fn record_ao_cache_decision(
+    cached_batches: usize,
+    total_batches: usize,
+    needed_bytes: u64,
+    budget_bytes: u64,
+) {
+    let all_cached = u64::from(total_batches > 0 && cached_batches == total_batches);
+    GLOBAL_TIMERS
+        .ao_cache_used
+        .store(all_cached, Ordering::Relaxed);
+    GLOBAL_TIMERS
+        .ao_cache_cached_batches
+        .store(cached_batches as u64, Ordering::Relaxed);
+    GLOBAL_TIMERS
+        .ao_cache_total_batches
+        .store(total_batches as u64, Ordering::Relaxed);
+    GLOBAL_TIMERS
+        .ao_cache_needed_bytes
+        .store(needed_bytes, Ordering::Relaxed);
+    GLOBAL_TIMERS
+        .ao_cache_budget_bytes
+        .store(budget_bytes, Ordering::Relaxed);
+}
+
+#[inline]
 pub fn record_eri_cache_disabled(needed_bytes: u64, budget_bytes: u64) {
     GLOBAL_TIMERS
         .eri_cache_disabled_needed_bytes
@@ -576,12 +632,20 @@ pub struct ExecutionCounters {
     pub cuda_d2h_bytes: u64,
     pub cuda_d2h_secs: f64,
     pub peak_memory_bytes: u64,
+    pub eri_cache_used: bool,
     pub eri_cache_bytes: u64,
     pub eri_cache_build_secs: f64,
     pub eri_cache_integrals: u64,
     pub eri_cache_ns_per_integral_per_cycle: f64,
+    pub eri_cache_needed_bytes: u64,
+    pub eri_cache_budget_bytes: u64,
     pub eri_cache_disabled_needed_bytes: u64,
     pub eri_cache_disabled_budget_bytes: u64,
+    pub ao_cache_used: bool,
+    pub ao_cache_cached_batches: u64,
+    pub ao_cache_total_batches: u64,
+    pub ao_cache_needed_bytes: u64,
+    pub ao_cache_budget_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -669,17 +733,27 @@ pub fn snapshot(total_wall_ns: u64) -> StageTimingsSnapshot {
             cuda_d2h_bytes: GLOBAL_TIMERS.cuda_d2h_bytes.load(Ordering::Relaxed),
             cuda_d2h_secs: GLOBAL_TIMERS.cuda_d2h_ns.load(Ordering::Relaxed) as f64 / 1.0e9,
             peak_memory_bytes: GLOBAL_TIMERS.peak_memory_bytes.load(Ordering::Relaxed),
+            eri_cache_used: GLOBAL_TIMERS.eri_cache_bytes.load(Ordering::Relaxed) > 0,
             eri_cache_bytes: GLOBAL_TIMERS.eri_cache_bytes.load(Ordering::Relaxed),
             eri_cache_build_secs: GLOBAL_TIMERS.eri_cache_build_ns.load(Ordering::Relaxed) as f64
                 / 1.0e9,
             eri_cache_integrals,
             eri_cache_ns_per_integral_per_cycle,
+            eri_cache_needed_bytes: GLOBAL_TIMERS.eri_cache_needed_bytes.load(Ordering::Relaxed),
+            eri_cache_budget_bytes: GLOBAL_TIMERS.eri_cache_budget_bytes.load(Ordering::Relaxed),
             eri_cache_disabled_needed_bytes: GLOBAL_TIMERS
                 .eri_cache_disabled_needed_bytes
                 .load(Ordering::Relaxed),
             eri_cache_disabled_budget_bytes: GLOBAL_TIMERS
                 .eri_cache_disabled_budget_bytes
                 .load(Ordering::Relaxed),
+            ao_cache_used: GLOBAL_TIMERS.ao_cache_used.load(Ordering::Relaxed) != 0,
+            ao_cache_cached_batches: GLOBAL_TIMERS
+                .ao_cache_cached_batches
+                .load(Ordering::Relaxed),
+            ao_cache_total_batches: GLOBAL_TIMERS.ao_cache_total_batches.load(Ordering::Relaxed),
+            ao_cache_needed_bytes: GLOBAL_TIMERS.ao_cache_needed_bytes.load(Ordering::Relaxed),
+            ao_cache_budget_bytes: GLOBAL_TIMERS.ao_cache_budget_bytes.load(Ordering::Relaxed),
         },
         xc_stats,
     }
@@ -736,12 +810,25 @@ pub fn format_stage_timings_lines(snap: &StageTimingsSnapshot) -> Vec<String> {
     }
     if c.eri_cache_bytes > 0 {
         lines.push(format!(
-            "           ERI cache: {:.2} MB ({} B), integrals={}, build={:.4} s, contract={:.3} ns/int/call",
+            "           ERI cache: used={} {:.2} MB ({} B), needed={} B, budget={} B, integrals={}, build={:.4} s, contract={:.3} ns/int/call",
+            c.eri_cache_used,
             c.eri_cache_bytes as f64 / (1024.0 * 1024.0),
             c.eri_cache_bytes,
+            c.eri_cache_needed_bytes,
+            c.eri_cache_budget_bytes,
             c.eri_cache_integrals,
             c.eri_cache_build_secs,
             c.eri_cache_ns_per_integral_per_cycle
+        ));
+    }
+    if c.ao_cache_total_batches > 0 {
+        lines.push(format!(
+            "           AO cache: used={} ({}/{} batches), needed={} B, budget={} B",
+            c.ao_cache_used,
+            c.ao_cache_cached_batches,
+            c.ao_cache_total_batches,
+            c.ao_cache_needed_bytes,
+            c.ao_cache_budget_bytes
         ));
     }
     if let Some(xs) = &snap.xc_stats {
