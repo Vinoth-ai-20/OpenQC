@@ -1560,33 +1560,21 @@ impl InCoreEriCache {
         }))
     }
 
-    /// Contract Coulomb ($J$) and Exchange ($K$) matrices from cached shell-quartet blocks.
-    pub fn contract_jk(
+    /// Reference (original unoptimized) cached J/K contraction kept under `cfg(test)` for parity.
+    #[cfg(test)]
+    pub fn contract_jk_reference(
         &self,
         basis: &BasisSet,
         density: &Matrix64,
     ) -> Result<(Matrix64, Matrix64)> {
-        let _stage = quantum_types::stage_timers::parallel_scope(
-            quantum_types::stage_timers::Stage::EriCachedContraction,
-        );
-        quantum_types::stage_timers::inc_eri_quartets(
-            self.total_8fold,
-            self.screened,
-            self.computed,
-        );
         let n = basis.n_basis();
-
         let (j_flat, k_flat) = self
             .blocks
             .par_chunks(256)
             .try_fold(
                 || (vec![0.0; n * n], vec![0.0; n * n]),
                 |(mut j_acc, mut k_acc), chunk| -> Result<(Vec<f64>, Vec<f64>)> {
-                    let _busy = quantum_types::stage_timers::thread_busy_scope(
-                        quantum_types::stage_timers::Stage::EriCachedContraction,
-                    );
                     for blk in chunk {
-                        quantum_types::check_cancelled(None)?;
                         let si = &basis.shells[blk.i];
                         let sj = &basis.shells[blk.j];
                         let sk = &basis.shells[blk.k];
@@ -1600,11 +1588,9 @@ impl InCoreEriCache {
                         let nk = sk.n_functions();
                         let nl = sl.n_functions();
                         let block = &self.data[blk.data_offset..blk.data_offset + blk.data_len];
-
                         let ij_eq = blk.i == blk.j;
                         let kl_eq = blk.k == blk.l;
                         let ij_kl_eq = (blk.i == blk.k) && (blk.j == blk.l);
-
                         for a in 0..ni {
                             let p = oi + a;
                             for b in 0..nj {
@@ -1649,11 +1635,1051 @@ impl InCoreEriCache {
                     Ok((ja, ka))
                 },
             )?;
-
         Ok((
             Matrix64::from_row_major(n, n, &j_flat)?,
             Matrix64::from_row_major(n, n, &k_flat)?,
         ))
+    }
+
+    fn balance_chunks(&self) -> Vec<&[CachedQuartetBlock]> {
+        let total_ints: u64 = self.blocks.iter().map(|b| b.data_len as u64).sum();
+        let n_chunks_target = (rayon::current_num_threads() * 8).max(1) as u64;
+        let target_ints = (total_ints / n_chunks_target).max(1);
+        let mut chunks = Vec::new();
+        let mut start = 0usize;
+        let mut acc = 0u64;
+        for (idx, b) in self.blocks.iter().enumerate() {
+            acc = acc.saturating_add(b.data_len as u64);
+            if acc >= target_ints || idx - start + 1 >= 512 {
+                chunks.push(&self.blocks[start..=idx]);
+                start = idx + 1;
+                acc = 0;
+            }
+        }
+        if start < self.blocks.len() {
+            chunks.push(&self.blocks[start..]);
+        }
+        chunks
+    }
+
+    /// Contract Coulomb ($J$) matrix only from cached shell-quartet blocks (for pure functionals).
+    pub fn contract_j(&self, basis: &BasisSet, density: &Matrix64) -> Result<Matrix64> {
+        let _stage = quantum_types::stage_timers::parallel_scope(
+            quantum_types::stage_timers::Stage::EriCachedContraction,
+        );
+        quantum_types::stage_timers::inc_eri_quartets(
+            self.total_8fold,
+            self.screened,
+            self.computed,
+        );
+        let n = basis.n_basis();
+        let d_vec = matrix_to_row_major(density, n);
+        let d_data = d_vec.as_slice();
+        let chunks = self.balance_chunks();
+        let use_avx2 = {
+            #[cfg(target_arch = "x86_64")]
+            {
+                has_avx2_fma()
+            }
+            #[cfg(not(target_arch = "x86_64"))]
+            {
+                false
+            }
+        };
+
+        let j_half = chunks
+            .into_par_iter()
+            .try_fold(
+                || (vec![0.0; n * n], BlockContractScratch::default()),
+                |(mut j_acc, mut sc), chunk| -> Result<(Vec<f64>, BlockContractScratch)> {
+                    let _busy = quantum_types::stage_timers::thread_busy_scope(
+                        quantum_types::stage_timers::Stage::EriCachedContraction,
+                    );
+                    for blk in chunk {
+                        quantum_types::check_cancelled(None)?;
+                        let oi = basis.shell_ao_offsets[blk.i];
+                        let oj = basis.shell_ao_offsets[blk.j];
+                        let ok = basis.shell_ao_offsets[blk.k];
+                        let ol = basis.shell_ao_offsets[blk.l];
+                        let ni = basis.shells[blk.i].n_functions();
+                        let nj = basis.shells[blk.j].n_functions();
+                        let nk = basis.shells[blk.k].n_functions();
+                        let nl = basis.shells[blk.l].n_functions();
+                        let block = &self.data[blk.data_offset..blk.data_offset + blk.data_len];
+                        if blk.i != blk.j && blk.k != blk.l && !(blk.i == blk.k && blk.j == blk.l) {
+                            #[cfg(target_arch = "x86_64")]
+                            if use_avx2 {
+                                // SAFETY: `has_avx2_fma()` verified `avx2` and `fma` support.
+                                unsafe {
+                                    contract_block_generic_j_avx2(
+                                        block, ni, nj, nk, nl, oi, oj, ok, ol, d_data, n,
+                                        &mut j_acc, &mut sc,
+                                    );
+                                }
+                                continue;
+                            }
+                            let _ = use_avx2;
+                            contract_block_generic_j(
+                                block, ni, nj, nk, nl, oi, oj, ok, ol, d_data, n, &mut j_acc,
+                                &mut sc,
+                            );
+                        } else {
+                            contract_block_boundary_j(
+                                block,
+                                blk.i == blk.j,
+                                blk.k == blk.l,
+                                blk.i == blk.k && blk.j == blk.l,
+                                ni,
+                                nj,
+                                nk,
+                                nl,
+                                oi,
+                                oj,
+                                ok,
+                                ol,
+                                d_data,
+                                n,
+                                &mut j_acc,
+                            );
+                        }
+                    }
+                    Ok((j_acc, sc))
+                },
+            )
+            .map(|res| res.map(|(j, _)| j))
+            .try_reduce(
+                || vec![0.0; n * n],
+                |mut ja, jb| {
+                    for (a, b) in ja.iter_mut().zip(jb.iter()) {
+                        *a += *b;
+                    }
+                    Ok(ja)
+                },
+            )?;
+
+        let j_full = symmetrize_half(&j_half, n);
+        Matrix64::from_row_major(n, n, &j_full)
+    }
+
+    /// Contract Coulomb ($J$) and Exchange ($K$) matrices from cached shell-quartet blocks.
+    pub fn contract_jk(
+        &self,
+        basis: &BasisSet,
+        density: &Matrix64,
+    ) -> Result<(Matrix64, Matrix64)> {
+        let _stage = quantum_types::stage_timers::parallel_scope(
+            quantum_types::stage_timers::Stage::EriCachedContraction,
+        );
+        quantum_types::stage_timers::inc_eri_quartets(
+            self.total_8fold,
+            self.screened,
+            self.computed,
+        );
+        let n = basis.n_basis();
+        let d_vec = matrix_to_row_major(density, n);
+        let d_data = d_vec.as_slice();
+        let chunks = self.balance_chunks();
+        let use_avx2 = {
+            #[cfg(target_arch = "x86_64")]
+            {
+                has_avx2_fma()
+            }
+            #[cfg(not(target_arch = "x86_64"))]
+            {
+                false
+            }
+        };
+
+        let (j_half, k_half) = chunks
+            .into_par_iter()
+            .try_fold(
+                || {
+                    (
+                        vec![0.0; n * n],
+                        vec![0.0; n * n],
+                        BlockContractScratch::default(),
+                    )
+                },
+                |(mut j_acc, mut k_acc, mut sc),
+                 chunk|
+                 -> Result<(Vec<f64>, Vec<f64>, BlockContractScratch)> {
+                    let _busy = quantum_types::stage_timers::thread_busy_scope(
+                        quantum_types::stage_timers::Stage::EriCachedContraction,
+                    );
+                    for blk in chunk {
+                        let oi = basis.shell_ao_offsets[blk.i];
+                        let oj = basis.shell_ao_offsets[blk.j];
+                        let ok = basis.shell_ao_offsets[blk.k];
+                        let ol = basis.shell_ao_offsets[blk.l];
+                        let ni = basis.shells[blk.i].n_functions();
+                        let nj = basis.shells[blk.j].n_functions();
+                        let nk = basis.shells[blk.k].n_functions();
+                        let nl = basis.shells[blk.l].n_functions();
+                        let block = &self.data[blk.data_offset..blk.data_offset + blk.data_len];
+                        if blk.i != blk.j && blk.k != blk.l && !(blk.i == blk.k && blk.j == blk.l) {
+                            if ni == 1 && nj == 1 && nk == 1 && nl == 1 {
+                                let g = block[0];
+                                let d_ij = d_data[oi * n + oj];
+                                let d_kl = d_data[ok * n + ol];
+                                j_acc[oi * n + oj] += 2.0 * d_kl * g;
+                                j_acc[ok * n + ol] += 2.0 * d_ij * g;
+                                k_acc[oi * n + ok] += d_data[oj * n + ol] * g;
+                                k_acc[oi * n + ol] += d_data[oj * n + ok] * g;
+                                k_acc[oj * n + ok] += d_data[oi * n + ol] * g;
+                                k_acc[oj * n + ol] += d_data[oi * n + ok] * g;
+                                continue;
+                            }
+                            #[cfg(target_arch = "x86_64")]
+                            if use_avx2 {
+                                // SAFETY: `has_avx2_fma()` verified `avx2` and `fma` support.
+                                unsafe {
+                                    contract_block_generic_jk_avx2(
+                                        block, ni, nj, nk, nl, oi, oj, ok, ol, d_data, n,
+                                        &mut j_acc, &mut k_acc, &mut sc,
+                                    );
+                                }
+                                continue;
+                            }
+                            let _ = use_avx2;
+                            contract_block_generic_jk(
+                                block, ni, nj, nk, nl, oi, oj, ok, ol, d_data, n, &mut j_acc,
+                                &mut k_acc, &mut sc,
+                            );
+                        } else {
+                            contract_block_boundary_jk(
+                                block,
+                                blk.i == blk.j,
+                                blk.k == blk.l,
+                                blk.i == blk.k && blk.j == blk.l,
+                                ni,
+                                nj,
+                                nk,
+                                nl,
+                                oi,
+                                oj,
+                                ok,
+                                ol,
+                                d_data,
+                                n,
+                                &mut j_acc,
+                                &mut k_acc,
+                            );
+                        }
+                    }
+                    quantum_types::check_cancelled(None)?;
+                    Ok((j_acc, k_acc, sc))
+                },
+            )
+            .map(|res| res.map(|(j, k, _)| (j, k)))
+            .try_reduce(
+                || (vec![0.0; n * n], vec![0.0; n * n]),
+                |(mut ja, mut ka), (jb, kb)| {
+                    for (a, b) in ja.iter_mut().zip(jb.iter()) {
+                        *a += *b;
+                    }
+                    for (a, b) in ka.iter_mut().zip(kb.iter()) {
+                        *a += *b;
+                    }
+                    Ok((ja, ka))
+                },
+            )?;
+
+        let j_full = symmetrize_half(&j_half, n);
+        let k_full = symmetrize_half(&k_half, n);
+        Ok((
+            Matrix64::from_row_major(n, n, &j_full)?,
+            Matrix64::from_row_major(n, n, &k_full)?,
+        ))
+    }
+
+    /// Contract alpha and beta Coulomb/Exchange matrices in a single pass over the cached blocks.
+    pub fn contract_jk_spin_pair(
+        &self,
+        basis: &BasisSet,
+        p_alpha: &Matrix64,
+        p_beta: &Matrix64,
+    ) -> Result<(Matrix64, Matrix64, Matrix64, Matrix64)> {
+        let _stage = quantum_types::stage_timers::parallel_scope(
+            quantum_types::stage_timers::Stage::EriCachedContraction,
+        );
+        quantum_types::stage_timers::inc_eri_quartets(
+            self.total_8fold,
+            self.screened,
+            self.computed,
+        );
+        let n = basis.n_basis();
+        let da_vec = matrix_to_row_major(p_alpha, n);
+        let db_vec = matrix_to_row_major(p_beta, n);
+        let da = da_vec.as_slice();
+        let db = db_vec.as_slice();
+        let chunks = self.balance_chunks();
+        let use_avx2 = {
+            #[cfg(target_arch = "x86_64")]
+            {
+                has_avx2_fma()
+            }
+            #[cfg(not(target_arch = "x86_64"))]
+            {
+                false
+            }
+        };
+
+        type SpinPairFold = (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>, BlockContractScratch);
+        let (ja_h, ka_h, jb_h, kb_h) = chunks
+            .into_par_iter()
+            .try_fold(
+                || {
+                    (
+                        vec![0.0; n * n],
+                        vec![0.0; n * n],
+                        vec![0.0; n * n],
+                        vec![0.0; n * n],
+                        BlockContractScratch::default(),
+                    )
+                },
+                |(mut ja, mut ka, mut jb, mut kb, mut sc), chunk| -> Result<SpinPairFold> {
+                    let _busy = quantum_types::stage_timers::thread_busy_scope(
+                        quantum_types::stage_timers::Stage::EriCachedContraction,
+                    );
+                    for blk in chunk {
+                        quantum_types::check_cancelled(None)?;
+                        let oi = basis.shell_ao_offsets[blk.i];
+                        let oj = basis.shell_ao_offsets[blk.j];
+                        let ok = basis.shell_ao_offsets[blk.k];
+                        let ol = basis.shell_ao_offsets[blk.l];
+                        let ni = basis.shells[blk.i].n_functions();
+                        let nj = basis.shells[blk.j].n_functions();
+                        let nk = basis.shells[blk.k].n_functions();
+                        let nl = basis.shells[blk.l].n_functions();
+                        let block = &self.data[blk.data_offset..blk.data_offset + blk.data_len];
+                        if blk.i != blk.j && blk.k != blk.l && !(blk.i == blk.k && blk.j == blk.l) {
+                            #[cfg(target_arch = "x86_64")]
+                            if use_avx2 {
+                                // SAFETY: `has_avx2_fma()` verified `avx2` and `fma` support.
+                                unsafe {
+                                    contract_block_generic_jk_spin_pair_avx2(
+                                        block, ni, nj, nk, nl, oi, oj, ok, ol, da, db, n, &mut ja,
+                                        &mut ka, &mut jb, &mut kb, &mut sc,
+                                    );
+                                }
+                                continue;
+                            }
+                            let _ = use_avx2;
+                            contract_block_generic_jk_spin_pair(
+                                block, ni, nj, nk, nl, oi, oj, ok, ol, da, db, n, &mut ja, &mut ka,
+                                &mut jb, &mut kb, &mut sc,
+                            );
+                        } else {
+                            let ij_eq = blk.i == blk.j;
+                            let kl_eq = blk.k == blk.l;
+                            let ij_kl_eq = blk.i == blk.k && blk.j == blk.l;
+                            contract_block_boundary_jk(
+                                block, ij_eq, kl_eq, ij_kl_eq, ni, nj, nk, nl, oi, oj, ok, ol, da,
+                                n, &mut ja, &mut ka,
+                            );
+                            contract_block_boundary_jk(
+                                block, ij_eq, kl_eq, ij_kl_eq, ni, nj, nk, nl, oi, oj, ok, ol, db,
+                                n, &mut jb, &mut kb,
+                            );
+                        }
+                    }
+                    Ok((ja, ka, jb, kb, sc))
+                },
+            )
+            .map(|res| res.map(|(ja, ka, jb, kb, _)| (ja, ka, jb, kb)))
+            .try_reduce(
+                || {
+                    (
+                        vec![0.0; n * n],
+                        vec![0.0; n * n],
+                        vec![0.0; n * n],
+                        vec![0.0; n * n],
+                    )
+                },
+                |(mut ja1, mut ka1, mut jb1, mut kb1), (ja2, ka2, jb2, kb2)| {
+                    for (a, b) in ja1.iter_mut().zip(ja2.iter()) {
+                        *a += *b;
+                    }
+                    for (a, b) in ka1.iter_mut().zip(ka2.iter()) {
+                        *a += *b;
+                    }
+                    for (a, b) in jb1.iter_mut().zip(jb2.iter()) {
+                        *a += *b;
+                    }
+                    for (a, b) in kb1.iter_mut().zip(kb2.iter()) {
+                        *a += *b;
+                    }
+                    Ok((ja1, ka1, jb1, kb1))
+                },
+            )?;
+
+        Ok((
+            Matrix64::from_row_major(n, n, &symmetrize_half(&ja_h, n))?,
+            Matrix64::from_row_major(n, n, &symmetrize_half(&ka_h, n))?,
+            Matrix64::from_row_major(n, n, &symmetrize_half(&jb_h, n))?,
+            Matrix64::from_row_major(n, n, &symmetrize_half(&kb_h, n))?,
+        ))
+    }
+}
+
+#[inline(always)]
+fn matrix_to_row_major(m: &Matrix64, n: usize) -> Vec<f64> {
+    let mut out = Vec::with_capacity(n * n);
+    for r in 0..n {
+        for c in 0..n {
+            out.push(m.get(r, c));
+        }
+    }
+    out
+}
+
+#[derive(Default)]
+struct BlockContractScratch {
+    da_ij: Vec<f64>,
+    da_kl: Vec<f64>,
+    da_ik: Vec<f64>,
+    da_il: Vec<f64>,
+    da_jk: Vec<f64>,
+    da_jl: Vec<f64>,
+    ja_ij: Vec<f64>,
+    ja_kl: Vec<f64>,
+    ka_ik: Vec<f64>,
+    ka_il: Vec<f64>,
+    ka_jk: Vec<f64>,
+    ka_jl: Vec<f64>,
+    db_ij: Vec<f64>,
+    db_kl: Vec<f64>,
+    db_ik: Vec<f64>,
+    db_il: Vec<f64>,
+    db_jk: Vec<f64>,
+    db_jl: Vec<f64>,
+    jb_ij: Vec<f64>,
+    jb_kl: Vec<f64>,
+    kb_ik: Vec<f64>,
+    kb_il: Vec<f64>,
+    kb_jk: Vec<f64>,
+    kb_jl: Vec<f64>,
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn gather_block(
+    src: &[f64],
+    n: usize,
+    r0: usize,
+    c0: usize,
+    nr: usize,
+    nc: usize,
+    scale: f64,
+    dst: &mut Vec<f64>,
+) {
+    dst.resize(nr * nc, 0.0);
+    for r in 0..nr {
+        let s_row = &src[(r0 + r) * n + c0..(r0 + r) * n + c0 + nc];
+        let d_row = &mut dst[r * nc..(r + 1) * nc];
+        if scale == 1.0 {
+            d_row.copy_from_slice(s_row);
+        } else {
+            for (dv, &sv) in d_row.iter_mut().zip(s_row.iter()) {
+                *dv = scale * sv;
+            }
+        }
+    }
+}
+
+#[inline(always)]
+fn scatter_add_block(
+    src: &[f64],
+    dst: &mut [f64],
+    n: usize,
+    r0: usize,
+    c0: usize,
+    nr: usize,
+    nc: usize,
+) {
+    for r in 0..nr {
+        let s_row = &src[r * nc..(r + 1) * nc];
+        let d_row = &mut dst[(r0 + r) * n + c0..(r0 + r) * n + c0 + nc];
+        for (dv, &sv) in d_row.iter_mut().zip(s_row.iter()) {
+            *dv += sv;
+        }
+    }
+}
+
+#[inline(always)]
+fn symmetrize_half(half: &[f64], n: usize) -> Vec<f64> {
+    let mut out = vec![0.0; n * n];
+    for r in 0..n {
+        for c in 0..=r {
+            let v = half[r * n + c] + half[c * n + r];
+            out[r * n + c] = v;
+            out[c * n + r] = v;
+        }
+    }
+    out
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+#[allow(clippy::too_many_arguments)]
+unsafe fn contract_block_generic_j_avx2(
+    block: &[f64],
+    ni: usize,
+    nj: usize,
+    nk: usize,
+    nl: usize,
+    oi: usize,
+    oj: usize,
+    ok: usize,
+    ol: usize,
+    d_data: &[f64],
+    n: usize,
+    j_half: &mut [f64],
+    sc: &mut BlockContractScratch,
+) {
+    contract_block_generic_j(block, ni, nj, nk, nl, oi, oj, ok, ol, d_data, n, j_half, sc);
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn contract_block_generic_j(
+    block: &[f64],
+    ni: usize,
+    nj: usize,
+    nk: usize,
+    nl: usize,
+    oi: usize,
+    oj: usize,
+    ok: usize,
+    ol: usize,
+    d_data: &[f64],
+    n: usize,
+    j_half: &mut [f64],
+    sc: &mut BlockContractScratch,
+) {
+    gather_block(d_data, n, oi, oj, ni, nj, 2.0, &mut sc.da_ij);
+    gather_block(d_data, n, ok, ol, nk, nl, 2.0, &mut sc.da_kl);
+    sc.ja_ij.resize(ni * nj, 0.0);
+    sc.ja_kl.clear();
+    sc.ja_kl.resize(nk * nl, 0.0);
+
+    let nkl = nk * nl;
+    let mut off = 0usize;
+    for a in 0..ni {
+        for b in 0..nj {
+            let d_ij_ab = sc.da_ij[a * nj + b];
+            let mut j_ij_ab = 0.0_f64;
+            let g_ab = &block[off..off + nkl];
+            off += nkl;
+            for ((&g, &d_kl), j_kl) in g_ab.iter().zip(sc.da_kl.iter()).zip(sc.ja_kl.iter_mut()) {
+                j_ij_ab += d_kl * g;
+                *j_kl += d_ij_ab * g;
+            }
+            sc.ja_ij[a * nj + b] = j_ij_ab;
+        }
+    }
+    scatter_add_block(&sc.ja_ij, j_half, n, oi, oj, ni, nj);
+    scatter_add_block(&sc.ja_kl, j_half, n, ok, ol, nk, nl);
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+#[allow(clippy::too_many_arguments)]
+unsafe fn contract_block_generic_jk_avx2(
+    block: &[f64],
+    ni: usize,
+    nj: usize,
+    nk: usize,
+    nl: usize,
+    oi: usize,
+    oj: usize,
+    ok: usize,
+    ol: usize,
+    d_data: &[f64],
+    n: usize,
+    j_half: &mut [f64],
+    k_half: &mut [f64],
+    sc: &mut BlockContractScratch,
+) {
+    contract_block_generic_jk(
+        block, ni, nj, nk, nl, oi, oj, ok, ol, d_data, n, j_half, k_half, sc,
+    );
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn contract_block_generic_jk(
+    block: &[f64],
+    ni: usize,
+    nj: usize,
+    nk: usize,
+    nl: usize,
+    oi: usize,
+    oj: usize,
+    ok: usize,
+    ol: usize,
+    d_data: &[f64],
+    n: usize,
+    j_half: &mut [f64],
+    k_half: &mut [f64],
+    sc: &mut BlockContractScratch,
+) {
+    // Zero-overhead inner loop directly over `d_data` / `j_half` / `k_half` when `nl` is small
+    // (s/p/d Cartesian/spherical), keeping scratch-based gather/scatter for large shells.
+    if ni <= 6 && nj <= 6 && nk <= 6 && nl <= 6 {
+        let mut d_ij = [0.0_f64; 36];
+        let mut d_kl = [0.0_f64; 36];
+        let mut d_ik = [0.0_f64; 36];
+        let mut d_il = [0.0_f64; 36];
+        let mut d_jk = [0.0_f64; 36];
+        let mut d_jl = [0.0_f64; 36];
+        let mut j_ij = [0.0_f64; 36];
+        let mut j_kl = [0.0_f64; 36];
+        let mut k_ik = [0.0_f64; 36];
+        let mut k_il = [0.0_f64; 36];
+        let mut k_jk = [0.0_f64; 36];
+        let mut k_jl = [0.0_f64; 36];
+
+        for a in 0..ni {
+            let sr = (oi + a) * n;
+            for b in 0..nj {
+                d_ij[a * nj + b] = 2.0 * d_data[sr + oj + b];
+            }
+            for c in 0..nk {
+                d_ik[a * nk + c] = d_data[sr + ok + c];
+            }
+            for d in 0..nl {
+                d_il[a * nl + d] = d_data[sr + ol + d];
+            }
+        }
+        for c in 0..nk {
+            let sr = (ok + c) * n;
+            for d in 0..nl {
+                d_kl[c * nl + d] = 2.0 * d_data[sr + ol + d];
+            }
+        }
+        for b in 0..nj {
+            let sr = (oj + b) * n;
+            for c in 0..nk {
+                d_jk[b * nk + c] = d_data[sr + ok + c];
+            }
+            for d in 0..nl {
+                d_jl[b * nl + d] = d_data[sr + ol + d];
+            }
+        }
+
+        let mut off = 0usize;
+        for a in 0..ni {
+            let ail = a * nl;
+            let aik = a * nk;
+            for b in 0..nj {
+                let d_ij_ab = d_ij[a * nj + b];
+                let bjl = b * nl;
+                let bjk = b * nk;
+                let mut j_ij_ab = 0.0_f64;
+                for c in 0..nk {
+                    let g_row = &block[off..off + nl];
+                    off += nl;
+                    let ckl = c * nl;
+                    let d_jk_bc = d_jk[bjk + c];
+                    let d_ik_ac = d_ik[aik + c];
+                    let mut k_ik_ac = 0.0_f64;
+                    let mut k_jk_bc = 0.0_f64;
+                    for d in 0..nl {
+                        let g = g_row[d];
+                        j_ij_ab += d_kl[ckl + d] * g;
+                        j_kl[ckl + d] += d_ij_ab * g;
+                        k_il[ail + d] += d_jk_bc * g;
+                        k_jl[bjl + d] += d_ik_ac * g;
+                        k_ik_ac += d_jl[bjl + d] * g;
+                        k_jk_bc += d_il[ail + d] * g;
+                    }
+                    k_ik[aik + c] += k_ik_ac;
+                    k_jk[bjk + c] += k_jk_bc;
+                }
+                j_ij[a * nj + b] = j_ij_ab;
+            }
+        }
+
+        for a in 0..ni {
+            let dr = (oi + a) * n;
+            for b in 0..nj {
+                j_half[dr + oj + b] += j_ij[a * nj + b];
+            }
+            for c in 0..nk {
+                k_half[dr + ok + c] += k_ik[a * nk + c];
+            }
+            for d in 0..nl {
+                k_half[dr + ol + d] += k_il[a * nl + d];
+            }
+        }
+        for c in 0..nk {
+            let dr = (ok + c) * n;
+            for d in 0..nl {
+                j_half[dr + ol + d] += j_kl[c * nl + d];
+            }
+        }
+        for b in 0..nj {
+            let dr = (oj + b) * n;
+            for c in 0..nk {
+                k_half[dr + ok + c] += k_jk[b * nk + c];
+            }
+            for d in 0..nl {
+                k_half[dr + ol + d] += k_jl[b * nl + d];
+            }
+        }
+        return;
+    }
+
+    gather_block(d_data, n, oi, oj, ni, nj, 2.0, &mut sc.da_ij);
+    gather_block(d_data, n, ok, ol, nk, nl, 2.0, &mut sc.da_kl);
+    gather_block(d_data, n, oi, ok, ni, nk, 1.0, &mut sc.da_ik);
+    gather_block(d_data, n, oi, ol, ni, nl, 1.0, &mut sc.da_il);
+    gather_block(d_data, n, oj, ok, nj, nk, 1.0, &mut sc.da_jk);
+    gather_block(d_data, n, oj, ol, nj, nl, 1.0, &mut sc.da_jl);
+
+    sc.ja_ij.resize(ni * nj, 0.0);
+    sc.ja_kl.clear();
+    sc.ja_kl.resize(nk * nl, 0.0);
+    sc.ka_ik.clear();
+    sc.ka_ik.resize(ni * nk, 0.0);
+    sc.ka_il.clear();
+    sc.ka_il.resize(ni * nl, 0.0);
+    sc.ka_jk.clear();
+    sc.ka_jk.resize(nj * nk, 0.0);
+    sc.ka_jl.clear();
+    sc.ka_jl.resize(nj * nl, 0.0);
+
+    let mut off = 0usize;
+    for a in 0..ni {
+        let k_il_row = &mut sc.ka_il[a * nl..(a + 1) * nl];
+        let k_ik_row = &mut sc.ka_ik[a * nk..(a + 1) * nk];
+        let d_il_row = &sc.da_il[a * nl..(a + 1) * nl];
+        let d_ik_row = &sc.da_ik[a * nk..(a + 1) * nk];
+        for b in 0..nj {
+            let d_ij_ab = sc.da_ij[a * nj + b];
+            let k_jl_row = &mut sc.ka_jl[b * nl..(b + 1) * nl];
+            let k_jk_row = &mut sc.ka_jk[b * nk..(b + 1) * nk];
+            let d_jl_row = &sc.da_jl[b * nl..(b + 1) * nl];
+            let d_jk_row = &sc.da_jk[b * nk..(b + 1) * nk];
+            let mut j_ij_ab = 0.0_f64;
+            for c in 0..nk {
+                let g_row = &block[off..off + nl];
+                off += nl;
+                let d_kl_row = &sc.da_kl[c * nl..(c + 1) * nl];
+                let j_kl_row = &mut sc.ja_kl[c * nl..(c + 1) * nl];
+                let d_jk_bc = d_jk_row[c];
+                let d_ik_ac = d_ik_row[c];
+                let mut k_ik_ac = 0.0_f64;
+                let mut k_jk_bc = 0.0_f64;
+                for d in 0..nl {
+                    let g = g_row[d];
+                    j_ij_ab += d_kl_row[d] * g;
+                    j_kl_row[d] += d_ij_ab * g;
+                    k_il_row[d] += d_jk_bc * g;
+                    k_jl_row[d] += d_ik_ac * g;
+                    k_ik_ac += d_jl_row[d] * g;
+                    k_jk_bc += d_il_row[d] * g;
+                }
+                k_ik_row[c] += k_ik_ac;
+                k_jk_row[c] += k_jk_bc;
+            }
+            sc.ja_ij[a * nj + b] = j_ij_ab;
+        }
+    }
+
+    scatter_add_block(&sc.ja_ij, j_half, n, oi, oj, ni, nj);
+    scatter_add_block(&sc.ja_kl, j_half, n, ok, ol, nk, nl);
+    scatter_add_block(&sc.ka_ik, k_half, n, oi, ok, ni, nk);
+    scatter_add_block(&sc.ka_il, k_half, n, oi, ol, ni, nl);
+    scatter_add_block(&sc.ka_jk, k_half, n, oj, ok, nj, nk);
+    scatter_add_block(&sc.ka_jl, k_half, n, oj, ol, nj, nl);
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+#[allow(clippy::too_many_arguments)]
+unsafe fn contract_block_generic_jk_spin_pair_avx2(
+    block: &[f64],
+    ni: usize,
+    nj: usize,
+    nk: usize,
+    nl: usize,
+    oi: usize,
+    oj: usize,
+    ok: usize,
+    ol: usize,
+    da: &[f64],
+    db: &[f64],
+    n: usize,
+    ja_half: &mut [f64],
+    ka_half: &mut [f64],
+    jb_half: &mut [f64],
+    kb_half: &mut [f64],
+    sc: &mut BlockContractScratch,
+) {
+    contract_block_generic_jk_spin_pair(
+        block, ni, nj, nk, nl, oi, oj, ok, ol, da, db, n, ja_half, ka_half, jb_half, kb_half, sc,
+    );
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn contract_block_generic_jk_spin_pair(
+    block: &[f64],
+    ni: usize,
+    nj: usize,
+    nk: usize,
+    nl: usize,
+    oi: usize,
+    oj: usize,
+    ok: usize,
+    ol: usize,
+    da: &[f64],
+    db: &[f64],
+    n: usize,
+    ja_half: &mut [f64],
+    ka_half: &mut [f64],
+    jb_half: &mut [f64],
+    kb_half: &mut [f64],
+    sc: &mut BlockContractScratch,
+) {
+    gather_block(da, n, oi, oj, ni, nj, 2.0, &mut sc.da_ij);
+    gather_block(da, n, ok, ol, nk, nl, 2.0, &mut sc.da_kl);
+    gather_block(da, n, oi, ok, ni, nk, 1.0, &mut sc.da_ik);
+    gather_block(da, n, oi, ol, ni, nl, 1.0, &mut sc.da_il);
+    gather_block(da, n, oj, ok, nj, nk, 1.0, &mut sc.da_jk);
+    gather_block(da, n, oj, ol, nj, nl, 1.0, &mut sc.da_jl);
+    gather_block(db, n, oi, oj, ni, nj, 2.0, &mut sc.db_ij);
+    gather_block(db, n, ok, ol, nk, nl, 2.0, &mut sc.db_kl);
+    gather_block(db, n, oi, ok, ni, nk, 1.0, &mut sc.db_ik);
+    gather_block(db, n, oi, ol, ni, nl, 1.0, &mut sc.db_il);
+    gather_block(db, n, oj, ok, nj, nk, 1.0, &mut sc.db_jk);
+    gather_block(db, n, oj, ol, nj, nl, 1.0, &mut sc.db_jl);
+
+    sc.ja_ij.resize(ni * nj, 0.0);
+    sc.ja_kl.clear();
+    sc.ja_kl.resize(nk * nl, 0.0);
+    sc.ka_ik.clear();
+    sc.ka_ik.resize(ni * nk, 0.0);
+    sc.ka_il.clear();
+    sc.ka_il.resize(ni * nl, 0.0);
+    sc.ka_jk.clear();
+    sc.ka_jk.resize(nj * nk, 0.0);
+    sc.ka_jl.clear();
+    sc.ka_jl.resize(nj * nl, 0.0);
+    sc.jb_ij.resize(ni * nj, 0.0);
+    sc.jb_kl.clear();
+    sc.jb_kl.resize(nk * nl, 0.0);
+    sc.kb_ik.clear();
+    sc.kb_ik.resize(ni * nk, 0.0);
+    sc.kb_il.clear();
+    sc.kb_il.resize(ni * nl, 0.0);
+    sc.kb_jk.clear();
+    sc.kb_jk.resize(nj * nk, 0.0);
+    sc.kb_jl.clear();
+    sc.kb_jl.resize(nj * nl, 0.0);
+
+    let mut off = 0usize;
+    for a in 0..ni {
+        let ka_il_row = &mut sc.ka_il[a * nl..(a + 1) * nl];
+        let ka_ik_row = &mut sc.ka_ik[a * nk..(a + 1) * nk];
+        let da_il_row = &sc.da_il[a * nl..(a + 1) * nl];
+        let da_ik_row = &sc.da_ik[a * nk..(a + 1) * nk];
+        let kb_il_row = &mut sc.kb_il[a * nl..(a + 1) * nl];
+        let kb_ik_row = &mut sc.kb_ik[a * nk..(a + 1) * nk];
+        let db_il_row = &sc.db_il[a * nl..(a + 1) * nl];
+        let db_ik_row = &sc.db_ik[a * nk..(a + 1) * nk];
+        for b in 0..nj {
+            let da_ij_ab = sc.da_ij[a * nj + b];
+            let db_ij_ab = sc.db_ij[a * nj + b];
+            let ka_jl_row = &mut sc.ka_jl[b * nl..(b + 1) * nl];
+            let ka_jk_row = &mut sc.ka_jk[b * nk..(b + 1) * nk];
+            let da_jl_row = &sc.da_jl[b * nl..(b + 1) * nl];
+            let da_jk_row = &sc.da_jk[b * nk..(b + 1) * nk];
+            let kb_jl_row = &mut sc.kb_jl[b * nl..(b + 1) * nl];
+            let kb_jk_row = &mut sc.kb_jk[b * nk..(b + 1) * nk];
+            let db_jl_row = &sc.db_jl[b * nl..(b + 1) * nl];
+            let db_jk_row = &sc.db_jk[b * nk..(b + 1) * nk];
+            let mut ja_ij_ab = 0.0_f64;
+            let mut jb_ij_ab = 0.0_f64;
+            for c in 0..nk {
+                let g_row = &block[off..off + nl];
+                off += nl;
+                let da_kl_row = &sc.da_kl[c * nl..(c + 1) * nl];
+                let ja_kl_row = &mut sc.ja_kl[c * nl..(c + 1) * nl];
+                let db_kl_row = &sc.db_kl[c * nl..(c + 1) * nl];
+                let jb_kl_row = &mut sc.jb_kl[c * nl..(c + 1) * nl];
+                let da_jk_bc = da_jk_row[c];
+                let da_ik_ac = da_ik_row[c];
+                let db_jk_bc = db_jk_row[c];
+                let db_ik_ac = db_ik_row[c];
+                let mut ka_ik_ac = 0.0_f64;
+                let mut ka_jk_bc = 0.0_f64;
+                let mut kb_ik_ac = 0.0_f64;
+                let mut kb_jk_bc = 0.0_f64;
+                for d in 0..nl {
+                    let g = g_row[d];
+                    ja_ij_ab += da_kl_row[d] * g;
+                    ja_kl_row[d] += da_ij_ab * g;
+                    ka_il_row[d] += da_jk_bc * g;
+                    ka_jl_row[d] += da_ik_ac * g;
+                    ka_ik_ac += da_jl_row[d] * g;
+                    ka_jk_bc += da_il_row[d] * g;
+
+                    jb_ij_ab += db_kl_row[d] * g;
+                    jb_kl_row[d] += db_ij_ab * g;
+                    kb_il_row[d] += db_jk_bc * g;
+                    kb_jl_row[d] += db_ik_ac * g;
+                    kb_ik_ac += db_jl_row[d] * g;
+                    kb_jk_bc += db_il_row[d] * g;
+                }
+                ka_ik_row[c] += ka_ik_ac;
+                ka_jk_row[c] += ka_jk_bc;
+                kb_ik_row[c] += kb_ik_ac;
+                kb_jk_row[c] += kb_jk_bc;
+            }
+            sc.ja_ij[a * nj + b] = ja_ij_ab;
+            sc.jb_ij[a * nj + b] = jb_ij_ab;
+        }
+    }
+
+    scatter_add_block(&sc.ja_ij, ja_half, n, oi, oj, ni, nj);
+    scatter_add_block(&sc.ja_kl, ja_half, n, ok, ol, nk, nl);
+    scatter_add_block(&sc.ka_ik, ka_half, n, oi, ok, ni, nk);
+    scatter_add_block(&sc.ka_il, ka_half, n, oi, ol, ni, nl);
+    scatter_add_block(&sc.ka_jk, ka_half, n, oj, ok, nj, nk);
+    scatter_add_block(&sc.ka_jl, ka_half, n, oj, ol, nj, nl);
+    scatter_add_block(&sc.jb_ij, jb_half, n, oi, oj, ni, nj);
+    scatter_add_block(&sc.jb_kl, jb_half, n, ok, ol, nk, nl);
+    scatter_add_block(&sc.kb_ik, kb_half, n, oi, ok, ni, nk);
+    scatter_add_block(&sc.kb_il, kb_half, n, oi, ol, ni, nl);
+    scatter_add_block(&sc.kb_jk, kb_half, n, oj, ok, nj, nk);
+    scatter_add_block(&sc.kb_jl, kb_half, n, oj, ol, nj, nl);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn contract_block_boundary_j(
+    block: &[f64],
+    ij_eq: bool,
+    kl_eq: bool,
+    ij_kl_eq: bool,
+    ni: usize,
+    nj: usize,
+    nk: usize,
+    nl: usize,
+    oi: usize,
+    oj: usize,
+    ok: usize,
+    ol: usize,
+    d_data: &[f64],
+    n: usize,
+    j_half: &mut [f64],
+) {
+    for a in 0..ni {
+        let p = oi + a;
+        let b_max = if ij_eq { a + 1 } else { nj };
+        for b in 0..b_max {
+            let q = oj + b;
+            let pq = p * (p + 1) / 2 + q;
+            let pq_deg = if p == q { 0.5 } else { 2.0 };
+            let pq_same_half = if p == q { 0.5 } else { 1.0 };
+            let d_pq = d_data[p * n + q];
+            for c in 0..nk {
+                let r = ok + c;
+                let d_max = if kl_eq { c + 1 } else { nl };
+                let row_off = ((a * nj + b) * nk + c) * nl;
+                for d in 0..d_max {
+                    let s = ol + d;
+                    let rs = r * (r + 1) / 2 + s;
+                    if ij_kl_eq && rs > pq {
+                        continue;
+                    }
+                    let eri = block[row_off + d];
+                    let rs_deg = if r == s { 1.0 } else { 2.0 };
+                    j_half[p * n + q] += pq_same_half * rs_deg * d_data[r * n + s] * eri;
+                    if pq != rs {
+                        let rs_same_half = if r == s { 0.5 } else { 1.0 };
+                        let pq_d = if p == q { 1.0 } else { 2.0 };
+                        j_half[r * n + s] += rs_same_half * pq_d * d_pq * eri;
+                    }
+                    let _ = pq_deg;
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn contract_block_boundary_jk(
+    block: &[f64],
+    ij_eq: bool,
+    kl_eq: bool,
+    ij_kl_eq: bool,
+    ni: usize,
+    nj: usize,
+    nk: usize,
+    nl: usize,
+    oi: usize,
+    oj: usize,
+    ok: usize,
+    ol: usize,
+    d_data: &[f64],
+    n: usize,
+    j_half: &mut [f64],
+    k_half: &mut [f64],
+) {
+    for a in 0..ni {
+        let p = oi + a;
+        let b_max = if ij_eq { a + 1 } else { nj };
+        for b in 0..b_max {
+            let q = oj + b;
+            let pq = p * (p + 1) / 2 + q;
+            let pq_d = if p == q { 1.0 } else { 2.0 };
+            let pq_same_half = if p == q { 0.5 } else { 1.0 };
+            let d_pq = d_data[p * n + q];
+            for c in 0..nk {
+                let r = ok + c;
+                let d_max = if kl_eq { c + 1 } else { nl };
+                let row_off = ((a * nj + b) * nk + c) * nl;
+                for d in 0..d_max {
+                    let s = ol + d;
+                    let rs = r * (r + 1) / 2 + s;
+                    if ij_kl_eq && rs > pq {
+                        continue;
+                    }
+                    let eri = block[row_off + d];
+                    if eri.abs() < 1.0e-18 {
+                        continue;
+                    }
+                    let rs_deg = if r == s { 1.0 } else { 2.0 };
+                    j_half[p * n + q] += pq_same_half * rs_deg * d_data[r * n + s] * eri;
+                    if pq != rs {
+                        let rs_same_half = if r == s { 0.5 } else { 1.0 };
+                        j_half[r * n + s] += rs_same_half * pq_d * d_pq * eri;
+                    }
+                    let half_eri = 0.5 * eri;
+                    let tuples = [
+                        (p, q, r, s),
+                        (q, p, r, s),
+                        (p, q, s, r),
+                        (q, p, s, r),
+                        (r, s, p, q),
+                        (s, r, p, q),
+                        (r, s, q, p),
+                        (s, r, q, p),
+                    ];
+                    for idx in 0..8 {
+                        let tup = tuples[idx];
+                        if tuples[..idx].contains(&tup) {
+                            continue;
+                        }
+                        let (aa, bb, cc, dd) = tup;
+                        k_half[aa * n + cc] += d_data[bb * n + dd] * half_eri;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1962,6 +2988,115 @@ mod step_j_tests {
                     max_diff <= 1.0e-13,
                     "{label} (omega={omega:?}): new vs ref max_diff = {max_diff:.3e} > 1e-13"
                 );
+            }
+        }
+    }
+
+    fn max_rel_diff(a: &Matrix64, b: &Matrix64) -> f64 {
+        let mut max_err = 0.0_f64;
+        let mut max_ref = 0.0_f64;
+        let n = a.nrows();
+        for r in 0..n {
+            for c in 0..n {
+                let va = a.get(r, c);
+                let vb = b.get(r, c);
+                max_err = max_err.max((va - vb).abs());
+                max_ref = max_ref.max(vb.abs());
+            }
+        }
+        max_err / max_ref.max(1.0)
+    }
+
+    fn synth_sym_density(n: usize, seed: f64) -> Matrix64 {
+        let mut m = Matrix64::zeros(n, n);
+        for r in 0..n {
+            for c in 0..=r {
+                let v = ((r * 17 + c * 31) as f64 * 0.13 + seed).sin() * 0.25;
+                m.set(r, c, v);
+                m.set(c, r, v);
+            }
+        }
+        m
+    }
+
+    #[test]
+    fn step_x_cached_jk_contraction_parity() {
+        let water = mol_from_angstrom(&[
+            ("O", 0.0, 0.0, 0.117297),
+            ("H", 0.0, 0.757200, -0.469169),
+            ("H", 0.0, -0.757200, -0.469169),
+        ]);
+        let benzene = mol_from_angstrom(&[
+            ("C", 0.000000, 1.396000, 0.0),
+            ("C", 1.208971, 0.698000, 0.0),
+            ("C", 1.208971, -0.698000, 0.0),
+            ("C", 0.000000, -1.396000, 0.0),
+            ("C", -1.208971, -0.698000, 0.0),
+            ("C", -1.208971, 0.698000, 0.0),
+            ("H", 0.000000, 2.482000, 0.0),
+            ("H", 2.149475, 1.241000, 0.0),
+            ("H", 2.149475, -1.241000, 0.0),
+            ("H", 0.000000, -2.482000, 0.0),
+            ("H", -2.149475, -1.241000, 0.0),
+            ("H", -2.149475, 1.241000, 0.0),
+        ]);
+        let ch3 = mol_from_angstrom_mult(
+            &[
+                ("C", 0.0, 0.0, 0.0),
+                ("H", 1.079, 0.0, 0.0),
+                ("H", -0.5395, 0.9344, 0.0),
+                ("H", -0.5395, -0.9344, 0.0),
+            ],
+            2,
+        );
+        let glycine = mol_from_angstrom(&[
+            ("H", 0.1622, -1.0628, 1.5533),
+            ("C", 0.3567, -0.0905, 1.0501),
+            ("H", -0.0181, 0.6975, 1.7355),
+            ("N", 1.7875, 0.1811, 0.7976),
+            ("H", 2.2858, 0.1158, 1.6592),
+            ("H", 2.1579, -0.4801, 0.1480),
+            ("C", -0.4086, -0.0874, -0.2553),
+            ("O", -0.1765, -0.7075, -1.2773),
+            ("O", -1.5162, 0.6883, -0.2681),
+            ("H", -1.9411, 0.6382, -1.1188),
+        ]);
+        for (label, mol, basis_name) in [
+            ("water", &water, "6-31G(d)"),
+            ("benzene", &benzene, "STO-3G"),
+            ("ch3", &ch3, "6-31G(d)"),
+            ("glycine", &glycine, "STO-3G"),
+        ] {
+            let basis = basis_sets::load_builtin_basis(basis_name, mol, None).expect("basis");
+            let schwarz = SchwarzMatrix::compute(&basis).expect("schwarz");
+            let n = basis.n_basis();
+            let pa = synth_sym_density(n, 0.37);
+            let pb = synth_sym_density(n, 1.19);
+            for omega in [None, Some(0.2)] {
+                let cache = try_build_eri_cache(&basis, &schwarz, 1.0e-12, omega, Some(1 << 29))
+                    .expect("cache build")
+                    .expect("cache fits");
+                let (j_ref_a, k_ref_a) = cache.contract_jk_reference(&basis, &pa).expect("ref a");
+                let (j_ref_b, k_ref_b) = cache.contract_jk_reference(&basis, &pb).expect("ref b");
+                let (j_new_a, k_new_a) = cache.contract_jk(&basis, &pa).expect("new a");
+                let j_only_a = cache.contract_j(&basis, &pa).expect("j only a");
+                let (ja_sp, ka_sp, jb_sp, kb_sp) = cache
+                    .contract_jk_spin_pair(&basis, &pa, &pb)
+                    .expect("spin pair");
+                for (tag, err) in [
+                    ("contract_jk J", max_rel_diff(&j_new_a, &j_ref_a)),
+                    ("contract_jk K", max_rel_diff(&k_new_a, &k_ref_a)),
+                    ("contract_j J", max_rel_diff(&j_only_a, &j_ref_a)),
+                    ("spin_pair Ja", max_rel_diff(&ja_sp, &j_ref_a)),
+                    ("spin_pair Ka", max_rel_diff(&ka_sp, &k_ref_a)),
+                    ("spin_pair Jb", max_rel_diff(&jb_sp, &j_ref_b)),
+                    ("spin_pair Kb", max_rel_diff(&kb_sp, &k_ref_b)),
+                ] {
+                    assert!(
+                        err <= 1.0e-12,
+                        "{label} (omega={omega:?}) {tag} rel diff {err:.3e} > 1e-12"
+                    );
+                }
             }
         }
     }

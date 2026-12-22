@@ -228,15 +228,12 @@ where
                 ));
             }
 
-            let (j_a, k_a) = if let Some(ref cache) = eri_cache {
-                cache.contract_jk(basis, &p_alpha)?
+            let (j_a, k_a, j_b, k_b) = if let Some(ref cache) = eri_cache {
+                cache.contract_jk_spin_pair(basis, &p_alpha, &p_beta)?
             } else {
-                build_jk_direct(basis, &schwarz, &p_alpha, config.eri_threshold)?
-            };
-            let (j_b, k_b) = if let Some(ref cache) = eri_cache {
-                cache.contract_jk(basis, &p_beta)?
-            } else {
-                build_jk_direct(basis, &schwarz, &p_beta, config.eri_threshold)?
+                let (ja, ka) = build_jk_direct(basis, &schwarz, &p_alpha, config.eri_threshold)?;
+                let (jb, kb) = build_jk_direct(basis, &schwarz, &p_beta, config.eri_threshold)?;
+                (ja, ka, jb, kb)
             };
 
             let j_tot = add_matrices(&j_a, &j_b);

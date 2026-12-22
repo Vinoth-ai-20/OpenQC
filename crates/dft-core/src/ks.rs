@@ -264,8 +264,16 @@ where
             }
             quantum_types::stage_timers::inc_scf_cycles(1);
 
+            let need_k = c_hf.abs() > 1.0e-15 || rsh.is_some_and(|(_, sr, _)| sr.abs() > 1.0e-15);
             let (j_mat, k_mat) = if let Some(ref cache) = eri_cache {
-                cache.contract_jk(basis, &density)?
+                if need_k {
+                    cache.contract_jk(basis, &density)?
+                } else {
+                    (
+                        cache.contract_j(basis, &density)?,
+                        Matrix64::zeros(n_basis, n_basis),
+                    )
+                }
             } else {
                 build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?
             };
@@ -622,15 +630,28 @@ where
             }
             quantum_types::stage_timers::inc_scf_cycles(1);
 
-            let (j_a, k_a) = if let Some(ref cache) = eri_cache {
-                cache.contract_jk(basis, &pa)?
+            let need_k = c_hf.abs() > 1.0e-15 || rsh.is_some_and(|(_, sr, _)| sr.abs() > 1.0e-15);
+            let (j_a, k_a, j_b, k_b) = if let Some(ref cache) = eri_cache {
+                if need_k {
+                    cache.contract_jk_spin_pair(basis, &pa, &pb)?
+                } else {
+                    let mut p_tot = Matrix64::zeros(n_basis, n_basis);
+                    for r in 0..n_basis {
+                        for c in 0..n_basis {
+                            p_tot.set(r, c, pa.get(r, c) + pb.get(r, c));
+                        }
+                    }
+                    (
+                        cache.contract_j(basis, &p_tot)?,
+                        Matrix64::zeros(n_basis, n_basis),
+                        Matrix64::zeros(n_basis, n_basis),
+                        Matrix64::zeros(n_basis, n_basis),
+                    )
+                }
             } else {
-                build_jk_direct(basis, &schwarz, &pa, config.eri_threshold)?
-            };
-            let (j_b, k_b) = if let Some(ref cache) = eri_cache {
-                cache.contract_jk(basis, &pb)?
-            } else {
-                build_jk_direct(basis, &schwarz, &pb, config.eri_threshold)?
+                let (ja, ka) = build_jk_direct(basis, &schwarz, &pa, config.eri_threshold)?;
+                let (jb, kb) = build_jk_direct(basis, &schwarz, &pb, config.eri_threshold)?;
+                (ja, ka, jb, kb)
             };
             let k_lr_ab = match rsh {
                 Some((omega, cx_sr, cx_lr)) if (cx_lr - cx_sr).abs() > 1.0e-15 => {

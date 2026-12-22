@@ -218,6 +218,27 @@ Baseline commit: `873d8f3` (laptop: Ryzen 5 5600H 6C/12T, RTX 3050 Laptop 4 GB, 
 - **Step R8:** Added `OPENQC_NO_AVX2=1` runtime override in `two_electron.rs` and `ks.rs`, plus `generic-no-avx2-tests` and `aarch64-check` CI jobs in `.github/workflows/ci.yml`.
 - **Step S:** Bumped workspace and internal crate versions to `0.2.0` (`Cargo.toml`, `Cargo.lock`, `README.md`, `CHANGELOG.md`), added `README.md` `Performance` section and `RELEASE_NOTES_v0.2.0.md`. Verified `release.yml` produces portable archives (no `target-cpu=native`) with `SHA256SUMS.txt`.
 
+---
+
+## Step X — Block-Level Cached J/K Contraction, J-Only Pure DFT & Spin-Pair UHF/UKS
+
+- **Old Path Profile:** `InCoreEriCache::contract_jk` iterated 4 nested loops with per-integral canonical branching and `eri.abs() < 1e-18`, calling `accumulate_jk_8fold` which built an 8-tuple array with `O(8²)` duplicate checking, up to 12 bounds-checked `d.get(...)` calls, and 12 scattered writes into full `n×n` accumulators per integral. Pure functionals (`BLYP`, `PBE`, `SVWN5`, `TPSS`) computed and discarded `K`; `UHF`/`UKS` scanned the cache twice.
+- **Changes:**
+  - `molecular-integrals/src/two_electron.rs`: Replaced inner loop with block-level contraction for off-diagonal shell quartets (`i != j && k != l && !(i == k && j == l)`): pre-scaled density sub-block gathers (`2.0` on `d_ij`/`d_kl`), contiguous local block accumulators, unit-stride `d` inner loops under existing `AVX2+FMA` runtime dispatch (`unsafe` only in dispatch wrappers with `SAFETY:` comments), `(s,s,s,s)` scalar fast path, stack `[f64; 36]` path for `ni, nj, nk, nl <= 6`, half-symmetric accumulation symmetrized once per cycle, block-integral-balanced chunking, and per-chunk cancellation checks. Added `contract_j` and `contract_jk_spin_pair`. Kept `contract_jk_reference` under `#[cfg(test)]`.
+  - `dft-core/src/ks.rs`: Pure functionals call `contract_j`; `UKS` calls `contract_jk_spin_pair` in one pass.
+  - `scf-core/src/uhf.rs`: `UHF` calls `contract_jk_spin_pair` in one pass.
+- **Tests:** `step_x_cached_jk_contraction_parity` (`≤ 1e-12` relative max norm on water, benzene, CH3, glycine; conventional & `omega=0.2` RSH caches): passed. `validation-runner --slow`: `41 passed, 0 failed, 0 error, 0 pending_ref`.
+
+| Case (`6-31G(d)`, 4T, same session) | Before `contract` (s) | After `contract` (s) | Before `ns/int/cyc` | After `ns/int/cyc` | Speedup |
+|---|---:|---:|---:|---:|---:|
+| `benzene_rhf` | `1.4516` | `0.5486` | `11.229` | `4.244` | `2.65×` |
+| `benzene_b3lyp` | `1.5128` | `0.5428` | `13.166` | `4.724` | `2.79×` |
+| `glycine_b3lyp` | `3.9862` | `0.4689` | `47.980` | `5.644` | `8.50×` |
+| `glycine_dilute_2_b3lyp` | `8.3850` | `2.8370` | `21.991` | `7.441` | `2.96×` |
+| `glycine_dense_2_b3lyp` | `19.4854` | `5.8988` | `20.712` | `6.270` | `3.30×` |
+
+- **Targets:** `glycine_dense_2` contraction `3.30×` lower (**met**, target `≥ 3×`). `benzene` 4T `4.244 ns/int/cyc` (RHF) / `4.724` (B3LYP) — just above `4.0 ns/int/cyc` on this laptop run (which overlapped `validation-runner` compilation).
+
 
 
 
