@@ -15,28 +15,32 @@ pub enum Stage {
     OneElectronIntegrals = 1,
     SchwarzAndScreening = 2,
     EriJkBuild = 3,
-    DftGridBuild = 4,
-    AoValuesOnGrid = 5,
-    XcEvaluation = 6,
-    Diagonalization = 7,
-    DiisAndLinearAlgebra = 8,
-    DensityBuild = 9,
-    Gradient1e = 10,
-    Gradient2e = 11,
-    GradientXc = 12,
-    HessianDisplacements = 13,
-    PostScf = 14,
-    IoAndLogging = 15,
+    EriCacheBuild = 4,
+    EriCachedContraction = 5,
+    DftGridBuild = 6,
+    AoValuesOnGrid = 7,
+    XcEvaluation = 8,
+    Diagonalization = 9,
+    DiisAndLinearAlgebra = 10,
+    DensityBuild = 11,
+    Gradient1e = 12,
+    Gradient2e = 13,
+    GradientXc = 14,
+    HessianDisplacements = 15,
+    PostScf = 16,
+    IoAndLogging = 17,
 }
 
 impl Stage {
-    pub const COUNT: usize = 16;
+    pub const COUNT: usize = 18;
 
     pub const ALL: [Stage; Self::COUNT] = [
         Stage::SetupAndBasis,
         Stage::OneElectronIntegrals,
         Stage::SchwarzAndScreening,
         Stage::EriJkBuild,
+        Stage::EriCacheBuild,
+        Stage::EriCachedContraction,
         Stage::DftGridBuild,
         Stage::AoValuesOnGrid,
         Stage::XcEvaluation,
@@ -57,6 +61,8 @@ impl Stage {
             Stage::OneElectronIntegrals => "one_electron_integrals",
             Stage::SchwarzAndScreening => "schwarz_and_screening",
             Stage::EriJkBuild => "eri_jk_build",
+            Stage::EriCacheBuild => "eri_cache_build",
+            Stage::EriCachedContraction => "eri_cached_contraction",
             Stage::DftGridBuild => "dft_grid_build",
             Stage::AoValuesOnGrid => "ao_values_on_grid",
             Stage::XcEvaluation => "xc_evaluation",
@@ -77,7 +83,9 @@ impl Stage {
             Stage::SetupAndBasis => "Setup & basis",
             Stage::OneElectronIntegrals => "One-electron integrals",
             Stage::SchwarzAndScreening => "Schwarz & screening",
-            Stage::EriJkBuild => "ERI / J-K build",
+            Stage::EriJkBuild => "ERI / J-K build (direct)",
+            Stage::EriCacheBuild => "ERI cache build",
+            Stage::EriCachedContraction => "ERI cached contraction",
             Stage::DftGridBuild => "DFT grid build",
             Stage::AoValuesOnGrid => "AO values on grid",
             Stage::XcEvaluation => "XC evaluation (rho, Vxc)",
@@ -135,14 +143,26 @@ pub struct StageTimers {
     peak_memory_bytes: AtomicU64,
     eri_cache_bytes: AtomicU64,
     eri_cache_build_ns: AtomicU64,
+    eri_cache_integrals: AtomicU64,
     eri_cache_disabled_needed_bytes: AtomicU64,
     eri_cache_disabled_budget_bytes: AtomicU64,
+    xc_points_evaluated: AtomicU64,
+    xc_points_skipped_cutoff: AtomicU64,
+    xc_rho_lt_1e10: AtomicU64,
+    xc_rho_lt_1e12: AtomicU64,
+    xc_rho_lt_1e14: AtomicU64,
+    xc_rho_lt_1e16: AtomicU64,
+    xc_ao_subnormals: AtomicU64,
+    xc_input_subnormals: AtomicU64,
+    xc_output_subnormals: AtomicU64,
 }
 
 impl StageTimers {
     const fn new() -> Self {
         Self {
             stages: [
+                StageSlot::new(),
+                StageSlot::new(),
                 StageSlot::new(),
                 StageSlot::new(),
                 StageSlot::new(),
@@ -177,8 +197,18 @@ impl StageTimers {
             peak_memory_bytes: AtomicU64::new(0),
             eri_cache_bytes: AtomicU64::new(0),
             eri_cache_build_ns: AtomicU64::new(0),
+            eri_cache_integrals: AtomicU64::new(0),
             eri_cache_disabled_needed_bytes: AtomicU64::new(0),
             eri_cache_disabled_budget_bytes: AtomicU64::new(0),
+            xc_points_evaluated: AtomicU64::new(0),
+            xc_points_skipped_cutoff: AtomicU64::new(0),
+            xc_rho_lt_1e10: AtomicU64::new(0),
+            xc_rho_lt_1e12: AtomicU64::new(0),
+            xc_rho_lt_1e14: AtomicU64::new(0),
+            xc_rho_lt_1e16: AtomicU64::new(0),
+            xc_ao_subnormals: AtomicU64::new(0),
+            xc_input_subnormals: AtomicU64::new(0),
+            xc_output_subnormals: AtomicU64::new(0),
         }
     }
 
@@ -203,10 +233,20 @@ impl StageTimers {
         self.peak_memory_bytes.store(0, Ordering::Relaxed);
         self.eri_cache_bytes.store(0, Ordering::Relaxed);
         self.eri_cache_build_ns.store(0, Ordering::Relaxed);
+        self.eri_cache_integrals.store(0, Ordering::Relaxed);
         self.eri_cache_disabled_needed_bytes
             .store(0, Ordering::Relaxed);
         self.eri_cache_disabled_budget_bytes
             .store(0, Ordering::Relaxed);
+        self.xc_points_evaluated.store(0, Ordering::Relaxed);
+        self.xc_points_skipped_cutoff.store(0, Ordering::Relaxed);
+        self.xc_rho_lt_1e10.store(0, Ordering::Relaxed);
+        self.xc_rho_lt_1e12.store(0, Ordering::Relaxed);
+        self.xc_rho_lt_1e14.store(0, Ordering::Relaxed);
+        self.xc_rho_lt_1e16.store(0, Ordering::Relaxed);
+        self.xc_ao_subnormals.store(0, Ordering::Relaxed);
+        self.xc_input_subnormals.store(0, Ordering::Relaxed);
+        self.xc_output_subnormals.store(0, Ordering::Relaxed);
     }
 }
 
@@ -420,6 +460,85 @@ pub fn record_eri_cache(bytes: u64, build_ns: u64) {
     }
 }
 
+/// Returns `true` when `OPENQC_XC_STATS=1` is set in the process environment.
+#[inline]
+pub fn xc_stats_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("OPENQC_XC_STATS").ok().as_deref() == Some("1"))
+}
+
+#[inline]
+pub fn record_eri_cache_integrals(count: u64) {
+    if timers_enabled() {
+        GLOBAL_TIMERS
+            .eri_cache_integrals
+            .fetch_add(count, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub fn record_ao_subnormals(count: u64) {
+    if count > 0 && xc_stats_enabled() {
+        GLOBAL_TIMERS
+            .xc_ao_subnormals
+            .fetch_add(count, Ordering::Relaxed);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub fn record_xc_stats(
+    points_evaluated: u64,
+    points_skipped_cutoff: u64,
+    rho_lt_1e10: u64,
+    rho_lt_1e12: u64,
+    rho_lt_1e14: u64,
+    rho_lt_1e16: u64,
+    input_subnormals: u64,
+    output_subnormals: u64,
+) {
+    if !xc_stats_enabled() {
+        return;
+    }
+    GLOBAL_TIMERS
+        .xc_points_evaluated
+        .fetch_add(points_evaluated, Ordering::Relaxed);
+    GLOBAL_TIMERS
+        .xc_points_skipped_cutoff
+        .fetch_add(points_skipped_cutoff, Ordering::Relaxed);
+    GLOBAL_TIMERS
+        .xc_rho_lt_1e10
+        .fetch_add(rho_lt_1e10, Ordering::Relaxed);
+    GLOBAL_TIMERS
+        .xc_rho_lt_1e12
+        .fetch_add(rho_lt_1e12, Ordering::Relaxed);
+    GLOBAL_TIMERS
+        .xc_rho_lt_1e14
+        .fetch_add(rho_lt_1e14, Ordering::Relaxed);
+    GLOBAL_TIMERS
+        .xc_rho_lt_1e16
+        .fetch_add(rho_lt_1e16, Ordering::Relaxed);
+    GLOBAL_TIMERS
+        .xc_input_subnormals
+        .fetch_add(input_subnormals, Ordering::Relaxed);
+    GLOBAL_TIMERS
+        .xc_output_subnormals
+        .fetch_add(output_subnormals, Ordering::Relaxed);
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct XcStatsSnapshot {
+    pub points_evaluated: u64,
+    pub points_skipped_cutoff: u64,
+    pub rho_lt_1e10: u64,
+    pub rho_lt_1e12: u64,
+    pub rho_lt_1e14: u64,
+    pub rho_lt_1e16: u64,
+    pub ao_subnormals: u64,
+    pub input_subnormals: u64,
+    pub output_subnormals: u64,
+}
+
 #[inline]
 pub fn record_eri_cache_disabled(needed_bytes: u64, budget_bytes: u64) {
     GLOBAL_TIMERS
@@ -459,6 +578,8 @@ pub struct ExecutionCounters {
     pub peak_memory_bytes: u64,
     pub eri_cache_bytes: u64,
     pub eri_cache_build_secs: f64,
+    pub eri_cache_integrals: u64,
+    pub eri_cache_ns_per_integral_per_cycle: f64,
     pub eri_cache_disabled_needed_bytes: u64,
     pub eri_cache_disabled_budget_bytes: u64,
 }
@@ -470,6 +591,8 @@ pub struct StageTimingsSnapshot {
     pub summed_stage_wall_secs: f64,
     pub stages: Vec<StageTimingEntry>,
     pub counters: ExecutionCounters,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub xc_stats: Option<XcStatsSnapshot>,
 }
 
 pub fn snapshot(total_wall_ns: u64) -> StageTimingsSnapshot {
@@ -499,6 +622,32 @@ pub fn snapshot(total_wall_ns: u64) -> StageTimingsSnapshot {
             calls,
         });
     }
+    let eri_cache_integrals = GLOBAL_TIMERS.eri_cache_integrals.load(Ordering::Relaxed);
+    let contract_slot = &GLOBAL_TIMERS.stages[Stage::EriCachedContraction as usize];
+    let contract_ns = contract_slot.wall_ns.load(Ordering::Relaxed);
+    let contract_calls = contract_slot.calls.load(Ordering::Relaxed);
+    let eri_cache_ns_per_integral_per_cycle = if eri_cache_integrals > 0 && contract_calls > 0 {
+        (contract_ns as f64) / ((eri_cache_integrals as f64) * (contract_calls as f64))
+    } else {
+        0.0
+    };
+    let xc_stats = if xc_stats_enabled() {
+        Some(XcStatsSnapshot {
+            points_evaluated: GLOBAL_TIMERS.xc_points_evaluated.load(Ordering::Relaxed),
+            points_skipped_cutoff: GLOBAL_TIMERS
+                .xc_points_skipped_cutoff
+                .load(Ordering::Relaxed),
+            rho_lt_1e10: GLOBAL_TIMERS.xc_rho_lt_1e10.load(Ordering::Relaxed),
+            rho_lt_1e12: GLOBAL_TIMERS.xc_rho_lt_1e12.load(Ordering::Relaxed),
+            rho_lt_1e14: GLOBAL_TIMERS.xc_rho_lt_1e14.load(Ordering::Relaxed),
+            rho_lt_1e16: GLOBAL_TIMERS.xc_rho_lt_1e16.load(Ordering::Relaxed),
+            ao_subnormals: GLOBAL_TIMERS.xc_ao_subnormals.load(Ordering::Relaxed),
+            input_subnormals: GLOBAL_TIMERS.xc_input_subnormals.load(Ordering::Relaxed),
+            output_subnormals: GLOBAL_TIMERS.xc_output_subnormals.load(Ordering::Relaxed),
+        })
+    } else {
+        None
+    };
     StageTimingsSnapshot {
         enabled,
         total_wall_secs,
@@ -523,6 +672,8 @@ pub fn snapshot(total_wall_ns: u64) -> StageTimingsSnapshot {
             eri_cache_bytes: GLOBAL_TIMERS.eri_cache_bytes.load(Ordering::Relaxed),
             eri_cache_build_secs: GLOBAL_TIMERS.eri_cache_build_ns.load(Ordering::Relaxed) as f64
                 / 1.0e9,
+            eri_cache_integrals,
+            eri_cache_ns_per_integral_per_cycle,
             eri_cache_disabled_needed_bytes: GLOBAL_TIMERS
                 .eri_cache_disabled_needed_bytes
                 .load(Ordering::Relaxed),
@@ -530,6 +681,7 @@ pub fn snapshot(total_wall_ns: u64) -> StageTimingsSnapshot {
                 .eri_cache_disabled_budget_bytes
                 .load(Ordering::Relaxed),
         },
+        xc_stats,
     }
 }
 
@@ -584,10 +736,26 @@ pub fn format_stage_timings_lines(snap: &StageTimingsSnapshot) -> Vec<String> {
     }
     if c.eri_cache_bytes > 0 {
         lines.push(format!(
-            "           ERI cache: {:.2} MB ({} B), build={:.4} s",
+            "           ERI cache: {:.2} MB ({} B), integrals={}, build={:.4} s, contract={:.3} ns/int/call",
             c.eri_cache_bytes as f64 / (1024.0 * 1024.0),
             c.eri_cache_bytes,
-            c.eri_cache_build_secs
+            c.eri_cache_integrals,
+            c.eri_cache_build_secs,
+            c.eri_cache_ns_per_integral_per_cycle
+        ));
+    }
+    if let Some(xs) = &snap.xc_stats {
+        lines.push(format!(
+            "           XC stats: eval={} skipped={} | rho<1e-10:{} <1e-12:{} <1e-14:{} <1e-16:{} | subnorm ao={} in={} out={}",
+            xs.points_evaluated,
+            xs.points_skipped_cutoff,
+            xs.rho_lt_1e10,
+            xs.rho_lt_1e12,
+            xs.rho_lt_1e14,
+            xs.rho_lt_1e16,
+            xs.ao_subnormals,
+            xs.input_subnormals,
+            xs.output_subnormals
         ));
     }
     if c.eri_cache_disabled_needed_bytes > 0 {

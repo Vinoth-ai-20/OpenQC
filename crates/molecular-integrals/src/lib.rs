@@ -24,5 +24,6 @@ pub use one_electron::{
 pub use spherical::cartesian_to_spherical_matrix;
 pub use two_electron::{
     InCoreEriCache, SchwarzMatrix, build_jk_direct, build_k_lr_direct, compute_eri_tensor,
-    compute_eri_tensor_omega, shell_quartet_eri, shell_quartet_eri_omega, try_build_eri_cache,
+    compute_eri_tensor_omega, probe_avx2_eri_kernel, shell_quartet_eri, shell_quartet_eri_omega,
+    try_build_eri_cache,
 };

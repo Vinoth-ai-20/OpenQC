@@ -1455,7 +1455,7 @@ impl InCoreEriCache {
         }
 
         let _stage = quantum_types::stage_timers::parallel_scope(
-            quantum_types::stage_timers::Stage::EriJkBuild,
+            quantum_types::stage_timers::Stage::EriCacheBuild,
         );
         let t0 = std::time::Instant::now();
 
@@ -1495,7 +1495,7 @@ impl InCoreEriCache {
             .into_par_iter()
             .map(|chunk| -> Result<(Vec<CachedQuartetBlock>, Vec<f64>)> {
                 let _busy = quantum_types::stage_timers::thread_busy_scope(
-                    quantum_types::stage_timers::Stage::EriJkBuild,
+                    quantum_types::stage_timers::Stage::EriCacheBuild,
                 );
                 let mut scratch = EriScratch::default();
                 let mut local_blocks = Vec::with_capacity(chunk.len());
@@ -1547,6 +1547,7 @@ impl InCoreEriCache {
         let bytes_used = (blocks.len() * std::mem::size_of::<CachedQuartetBlock>()
             + data.len() * std::mem::size_of::<f64>()) as u64;
         quantum_types::stage_timers::record_eri_cache(bytes_used, build_ns);
+        quantum_types::stage_timers::record_eri_cache_integrals(data.len() as u64);
 
         Ok(EriCacheOutcome::Cached(Self {
             blocks,
@@ -1566,7 +1567,7 @@ impl InCoreEriCache {
         density: &Matrix64,
     ) -> Result<(Matrix64, Matrix64)> {
         let _stage = quantum_types::stage_timers::parallel_scope(
-            quantum_types::stage_timers::Stage::EriJkBuild,
+            quantum_types::stage_timers::Stage::EriCachedContraction,
         );
         quantum_types::stage_timers::inc_eri_quartets(
             self.total_8fold,
@@ -1582,7 +1583,7 @@ impl InCoreEriCache {
                 || (vec![0.0; n * n], vec![0.0; n * n]),
                 |(mut j_acc, mut k_acc), chunk| -> Result<(Vec<f64>, Vec<f64>)> {
                     let _busy = quantum_types::stage_timers::thread_busy_scope(
-                        quantum_types::stage_timers::Stage::EriJkBuild,
+                        quantum_types::stage_timers::Stage::EriCachedContraction,
                     );
                     for blk in chunk {
                         quantum_types::check_cancelled(None)?;
@@ -1680,6 +1681,62 @@ pub fn try_build_eri_cache(
             Ok(None)
         }
     }
+}
+
+/// Execute one shell-quartet evaluation through the active (AVX2/FMA when enabled) ERI kernel
+/// for runtime diagnostics probing.
+pub fn probe_avx2_eri_kernel(iters: usize) -> f64 {
+    use basis_sets::{AngularMomentum, BasisConvention, ContractedShell, PrimitiveGaussian};
+    use quantum_types::Bohr3;
+    let s1 = ContractedShell {
+        atom_index: 0,
+        center_bohr: Bohr3([0.0, 0.0, 0.0]),
+        angular_momentum: AngularMomentum(1),
+        is_spherical: false,
+        primitives: vec![
+            PrimitiveGaussian {
+                exponent: 2.9412494,
+                coefficient: 0.15591627,
+            },
+            PrimitiveGaussian {
+                exponent: 0.6834831,
+                coefficient: 0.60768372,
+            },
+            PrimitiveGaussian {
+                exponent: 0.2222899,
+                coefficient: 0.39195739,
+            },
+        ],
+    };
+    let s2 = ContractedShell {
+        atom_index: 1,
+        center_bohr: Bohr3([0.0, 0.0, 1.8]),
+        angular_momentum: AngularMomentum(1),
+        is_spherical: false,
+        primitives: s1.primitives.clone(),
+    };
+    let basis = BasisSet::from_shells("probe", BasisConvention::Cartesian, vec![s1, s2])
+        .expect("probe basis");
+    let pair_table = ShellPairTable::build(&basis);
+    let mut scratch = EriScratch::default();
+    let mut acc = 0.0_f64;
+    for k in 0..iters {
+        let (a, b) = (1usize, 0usize);
+        let (c, d) = if (k & 1) == 0 { (1, 0) } else { (1, 1) };
+        let blk = shell_quartet_from_pairs_into(
+            &basis.shells[a],
+            &basis.shells[b],
+            &basis.shells[c],
+            &basis.shells[d],
+            pair_table.get(a, b),
+            pair_table.get(c, d),
+            None,
+            &mut scratch,
+        )
+        .expect("probe eri");
+        acc += blk[0];
+    }
+    acc
 }
 
 #[cfg(test)]
