@@ -386,7 +386,23 @@ fn cmd_run(args: &[String]) -> Result<()> {
         })?;
         return Ok(());
     }
-    let backend = create_compute_backend(backend_req)?;
+    let effective_req = if backend_req == BackendRequest::Cuda
+        && !steps.is_empty()
+        && steps.iter().all(|s| {
+            matches!(
+                s.method,
+                input_parser::CalculationMethod::Dft { .. }
+                    | input_parser::CalculationMethod::Tddft { .. }
+            )
+        }) {
+        eprintln!(
+            "Note: --backend cuda requested, but no stage in this DFT job uses the GPU; skipping CUDA initialization and running on CPU."
+        );
+        BackendRequest::Cpu
+    } else {
+        backend_req
+    };
+    let backend = create_compute_backend(effective_req)?;
     if let Some(xc_grid_path) = export_xc_grid_path {
         let json = job_runner::export_dft_xc_grid_json(&steps[0], &*backend)?;
         fs::write(&xc_grid_path, json).map_err(|e| {

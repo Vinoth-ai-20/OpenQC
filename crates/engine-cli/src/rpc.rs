@@ -189,14 +189,6 @@ fn handle_submit(state: &RpcState, out: &SharedOut, id: Value, params: Value) {
         },
         None => BackendRequest::Auto,
     };
-    let backend = match create_compute_backend(backend_req) {
-        Ok(b) => b,
-        Err(e) => {
-            send_error(out, id, -32002, e.to_string());
-            return;
-        }
-    };
-
     let steps = match parse_multi_step_gjf(gjf_text) {
         Ok(s) if !s.is_empty() => s,
         Ok(_) => {
@@ -205,6 +197,29 @@ fn handle_submit(state: &RpcState, out: &SharedOut, id: Value, params: Value) {
         }
         Err(e) => {
             send_error(out, id, -32001, e.to_string());
+            return;
+        }
+    };
+
+    let effective_req = if backend_req == BackendRequest::Cuda
+        && steps.iter().all(|s| {
+            matches!(
+                s.method,
+                input_parser::CalculationMethod::Dft { .. }
+                    | input_parser::CalculationMethod::Tddft { .. }
+            )
+        }) {
+        eprintln!(
+            "Note: --backend cuda requested, but no stage in this DFT job uses the GPU; skipping CUDA initialization and running on CPU."
+        );
+        BackendRequest::Cpu
+    } else {
+        backend_req
+    };
+    let backend = match create_compute_backend(effective_req) {
+        Ok(b) => b,
+        Err(e) => {
+            send_error(out, id, -32002, e.to_string());
             return;
         }
     };
