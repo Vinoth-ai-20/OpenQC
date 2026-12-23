@@ -115,6 +115,8 @@ where
     molecule.validate()?;
     let n_atoms = molecule.atoms.len();
     let n_dim = 3 * n_atoms;
+    let n_disp_atoms = n_atoms.saturating_sub(1);
+    let n_disp_dim = 3 * n_disp_atoms;
     let h = config.step_bohr;
 
     let mut hess = vec![0.0; n_dim * n_dim];
@@ -126,7 +128,9 @@ where
         .flat_map(|a| a.position_bohr.0)
         .collect();
 
-    for col in 0..n_dim {
+    // Omit displacements of the last atom; recover its Hessian rows/columns and dipole
+    // derivatives from the exact translational invariance sum rule.
+    for col in 0..n_disp_dim {
         quantum_types::check_cancelled(None)?;
         let mp = {
             let _hd = quantum_types::stage_timers::scope(
@@ -167,12 +171,48 @@ where
     let _hd = quantum_types::stage_timers::scope(
         quantum_types::stage_timers::Stage::HessianDisplacements,
     );
-    // Enforce exact Hessian symmetry
-    for i in 0..n_dim {
-        for j in (i + 1)..n_dim {
-            let avg = 0.5 * (hess[i * n_dim + j] + hess[j * n_dim + i]);
-            hess[i * n_dim + j] = avg;
-            hess[j * n_dim + i] = avg;
+    if n_atoms > 0 {
+        let last = n_atoms - 1;
+        // Reconstruct last atom's columns from sum_b H[row, 3*b + q] = 0.
+        for row in 0..n_dim {
+            for q in 0..3 {
+                let mut sum = 0.0;
+                for b in 0..n_disp_atoms {
+                    sum += hess[row * n_dim + (3 * b + q)];
+                }
+                hess[row * n_dim + (3 * last + q)] = -sum;
+            }
+        }
+        // Symmetrize the displaced-atom block and mirror last-atom rows from columns.
+        for i in 0..n_dim {
+            for j in (i + 1)..n_dim {
+                let avg = 0.5 * (hess[i * n_dim + j] + hess[j * n_dim + i]);
+                hess[i * n_dim + j] = avg;
+                hess[j * n_dim + i] = avg;
+            }
+        }
+        // Re-enforce exact translational sum rule on the last atom's diagonal 3x3 block.
+        for p in 0..3 {
+            let row = 3 * last + p;
+            for q in 0..3 {
+                let mut sum = 0.0;
+                for b in 0..n_disp_atoms {
+                    sum += hess[row * n_dim + (3 * b + q)];
+                }
+                hess[row * n_dim + (3 * last + q)] = -sum;
+            }
+        }
+        // Dipole derivative translational sum rule: sum_b d(mu_p)/dx_{3b+q} = Q_net * delta_{pq}.
+        let q_net = f64::from(molecule.charge.0);
+        for p in 0..3 {
+            for q in 0..3 {
+                let mut sum = 0.0;
+                for b in 0..n_disp_atoms {
+                    sum += dip_deriv[p * n_dim + (3 * b + q)];
+                }
+                let rhs = if p == q { q_net } else { 0.0 };
+                dip_deriv[p * n_dim + (3 * last + q)] = rhs - sum;
+            }
         }
     }
 
