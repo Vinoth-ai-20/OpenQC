@@ -4,7 +4,7 @@
 
 # OpenQC
 
-**Independent, Open-Source, Pure-Rust Quantum Chemistry Computational Engine (`v<!-- version -->0.2.10<!-- /version -->`, `MIT OR Apache-2.0`)**
+**Independent, Open-Source, Pure-Rust Quantum Chemistry Computational Engine (`v<!-- version -->0.2.11<!-- /version -->`, `MIT OR Apache-2.0`)**
 
 | Component | Icon |
 |---|---|

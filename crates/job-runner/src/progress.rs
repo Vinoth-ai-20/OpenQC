@@ -128,8 +128,13 @@ pub fn format_scf_line(
     est_secs: Option<f64>,
 ) -> String {
     let comm_s = comm_err.map_or_else(|| "n/a".into(), |v| format!("{v:.1e}"));
+    let de_s = if cycle <= 1 {
+        "n/a".to_string()
+    } else {
+        format!("{de_ha:.1e}")
+    };
     let mut line = format!(
-        "SCF Cycle {cycle:>3}/{max_cycles} | E={energy_ha:.9} | dE={de_ha:.1e} | RMS={rms_dp:.1e} | [F,D]={comm_s} | conv {conv_pct}% | {s_per_cyc:.2} s/cyc"
+        "SCF Cycle {cycle:>3}/{max_cycles} | E={energy_ha:.9} | dE={de_s} | RMS={rms_dp:.1e} | [F,D]={comm_s} | conv {conv_pct}% | {s_per_cyc:.2} s/cyc"
     );
     if let Some(left) = est_left {
         if let Some(secs) = est_secs {
@@ -271,6 +276,20 @@ mod tests {
         assert!(scf.contains("0.31 s/cyc"));
         assert!(scf.contains("est.~4 (~1.2s)"));
         assert!(scf.len() < 140, "len={}", scf.len());
+
+        let scf1 = format_scf_line(
+            1,
+            128,
+            -76.01,
+            -85.0,
+            7.4e-2,
+            Some(1.1),
+            0,
+            0.12,
+            None,
+            None,
+        );
+        assert!(scf1.contains("dE=n/a"), "cycle 1 should print dE=n/a: {scf1}");
 
         assert!(format_opt_line(4, 50, -76.0, 1e-3, 5e-4, 2e-2, 2).starts_with("Opt step 4/50"));
         assert_eq!(

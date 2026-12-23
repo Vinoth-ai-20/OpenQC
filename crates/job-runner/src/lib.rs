@@ -553,6 +553,14 @@ pub fn execute_multi_step_deck_with_options(
             let stage_cnt = steps.len() - start_step;
             let mut scf_tracker = progress::ScfProgressTracker::default();
             let mut last_cyc_t = std::time::Instant::now();
+            let log_scf_cycles = match std::env::var("OPENQC_LOG_SCF_CYCLES").ok().as_deref() {
+                Some("1") => true,
+                Some("0") => false,
+                _ => !matches!(
+                    step_deck.job_kind,
+                    JobKind::Freq { .. } | JobKind::Scan { .. } | JobKind::Irc { .. }
+                ),
+            };
             let mut stream_progress = |ev: ProgressEvent<'_>| {
                 counters.elapsed_secs = exec_t0.elapsed().as_secs_f64();
                 let mut extra_progress: Option<ProgressPayload> = None;
@@ -588,7 +596,7 @@ pub fn execute_multi_step_deck_with_options(
                             est_left,
                             est_secs,
                         );
-                        if let Some(lw) = &log_writer {
+                        if log_scf_cycles && let Some(lw) = &log_writer {
                             let _io = quantum_types::stage_timers::scope(
                                 quantum_types::stage_timers::Stage::IoAndLogging,
                             );

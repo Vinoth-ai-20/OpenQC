@@ -499,7 +499,7 @@ pub fn format_report_lines(r: &JobTelemetryReport) -> Vec<String> {
     let gpu_tag = if r.gpu_used_by_job {
         ""
     } else {
-        " [device-wide, not used by this job]"
+        " [device-wide; not used by this job]"
     };
     let cpu_pwr_tag = if r.cpu_power_is_estimated {
         "ESTIMATED"
@@ -536,14 +536,15 @@ pub fn format_report_lines(r: &JobTelemetryReport) -> Vec<String> {
                 .unwrap_or("n/a (OS info unavailable)")
         ),
         format!(
-            "   Cores: {} phys / {} log | Freq min/avg/peak: {} / {} / {}",
+            "   Cores: {} phys / {} log | Freq current min/avg/peak: {} / {} / {} | base: {}",
             hw.cpu_physical_cores
                 .map_or_else(|| "n/a".into(), |c| c.to_string()),
             hw.cpu_logical_threads
                 .map_or_else(|| "n/a".into(), |c| c.to_string()),
             fmt_mhz(r.min_cpu_mhz),
             fmt_mhz(r.avg_cpu_mhz),
-            fmt_mhz(r.peak_cpu_mhz)
+            fmt_mhz(r.peak_cpu_mhz),
+            fmt_mhz(hw.cpu_max_mhz)
         ),
         format!(
             "   CPU time: {} | Avg cores busy: {} | Efficiency: {}",
@@ -716,8 +717,24 @@ fn read_linux_rapl_energy_uj() -> Option<u64> {
 }
 
 fn fmt_epoch(t: SystemTime) -> String {
-    let secs = t.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    format!("{secs}s")
+    let total_secs = t.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let days = total_secs.div_euclid(86_400);
+    let secs_of_day = total_secs.rem_euclid(86_400);
+    let hour = secs_of_day / 3600;
+    let minute = (secs_of_day % 3600) / 60;
+    let second = secs_of_day % 60;
+    // Howard Hinnant civil-from-days algorithm (proleptic Gregorian calendar, UTC).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}-{m:02}-{d:02} {hour:02}:{minute:02}:{second:02} UTC")
 }
 
 #[cfg(test)]
