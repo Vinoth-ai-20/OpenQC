@@ -126,6 +126,13 @@ where
     run_rks_with_ext(molecule, basis, backend, config, None, cancel, on_cycle)
 }
 
+/// Reusable DFT SCF artifacts that can be passed directly to `dft_gradient_with_artifacts`
+/// so the molecular grid and Schwarz screening matrix are built only once per geometry.
+pub struct DftScfArtifacts {
+    pub grid: MolecularGrid,
+    pub schwarz: SchwarzMatrix,
+}
+
 /// Execute RKS DFT with an optional external density-dependent potential (e.g., PCM).
 pub fn run_rks_with_ext<F>(
     molecule: &Molecule,
@@ -134,8 +141,27 @@ pub fn run_rks_with_ext<F>(
     config: &DftConfig,
     ext_pot: Option<&dyn ExternalPotential>,
     cancel: Option<&AtomicBool>,
-    mut on_cycle: F,
+    on_cycle: F,
 ) -> Result<DftResult>
+where
+    F: FnMut(&ScfCycleRecord),
+{
+    let (res, _) = run_rks_with_artifacts(
+        molecule, basis, backend, config, ext_pot, cancel, on_cycle,
+    )?;
+    Ok(res)
+}
+
+/// Execute RKS DFT and return both the converged result and reusable grid/Schwarz artifacts.
+pub fn run_rks_with_artifacts<F>(
+    molecule: &Molecule,
+    basis: &BasisSet,
+    backend: &dyn ComputeBackend,
+    config: &DftConfig,
+    ext_pot: Option<&dyn ExternalPotential>,
+    cancel: Option<&AtomicBool>,
+    mut on_cycle: F,
+) -> Result<(DftResult, DftScfArtifacts)>
 where
     F: FnMut(&ScfCycleRecord),
 {
@@ -435,32 +461,35 @@ where
     let dipole_debye =
         (dipole_au[0].powi(2) + dipole_au[1].powi(2) + dipole_au[2].powi(2)).sqrt() * AU_TO_DEBYE;
 
-    Ok(DftResult {
-        functional: config.functional,
-        spin_kind: SpinKind::Restricted,
-        n_electrons: 2 * n_occ,
-        n_alpha: n_occ,
-        n_beta: n_occ,
-        n_basis,
-        n_independent: n_indep,
-        grid_points: grid.points.len(),
-        grid_integrated_electrons: final_ne_grid,
-        nuclear_repulsion_ha: e_nn,
-        xc_energy_ha: final_xc_energy,
-        total_energy_ha: prev_energy,
-        converged,
-        cycles,
-        alpha_orbital_energies_ha: eps,
-        beta_orbital_energies_ha: None,
-        alpha_mo_coefficients: to_row_major(&mo),
-        beta_mo_coefficients: None,
-        alpha_density_matrix: to_row_major(&density),
-        beta_density_matrix: None,
-        mulliken_charges,
-        dipole_au,
-        dipole_debye,
-        ao_cache_note: pre_grid.cache_note,
-    })
+    Ok((
+        DftResult {
+            functional: config.functional,
+            spin_kind: SpinKind::Restricted,
+            n_electrons: 2 * n_occ,
+            n_alpha: n_occ,
+            n_beta: n_occ,
+            n_basis,
+            n_independent: n_indep,
+            grid_points: grid.points.len(),
+            grid_integrated_electrons: final_ne_grid,
+            nuclear_repulsion_ha: e_nn,
+            xc_energy_ha: final_xc_energy,
+            total_energy_ha: prev_energy,
+            converged,
+            cycles,
+            alpha_orbital_energies_ha: eps,
+            beta_orbital_energies_ha: None,
+            alpha_mo_coefficients: to_row_major(&mo),
+            beta_mo_coefficients: None,
+            alpha_density_matrix: to_row_major(&density),
+            beta_density_matrix: None,
+            mulliken_charges,
+            dipole_au,
+            dipole_debye,
+            ao_cache_note: pre_grid.cache_note,
+        },
+        DftScfArtifacts { grid, schwarz },
+    ))
 }
 
 /// Execute Unrestricted Kohn-Sham (UKS) DFT.
@@ -486,8 +515,27 @@ pub fn run_uks_with_ext<F>(
     config: &DftConfig,
     ext_pot: Option<&dyn ExternalPotential>,
     cancel: Option<&AtomicBool>,
-    mut on_cycle: F,
+    on_cycle: F,
 ) -> Result<DftResult>
+where
+    F: FnMut(&ScfCycleRecord),
+{
+    let (res, _) = run_uks_with_artifacts(
+        molecule, basis, backend, config, ext_pot, cancel, on_cycle,
+    )?;
+    Ok(res)
+}
+
+/// Execute UKS DFT and return both the converged result and reusable grid/Schwarz artifacts.
+pub fn run_uks_with_artifacts<F>(
+    molecule: &Molecule,
+    basis: &BasisSet,
+    backend: &dyn ComputeBackend,
+    config: &DftConfig,
+    ext_pot: Option<&dyn ExternalPotential>,
+    cancel: Option<&AtomicBool>,
+    mut on_cycle: F,
+) -> Result<(DftResult, DftScfArtifacts)>
 where
     F: FnMut(&ScfCycleRecord),
 {
@@ -830,32 +878,35 @@ where
     let dipole_debye =
         (dipole_au[0].powi(2) + dipole_au[1].powi(2) + dipole_au[2].powi(2)).sqrt() * AU_TO_DEBYE;
 
-    Ok(DftResult {
-        functional: config.functional,
-        spin_kind: SpinKind::Unrestricted,
-        n_electrons: n_elec,
-        n_alpha,
-        n_beta,
-        n_basis,
-        n_independent: n_indep,
-        grid_points: grid.points.len(),
-        grid_integrated_electrons: final_ne_grid,
-        nuclear_repulsion_ha: e_nn,
-        xc_energy_ha: final_xc_energy,
-        total_energy_ha: prev_energy,
-        converged,
-        cycles,
-        alpha_orbital_energies_ha: eps_a,
-        beta_orbital_energies_ha: Some(eps_b),
-        alpha_mo_coefficients: to_row_major(&ca),
-        beta_mo_coefficients: Some(to_row_major(&cb)),
-        alpha_density_matrix: to_row_major(&pa),
-        beta_density_matrix: Some(to_row_major(&pb)),
-        mulliken_charges,
-        dipole_au,
-        dipole_debye,
-        ao_cache_note: pre_grid.cache_note,
-    })
+    Ok((
+        DftResult {
+            functional: config.functional,
+            spin_kind: SpinKind::Unrestricted,
+            n_electrons: n_elec,
+            n_alpha,
+            n_beta,
+            n_basis,
+            n_independent: n_indep,
+            grid_points: grid.points.len(),
+            grid_integrated_electrons: final_ne_grid,
+            nuclear_repulsion_ha: e_nn,
+            xc_energy_ha: final_xc_energy,
+            total_energy_ha: prev_energy,
+            converged,
+            cycles,
+            alpha_orbital_energies_ha: eps_a,
+            beta_orbital_energies_ha: Some(eps_b),
+            alpha_mo_coefficients: to_row_major(&ca),
+            beta_mo_coefficients: Some(to_row_major(&cb)),
+            alpha_density_matrix: to_row_major(&pa),
+            beta_density_matrix: Some(to_row_major(&pb)),
+            mulliken_charges,
+            dipole_au,
+            dipole_debye,
+            ao_cache_note: pre_grid.cache_note,
+        },
+        DftScfArtifacts { grid, schwarz },
+    ))
 }
 
 /// Conservative radial cutoff per shell: for all distances `r >= r_cut` from the shell

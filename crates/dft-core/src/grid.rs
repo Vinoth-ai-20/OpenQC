@@ -3,6 +3,7 @@
 use std::sync::OnceLock;
 
 use molecule_model::Molecule;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 const LEBEDEV_DATA_JSON: &str = include_str!("../data/lebedev_grids.json");
@@ -122,7 +123,6 @@ impl MolecularGrid {
             .expect("supported Lebedev order");
 
         let n_atoms = molecule.atoms.len();
-        let mut points = Vec::with_capacity(n_atoms * n_rad * n_ang);
 
         // Precompute interatomic distances and Becke heteronuclear radii adjustments a_ij
         let radii: Vec<f64> = molecule
@@ -151,29 +151,40 @@ impl MolecularGrid {
             }
         }
 
-        for (atom_idx, atom) in molecule.atoms.iter().enumerate() {
-            let z = usize::from(atom.element.atomic_number);
-            let xi = tab.treutler_xi.get(z).copied().unwrap_or(1.0);
-            let rad_pts = treutler_ahlrichs_m4(n_rad, xi);
-            let center = atom.position_bohr.0;
-            let atom_start = points.len();
+        let atom_grids: Vec<Vec<GridPoint>> = (0..n_atoms)
+            .into_par_iter()
+            .map(|atom_idx| {
+                let atom = &molecule.atoms[atom_idx];
+                let z = usize::from(atom.element.atomic_number);
+                let xi = tab.treutler_xi.get(z).copied().unwrap_or(1.0);
+                let rad_pts = treutler_ahlrichs_m4(n_rad, xi);
+                let center = atom.position_bohr.0;
+                let mut atom_points = Vec::with_capacity(n_rad * n_ang);
 
-            for (r, dr) in rad_pts {
-                let shell_w = 4.0 * std::f64::consts::PI * r * r * dr;
-                for &[ux, uy, uz, wang] in ang_pts {
-                    let pt = [center[0] + r * ux, center[1] + r * uy, center[2] + r * uz];
-                    let w_becke = becke_weight(atom_idx, pt, molecule, &dists, &a_ij);
-                    let w = shell_w * wang * w_becke;
-                    if w > 1.0e-18 {
-                        points.push(GridPoint {
-                            coords_bohr: pt,
-                            weight: w,
-                            parent_atom: atom_idx,
-                        });
+                for (r, dr) in rad_pts {
+                    let shell_w = 4.0 * std::f64::consts::PI * r * r * dr;
+                    for &[ux, uy, uz, wang] in ang_pts {
+                        let pt = [center[0] + r * ux, center[1] + r * uy, center[2] + r * uz];
+                        let w_becke = becke_weight(atom_idx, pt, molecule, &dists, &a_ij);
+                        let w = shell_w * wang * w_becke;
+                        if w > 1.0e-18 {
+                            atom_points.push(GridPoint {
+                                coords_bohr: pt,
+                                weight: w,
+                                parent_atom: atom_idx,
+                            });
+                        }
                     }
                 }
-            }
-            sort_points_morton(&mut points[atom_start..]);
+                sort_points_morton(&mut atom_points);
+                atom_points
+            })
+            .collect();
+
+        let total_pts: usize = atom_grids.iter().map(Vec::len).sum();
+        let mut points = Vec::with_capacity(total_pts);
+        for mut ap in atom_grids {
+            points.append(&mut ap);
         }
 
         Self { points }
@@ -251,4 +262,112 @@ fn becke_step(mu: f64) -> f64 {
         f = 1.5 * f - 0.5 * f * f * f;
     }
     0.5 * (1.0 - f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use molecule_model::Atom;
+    use quantum_types::{Bohr3, Element};
+
+    fn build_serial(molecule: &Molecule, level: GridLevel) -> MolecularGrid {
+        let (n_rad, n_ang) = level.radial_and_angular();
+        let tab = tables();
+        let ang_pts = tab
+            .lebedev
+            .get(&n_ang.to_string())
+            .expect("supported Lebedev order");
+        let n_atoms = molecule.atoms.len();
+        let radii: Vec<f64> = molecule
+            .atoms
+            .iter()
+            .map(|a| {
+                let z = usize::from(a.element.atomic_number);
+                tab.bragg_radii_bohr.get(z).copied().unwrap_or(2.0)
+            })
+            .collect();
+        let mut dists = vec![vec![0.0; n_atoms]; n_atoms];
+        let mut a_ij = vec![vec![0.0; n_atoms]; n_atoms];
+        for i in 0..n_atoms {
+            for j in (i + 1)..n_atoms {
+                let d = molecule.atoms[i]
+                    .position_bohr
+                    .distance(molecule.atoms[j].position_bohr);
+                dists[i][j] = d;
+                dists[j][i] = d;
+                let chi = (radii[i] / radii[j]).sqrt();
+                let u = (chi - 1.0) / (chi + 1.0);
+                let a = (u / (u * u - 1.0)).clamp(-0.5, 0.5);
+                a_ij[i][j] = a;
+                a_ij[j][i] = -a;
+            }
+        }
+        let mut points = Vec::with_capacity(n_atoms * n_rad * n_ang);
+        for (atom_idx, atom) in molecule.atoms.iter().enumerate() {
+            let z = usize::from(atom.element.atomic_number);
+            let xi = tab.treutler_xi.get(z).copied().unwrap_or(1.0);
+            let rad_pts = treutler_ahlrichs_m4(n_rad, xi);
+            let center = atom.position_bohr.0;
+            let atom_start = points.len();
+            for (r, dr) in rad_pts {
+                let shell_w = 4.0 * std::f64::consts::PI * r * r * dr;
+                for &[ux, uy, uz, wang] in ang_pts {
+                    let pt = [center[0] + r * ux, center[1] + r * uy, center[2] + r * uz];
+                    let w_becke = becke_weight(atom_idx, pt, molecule, &dists, &a_ij);
+                    let w = shell_w * wang * w_becke;
+                    if w > 1.0e-18 {
+                        points.push(GridPoint {
+                            coords_bohr: pt,
+                            weight: w,
+                            parent_atom: atom_idx,
+                        });
+                    }
+                }
+            }
+            sort_points_morton(&mut points[atom_start..]);
+        }
+        MolecularGrid { points }
+    }
+
+    #[test]
+    fn parallel_grid_build_is_bit_identical_to_serial() {
+        let mol = Molecule {
+            name: "water".into(),
+            atoms: vec![
+                Atom {
+                    element: Element::from_atomic_number(8).unwrap(),
+                    position_bohr: Bohr3([0.0, 0.0, 0.22166]),
+                    mass_amu: 15.99491461957,
+                    nuclear_charge: 8.0,
+                    frozen: false,
+                },
+                Atom {
+                    element: Element::from_atomic_number(1).unwrap(),
+                    position_bohr: Bohr3([0.0, 1.4309, -0.8866]),
+                    mass_amu: 1.00782503223,
+                    nuclear_charge: 1.0,
+                    frozen: false,
+                },
+                Atom {
+                    element: Element::from_atomic_number(1).unwrap(),
+                    position_bohr: Bohr3([0.0, -1.4309, -0.8866]),
+                    mass_amu: 1.00782503223,
+                    nuclear_charge: 1.0,
+                    frozen: false,
+                },
+            ],
+            charge: quantum_types::Charge(0),
+            multiplicity: quantum_types::SpinMultiplicity(1),
+        };
+        let par = MolecularGrid::build(&mol, GridLevel::Medium);
+        let ser = build_serial(&mol, GridLevel::Medium);
+        assert_eq!(par.points.len(), ser.points.len());
+        for (p, s) in par.points.iter().zip(ser.points.iter()) {
+            assert_eq!(p.parent_atom, s.parent_atom);
+            assert_eq!(p.weight.to_bits(), s.weight.to_bits());
+            for k in 0..3 {
+                assert_eq!(p.coords_bohr[k].to_bits(), s.coords_bohr[k].to_bits());
+            }
+        }
+    }
 }

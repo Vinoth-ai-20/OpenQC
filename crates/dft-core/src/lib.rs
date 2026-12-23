@@ -14,7 +14,7 @@ pub use fxc::{GridFxcData, build_fxc_grid_data, build_singlet_fxc_matrix};
 pub use grad::xc_gradient_contraction;
 pub use grid::{GridLevel, GridPoint, MolecularGrid, lebedev_sphere};
 pub use ks::{
-    DftConfig, DftResult, DftXcGridExport, export_dft_xc_grid_samples, run_rks, run_rks_with_ext,
-    run_uks, run_uks_with_ext,
+    DftConfig, DftResult, DftScfArtifacts, DftXcGridExport, export_dft_xc_grid_samples, run_rks,
+    run_rks_with_artifacts, run_rks_with_ext, run_uks, run_uks_with_artifacts, run_uks_with_ext,
 };
 pub use xc::{XcFunctional, XcPointOutput, evaluate_xc_point, evaluate_xc_point_meta};

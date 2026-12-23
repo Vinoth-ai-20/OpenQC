@@ -242,13 +242,17 @@ use compute_backend::{BackendRequest, ComputeBackend, GpuTelemetry};
 use correlation_methods::{
     TddftMode, run_casscf, run_cis, run_rhf_ccsd, run_rmp2, run_tddft, run_uhf_ccsd, run_ump2,
 };
-use dft_core::{DftConfig, compute_d3bj, run_rks_with_ext, run_uks_with_ext};
+use dft_core::{
+    DftConfig, compute_d3bj, run_rks_with_artifacts, run_rks_with_ext, run_uks_with_artifacts,
+    run_uks_with_ext,
+};
 use geometry_optimizer::{
     OptConfig, OptStepRecord, optimize_geometry, optimize_mod_redundant, optimize_ts,
     qst_initial_guess, run_coordinate_scan, run_irc,
 };
 use gradients::{
-    NuclearGradient, dft_gradient, rhf_gradient, rmp2_gradient, rohf_gradient, uhf_gradient,
+    NuclearGradient, dft_gradient_with_artifacts, rhf_gradient, rmp2_gradient, rohf_gradient,
+    uhf_gradient,
 };
 use input_parser::{CalculationMethod, EspChargeKind, JobKind, ParsedJobDeck};
 use linear_algebra::Matrix64;
@@ -2290,12 +2294,12 @@ fn evaluate_single_point_with_options(
                 ao_cache_budget_bytes: Some(budget.effective_ram_bytes / 4),
                 ao_screen_threshold: None,
             };
-            let mut dft = if unrestricted {
-                run_uks_with_ext(&mol_eff, &basis, backend, &dft_cfg, ext_pot, cancel, |c| {
+            let (mut dft, artifacts) = if unrestricted {
+                run_uks_with_artifacts(&mol_eff, &basis, backend, &dft_cfg, ext_pot, cancel, |c| {
                     on_progress(ProgressEvent::ScfCycle(c))
                 })?
             } else {
-                run_rks_with_ext(&mol_eff, &basis, backend, &dft_cfg, ext_pot, cancel, |c| {
+                run_rks_with_artifacts(&mol_eff, &basis, backend, &dft_cfg, ext_pot, cancel, |c| {
                     on_progress(ProgressEvent::ScfCycle(c))
                 })?
             };
@@ -2309,8 +2313,14 @@ fn evaluate_single_point_with_options(
             }
             let mut energy_ha = dft.total_energy_ha;
             let mut gradient = if need_grad {
-                let mut g =
-                    dft_gradient(&mol_eff, &basis, &dft, dft_cfg.grid, dft_cfg.eri_threshold)?;
+                let mut g = dft_gradient_with_artifacts(
+                    &mol_eff,
+                    &basis,
+                    &dft,
+                    &artifacts.grid,
+                    &artifacts.schwarz,
+                    dft_cfg.eri_threshold,
+                )?;
                 if let Some(ref d3_res) = d3 {
                     let mut combined = g.gradient_ha_per_bohr;
                     for (a, ga) in combined.iter_mut().enumerate() {

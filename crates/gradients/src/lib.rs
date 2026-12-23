@@ -228,18 +228,31 @@ pub fn dft_gradient(
     grid_level: GridLevel,
     eri_threshold: f64,
 ) -> Result<NuclearGradient> {
-    quantum_types::stage_timers::inc_gradient_evaluations(1);
-    let n = dft.n_basis;
-    let n_indep = dft.n_independent;
-    let cx = dft.functional.hf_exchange_fraction();
-
-    let g_nn = nuclear_repulsion_gradient(molecule);
     let schwarz = SchwarzMatrix::compute(basis)?;
     let grid = {
         let _g =
             quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::DftGridBuild);
         MolecularGrid::build(molecule, grid_level)
     };
+    dft_gradient_with_artifacts(molecule, basis, dft, &grid, &schwarz, eri_threshold)
+}
+
+/// Compute exact analytical nuclear gradient for converged Kohn-Sham DFT (`RKS` or `UKS`),
+/// reusing the molecular grid and Schwarz screening matrix from SCF.
+pub fn dft_gradient_with_artifacts(
+    molecule: &Molecule,
+    basis: &BasisSet,
+    dft: &DftResult,
+    grid: &MolecularGrid,
+    schwarz: &SchwarzMatrix,
+    eri_threshold: f64,
+) -> Result<NuclearGradient> {
+    quantum_types::stage_timers::inc_gradient_evaluations(1);
+    let n = dft.n_basis;
+    let n_indep = dft.n_independent;
+    let cx = dft.functional.hf_exchange_fraction();
+
+    let g_nn = nuclear_repulsion_gradient(molecule);
 
     if let (Some(beta_dens), Some(beta_mo), Some(beta_eps)) = (
         &dft.beta_density_matrix,
@@ -273,7 +286,7 @@ pub fn dft_gradient(
                 two_electron_gradient_contraction_rsh(
                     molecule.atoms.len(),
                     basis,
-                    &schwarz,
+                    schwarz,
                     &pa,
                     &pb,
                     cx_sr,
@@ -285,7 +298,7 @@ pub fn dft_gradient(
                 two_electron_gradient_contraction(
                     molecule.atoms.len(),
                     basis,
-                    &schwarz,
+                    schwarz,
                     &pa,
                     &pb,
                     cx,
@@ -297,7 +310,7 @@ pub fn dft_gradient(
             let _gxc = quantum_types::stage_timers::parallel_scope(
                 quantum_types::stage_timers::Stage::GradientXc,
             );
-            xc_gradient_contraction(molecule, basis, &grid, dft.functional, &pa, Some(&pb))
+            xc_gradient_contraction(molecule, basis, grid, dft.functional, &pa, Some(&pb))
         };
         Ok(combine_grads(&[&g_nn, &g_1e, &g_2e, &g_xc]))
     } else {
@@ -325,7 +338,7 @@ pub fn dft_gradient(
                 two_electron_gradient_contraction_rsh(
                     molecule.atoms.len(),
                     basis,
-                    &schwarz,
+                    schwarz,
                     &p_half,
                     &p_half,
                     cx_sr,
@@ -337,7 +350,7 @@ pub fn dft_gradient(
                 two_electron_gradient_contraction(
                     molecule.atoms.len(),
                     basis,
-                    &schwarz,
+                    schwarz,
                     &p_half,
                     &p_half,
                     cx,
@@ -349,7 +362,7 @@ pub fn dft_gradient(
             let _gxc = quantum_types::stage_timers::parallel_scope(
                 quantum_types::stage_timers::Stage::GradientXc,
             );
-            xc_gradient_contraction(molecule, basis, &grid, dft.functional, &p_half, None)
+            xc_gradient_contraction(molecule, basis, grid, dft.functional, &p_half, None)
         };
         Ok(combine_grads(&[&g_nn, &g_1e, &g_2e, &g_xc]))
     }
