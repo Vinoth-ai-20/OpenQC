@@ -13,12 +13,23 @@ const B_6_31G_JSON: &str = include_str!("../data/6-31g.json");
 const B_6_31GD_JSON: &str = include_str!("../data/6-31gd.json");
 const B_6_31GDP_JSON: &str = include_str!("../data/6-31gdp.json");
 const B_6_31PGD_JSON: &str = include_str!("../data/6-31+gd.json");
+const B_6_31PGDP_JSON: &str = include_str!("../data/6-31+gdp.json");
+const B_6_31PPGDP_JSON: &str = include_str!("../data/6-31++gdp.json");
 const B_6_311G_JSON: &str = include_str!("../data/6-311g.json");
 const B_6_311GD_JSON: &str = include_str!("../data/6-311gd.json");
 const B_6_311GDP_JSON: &str = include_str!("../data/6-311gdp.json");
+const B_6_311PGDP_JSON: &str = include_str!("../data/6-311+gdp.json");
+const B_6_311PPGDP_JSON: &str = include_str!("../data/6-311++gdp.json");
+const B_6_311G_2DF_2PD_JSON: &str = include_str!("../data/6-311g_2df_2pd.json");
 const CC_PVDZ_JSON: &str = include_str!("../data/cc-pvdz.json");
 const AUG_CC_PVDZ_JSON: &str = include_str!("../data/aug-cc-pvdz.json");
+const CC_PVTZ_JSON: &str = include_str!("../data/cc-pvtz.json");
+const AUG_CC_PVTZ_JSON: &str = include_str!("../data/aug-cc-pvtz.json");
 const DEF2_SVP_JSON: &str = include_str!("../data/def2-svp.json");
+const DEF2_SVPD_JSON: &str = include_str!("../data/def2-svpd.json");
+const DEF2_TZVP_JSON: &str = include_str!("../data/def2-tzvp.json");
+const DEF2_TZVPP_JSON: &str = include_str!("../data/def2-tzvpp.json");
+const DEF2_TZVPD_JSON: &str = include_str!("../data/def2-tzvpd.json");
 const LANL2DZ_JSON: &str = include_str!("../data/lanl2dz.json");
 
 /// Standard built-in basis set names shipped offline with OpenQC.
@@ -32,12 +43,23 @@ pub const fn supported_builtin_bases() -> &'static [&'static str] {
         "6-31G(d)",
         "6-31G(d,p)",
         "6-31+G(d)",
+        "6-31+G(d,p)",
+        "6-31++G(d,p)",
         "6-311G",
         "6-311G(d)",
         "6-311G(d,p)",
+        "6-311+G(d,p)",
+        "6-311++G(d,p)",
+        "6-311G(2df,2pd)",
         "cc-pVDZ",
         "aug-cc-pVDZ",
+        "cc-pVTZ",
+        "aug-cc-pVTZ",
         "def2-SVP",
+        "def2-SVPD",
+        "def2-TZVP",
+        "def2-TZVPP",
+        "def2-TZVPD",
         "LANL2DZ",
     ]
 }
@@ -100,6 +122,18 @@ pub fn load_builtin_basis(
             molecule,
             convention_override.or(Some(BasisConvention::Cartesian)),
         ),
+        "6-31+g(d,p)" | "6-31+g**" => parse_bse_json(
+            B_6_31PGDP_JSON,
+            "6-31+G(d,p)",
+            molecule,
+            convention_override.or(Some(BasisConvention::Cartesian)),
+        ),
+        "6-31++g(d,p)" | "6-31++g**" => parse_bse_json(
+            B_6_31PPGDP_JSON,
+            "6-31++G(d,p)",
+            molecule,
+            convention_override.or(Some(BasisConvention::Cartesian)),
+        ),
         "6-311g" | "6311g" => parse_bse_json(
             B_6_311G_JSON,
             "6-311G",
@@ -118,6 +152,24 @@ pub fn load_builtin_basis(
             molecule,
             convention_override.or(Some(BasisConvention::Spherical)),
         ),
+        "6-311+g(d,p)" | "6-311+g**" => parse_bse_json(
+            B_6_311PGDP_JSON,
+            "6-311+G(d,p)",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
+        ),
+        "6-311++g(d,p)" | "6-311++g**" => parse_bse_json(
+            B_6_311PPGDP_JSON,
+            "6-311++G(d,p)",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
+        ),
+        "6-311g(2df,2pd)" => parse_bse_json(
+            B_6_311G_2DF_2PD_JSON,
+            "6-311G(2df,2pd)",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
+        ),
         "cc-pvdz" | "ccpvdz" => parse_bse_json(
             CC_PVDZ_JSON,
             "cc-pVDZ",
@@ -130,9 +182,45 @@ pub fn load_builtin_basis(
             molecule,
             convention_override.or(Some(BasisConvention::Spherical)),
         ),
+        "cc-pvtz" | "ccpvtz" => parse_bse_json(
+            CC_PVTZ_JSON,
+            "cc-pVTZ",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
+        ),
+        "aug-cc-pvtz" | "augccpvtz" => parse_bse_json(
+            AUG_CC_PVTZ_JSON,
+            "aug-cc-pVTZ",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
+        ),
         "def2-svp" | "def2svp" => parse_bse_json(
             DEF2_SVP_JSON,
             "def2-SVP",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
+        ),
+        "def2-svpd" | "def2svpd" => parse_bse_json(
+            DEF2_SVPD_JSON,
+            "def2-SVPD",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
+        ),
+        "def2-tzvp" | "def2tzvp" => parse_bse_json(
+            DEF2_TZVP_JSON,
+            "def2-TZVP",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
+        ),
+        "def2-tzvpp" | "def2tzvpp" => parse_bse_json(
+            DEF2_TZVPP_JSON,
+            "def2-TZVPP",
+            molecule,
+            convention_override.or(Some(BasisConvention::Spherical)),
+        ),
+        "def2-tzvpd" | "def2tzvpd" => parse_bse_json(
+            DEF2_TZVPD_JSON,
+            "def2-TZVPD",
             molecule,
             convention_override.or(Some(BasisConvention::Spherical)),
         ),
@@ -144,9 +232,140 @@ pub fn load_builtin_basis(
         ),
         _ => Err(EngineError::InvalidBasisSet {
             basis: name.to_string(),
-            reason: "basis set not in built-in library (supported: STO-3G, 3-21G, 6-31G, 6-31G(d), def2-SVP, LANL2DZ, Gen, GenECP)".into(),
+            reason: format!(
+                "basis set not in built-in library (supported: {}, Gen, GenECP)",
+                supported_builtin_bases().join(", ")
+            ),
         }),
     }
+}
+
+/// Return a human-readable summary of a built-in basis set (elements, shell counts,
+/// function counts under its default convention, and BSE metadata/references).
+pub fn builtin_basis_summary(name: &str) -> Result<String> {
+    let key = name.trim().to_ascii_lowercase().replace(' ', "");
+    let (canon, json_str, default_conv): (&str, &str, BasisConvention) = match key.as_str() {
+        "sto-3g" | "sto3g" => ("STO-3G", STO_3G_JSON, BasisConvention::Cartesian),
+        "3-21g" | "321g" => ("3-21G", B_3_21G_JSON, BasisConvention::Cartesian),
+        "4-31g" | "431g" => ("4-31G", B_4_31G_JSON, BasisConvention::Cartesian),
+        "6-31g" | "631g" => ("6-31G", B_6_31G_JSON, BasisConvention::Cartesian),
+        "6-31g(d)" | "6-31g*" | "631gd" => ("6-31G(d)", B_6_31GD_JSON, BasisConvention::Cartesian),
+        "6-31g(d,p)" | "6-31g**" | "631gdp" => {
+            ("6-31G(d,p)", B_6_31GDP_JSON, BasisConvention::Cartesian)
+        }
+        "6-31+g(d)" | "6-31+g*" => ("6-31+G(d)", B_6_31PGD_JSON, BasisConvention::Cartesian),
+        "6-31+g(d,p)" | "6-31+g**" => ("6-31+G(d,p)", B_6_31PGDP_JSON, BasisConvention::Cartesian),
+        "6-31++g(d,p)" | "6-31++g**" => {
+            ("6-31++G(d,p)", B_6_31PPGDP_JSON, BasisConvention::Cartesian)
+        }
+        "6-311g" | "6311g" => ("6-311G", B_6_311G_JSON, BasisConvention::Spherical),
+        "6-311g(d)" | "6-311g*" => ("6-311G(d)", B_6_311GD_JSON, BasisConvention::Spherical),
+        "6-311g(d,p)" | "6-311g**" => ("6-311G(d,p)", B_6_311GDP_JSON, BasisConvention::Spherical),
+        "6-311+g(d,p)" | "6-311+g**" => {
+            ("6-311+G(d,p)", B_6_311PGDP_JSON, BasisConvention::Spherical)
+        }
+        "6-311++g(d,p)" | "6-311++g**" => {
+            ("6-311++G(d,p)", B_6_311PPGDP_JSON, BasisConvention::Spherical)
+        }
+        "6-311g(2df,2pd)" => (
+            "6-311G(2df,2pd)",
+            B_6_311G_2DF_2PD_JSON,
+            BasisConvention::Spherical,
+        ),
+        "cc-pvdz" | "ccpvdz" => ("cc-pVDZ", CC_PVDZ_JSON, BasisConvention::Spherical),
+        "aug-cc-pvdz" | "augccpvdz" => {
+            ("aug-cc-pVDZ", AUG_CC_PVDZ_JSON, BasisConvention::Spherical)
+        }
+        "cc-pvtz" | "ccpvtz" => ("cc-pVTZ", CC_PVTZ_JSON, BasisConvention::Spherical),
+        "aug-cc-pvtz" | "augccpvtz" => {
+            ("aug-cc-pVTZ", AUG_CC_PVTZ_JSON, BasisConvention::Spherical)
+        }
+        "def2-svp" | "def2svp" => ("def2-SVP", DEF2_SVP_JSON, BasisConvention::Spherical),
+        "def2-svpd" | "def2svpd" => ("def2-SVPD", DEF2_SVPD_JSON, BasisConvention::Spherical),
+        "def2-tzvp" | "def2tzvp" => ("def2-TZVP", DEF2_TZVP_JSON, BasisConvention::Spherical),
+        "def2-tzvpp" | "def2tzvpp" => ("def2-TZVPP", DEF2_TZVPP_JSON, BasisConvention::Spherical),
+        "def2-tzvpd" | "def2tzvpd" => ("def2-TZVPD", DEF2_TZVPD_JSON, BasisConvention::Spherical),
+        "lanl2dz" => ("LANL2DZ", LANL2DZ_JSON, BasisConvention::Spherical),
+        _ => {
+            return Err(EngineError::InvalidBasisSet {
+                basis: name.to_string(),
+                reason: format!(
+                    "basis set not in built-in library (supported: {})",
+                    supported_builtin_bases().join(", ")
+                ),
+            });
+        }
+    };
+    let v: serde_json::Value =
+        serde_json::from_str(json_str).map_err(|e| EngineError::Io(e.to_string()))?;
+    let mut zs: Vec<u8> = v["elements"]
+        .as_object()
+        .map(|m| m.keys().filter_map(|k| k.parse::<u8>().ok()).collect())
+        .unwrap_or_default();
+    zs.sort_unstable();
+    let mut max_l: u8 = 0;
+    let mut total_shells: usize = 0;
+    let mut total_funcs: usize = 0;
+    let mut sample_lines = Vec::new();
+    if let Some(elems) = v["elements"].as_object() {
+        for &z in &zs {
+            let el = &elems[&z.to_string()];
+            let mut el_shells = 0usize;
+            let mut el_funcs = 0usize;
+            if let Some(shs) = el["electron_shells"].as_array() {
+                for sh in shs {
+                    if let Some(ams) = sh["angular_momentum"].as_array() {
+                        let n_contr = sh["coefficients"].as_array().map_or(1, Vec::len);
+                        let count = if ams.len() == 1 { n_contr } else { ams.len() };
+                        for idx in 0..count {
+                            let am = if ams.len() == 1 {
+                                ams[0].as_u64().unwrap_or(0) as u8
+                            } else {
+                                ams[idx].as_u64().unwrap_or(0) as u8
+                            };
+                            max_l = max_l.max(am);
+                            el_shells += 1;
+                            el_funcs += crate::shell::AngularMomentum(am).function_count(default_conv);
+                        }
+                    }
+                }
+            }
+            total_shells += el_shells;
+            total_funcs += el_funcs;
+            if matches!(z, 1 | 6 | 7 | 8 | 16 | 17) {
+                let sym = quantum_types::Element::from_atomic_number(z)
+                    .map_or("?", |e| e.symbol);
+                sample_lines.push(format!("  {sym:>2} (Z={z:>2}): {el_shells:>2} shells, {el_funcs:>2} functions"));
+            }
+        }
+    }
+    let retrieval = v["openqc_metadata"]["retrieval_date"]
+        .as_str()
+        .unwrap_or("bundled");
+    let source = v["openqc_metadata"]["source"]
+        .as_str()
+        .unwrap_or("MolSSI Basis Set Exchange (https://www.basissetexchange.org)");
+    let desc = v["description"].as_str().unwrap_or("");
+    let z_range = match (zs.first(), zs.last()) {
+        (Some(a), Some(b)) => format!("Z={a}..{b} ({} elements)", zs.len()),
+        _ => "none".into(),
+    };
+    let mut out = format!(
+        "Basis: {canon}\nConvention: {default_conv:?}\nElements: {z_range}\nMax angular momentum: L={max_l} ({})\nTotals across elements: {total_shells} shells, {total_funcs} functions\nSource: {source} (retrieved {retrieval})\n",
+        crate::shell::AngularMomentum(max_l).label()
+    );
+    if !desc.is_empty() {
+        out.push_str(&format!("Description: {desc}\n"));
+    }
+    if !sample_lines.is_empty() {
+        out.push_str("Common element counts:\n");
+        for l in sample_lines {
+            out.push_str(&l);
+            out.push('\n');
+        }
+    }
+    out.push_str("References: see crates/basis-sets/NOTICE (BSE primary citation: Pritchard et al., J. Chem. Inf. Model. 2019, 59, 4814-4820).");
+    Ok(out)
 }
 
 #[cfg(test)]

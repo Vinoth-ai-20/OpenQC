@@ -111,6 +111,7 @@ fn dispatch(args: &[String]) -> Result<()> {
     match args[0].as_str() {
         "--rpc" => rpc::run_rpc_server(),
         "capabilities" => cmd_capabilities(&args[1..]),
+        "basis-info" => cmd_basis_info(&args[1..]),
         "benchmark" => cmd_benchmark(&args[1..]),
         "cost-estimate" => cmd_cost_estimate(&args[1..]),
         "check" => cmd_check(&args[1..]),
@@ -120,6 +121,15 @@ fn dispatch(args: &[String]) -> Result<()> {
             "unknown subcommand '{other}' (expected: run, check, cube, capabilities, benchmark, --rpc)"
         ))),
     }
+}
+
+fn cmd_basis_info(args: &[String]) -> Result<()> {
+    let name = args.first().ok_or_else(|| {
+        EngineError::InvalidGeometry("missing basis name (e.g. `openqc basis-info def2-TZVP`)".into())
+    })?;
+    let summary = basis_sets::builtin_basis_summary(name)?;
+    println!("{summary}");
+    Ok(())
 }
 
 fn cmd_cost_estimate(args: &[String]) -> Result<()> {
