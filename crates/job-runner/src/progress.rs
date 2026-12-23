@@ -289,7 +289,10 @@ mod tests {
             None,
             None,
         );
-        assert!(scf1.contains("dE=n/a"), "cycle 1 should print dE=n/a: {scf1}");
+        assert!(
+            scf1.contains("dE=n/a"),
+            "cycle 1 should print dE=n/a: {scf1}"
+        );
 
         assert!(format_opt_line(4, 50, -76.0, 1e-3, 5e-4, 2e-2, 2).starts_with("Opt step 4/50"));
         assert_eq!(

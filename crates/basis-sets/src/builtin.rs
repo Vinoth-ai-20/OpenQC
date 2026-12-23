@@ -264,9 +264,11 @@ pub fn builtin_basis_summary(name: &str) -> Result<String> {
         "6-311+g(d,p)" | "6-311+g**" => {
             ("6-311+G(d,p)", B_6_311PGDP_JSON, BasisConvention::Spherical)
         }
-        "6-311++g(d,p)" | "6-311++g**" => {
-            ("6-311++G(d,p)", B_6_311PPGDP_JSON, BasisConvention::Spherical)
-        }
+        "6-311++g(d,p)" | "6-311++g**" => (
+            "6-311++G(d,p)",
+            B_6_311PPGDP_JSON,
+            BasisConvention::Spherical,
+        ),
         "6-311g(2df,2pd)" => (
             "6-311G(2df,2pd)",
             B_6_311G_2DF_2PD_JSON,
@@ -325,7 +327,8 @@ pub fn builtin_basis_summary(name: &str) -> Result<String> {
                             };
                             max_l = max_l.max(am);
                             el_shells += 1;
-                            el_funcs += crate::shell::AngularMomentum(am).function_count(default_conv);
+                            el_funcs +=
+                                crate::shell::AngularMomentum(am).function_count(default_conv);
                         }
                     }
                 }
@@ -333,9 +336,10 @@ pub fn builtin_basis_summary(name: &str) -> Result<String> {
             total_shells += el_shells;
             total_funcs += el_funcs;
             if matches!(z, 1 | 6 | 7 | 8 | 16 | 17) {
-                let sym = quantum_types::Element::from_atomic_number(z)
-                    .map_or("?", |e| e.symbol);
-                sample_lines.push(format!("  {sym:>2} (Z={z:>2}): {el_shells:>2} shells, {el_funcs:>2} functions"));
+                let sym = quantum_types::Element::from_atomic_number(z).map_or("?", |e| e.symbol);
+                sample_lines.push(format!(
+                    "  {sym:>2} (Z={z:>2}): {el_shells:>2} shells, {el_funcs:>2} functions"
+                ));
             }
         }
     }

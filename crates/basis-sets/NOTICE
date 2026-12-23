@@ -2073,3 +2073,80 @@ References:
               second-row transition metals
       J. Comput. Chem. 4, 241-251 (1983)
       10.1002/jcc.540040215
+
+### 6-31+G(d,p) (data/6-31+gdp.json)
+Description: 6-31G + diffuse functions on heavy atoms, polarization on all
+Elements: Z=1..18 (18 elements)
+Source: MolSSI Basis Set Exchange REST API (retrieved 2026-12-23)
+Family: pople
+Notes: Full per-element literature references are stored inside data/6-31+gdp.json under elements.<Z>.references.
+
+### 6-31++G(d,p) (data/6-31++gdp.json)
+Description: 6-31G + diffuse and polarization functions on all atoms
+Elements: Z=1..18 (18 elements)
+Source: MolSSI Basis Set Exchange REST API (retrieved 2026-12-23)
+Family: pople
+Notes: Full per-element literature references are stored inside data/6-31++gdp.json under elements.<Z>.references.
+
+### 6-311+G(d,p) (data/6-311+gdp.json)
+Description: VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO with diffuse on heavy atoms, polarization on all atoms
+Elements: Z=1..20 (20 elements)
+Source: MolSSI Basis Set Exchange REST API (retrieved 2026-12-23)
+Family: pople
+Notes: Full per-element literature references are stored inside data/6-311+gdp.json under elements.<Z>.references.
+
+### 6-311++G(d,p) (data/6-311++gdp.json)
+Description: VTZ Valence Triple Zeta: 3 Funct.'s/Valence AO with diffuse+polarization on all atoms
+Elements: Z=1..20 (19 elements)
+Source: MolSSI Basis Set Exchange REST API (retrieved 2026-12-23)
+Family: pople
+Notes: Full per-element literature references are stored inside data/6-311++gdp.json under elements.<Z>.references.
+
+### 6-311G(2df,2pd) (data/6-311g_2df_2pd.json)
+Description: 6-311G(2df,2pd)
+Elements: Z=1..20 (12 elements)
+Source: MolSSI Basis Set Exchange REST API (retrieved 2026-12-23)
+Family: pople
+Notes: Full per-element literature references are stored inside data/6-311g_2df_2pd.json under elements.<Z>.references.
+
+### cc-pVTZ (data/cc-pvtz.json)
+Description: cc-pVTZ
+Elements: Z=1..36 (35 elements)
+Source: MolSSI Basis Set Exchange REST API (retrieved 2026-12-23)
+Family: dunning
+Notes: Full per-element literature references are stored inside data/cc-pvtz.json under elements.<Z>.references.
+
+### aug-cc-pVTZ (data/aug-cc-pvtz.json)
+Description: aug-cc-pVTZ
+Elements: Z=1..36 (34 elements)
+Source: MolSSI Basis Set Exchange REST API (retrieved 2026-12-23)
+Family: dunning
+Notes: Full per-element literature references are stored inside data/aug-cc-pvtz.json under elements.<Z>.references.
+
+### def2-SVPD (data/def2-svpd.json)
+Description: def2-SVPD
+Elements: Z=1..36 (36 elements)
+Source: MolSSI Basis Set Exchange REST API (retrieved 2026-12-23)
+Family: ahlrichs
+Notes: Full per-element literature references are stored inside data/def2-svpd.json under elements.<Z>.references.
+
+### def2-TZVP (data/def2-tzvp.json)
+Description: def2-TZVP
+Elements: Z=1..36 (36 elements)
+Source: MolSSI Basis Set Exchange REST API (retrieved 2026-12-23)
+Family: ahlrichs
+Notes: Full per-element literature references are stored inside data/def2-tzvp.json under elements.<Z>.references.
+
+### def2-TZVPP (data/def2-tzvpp.json)
+Description: def2-TZVPP
+Elements: Z=1..36 (36 elements)
+Source: MolSSI Basis Set Exchange REST API (retrieved 2026-12-23)
+Family: ahlrichs
+Notes: Full per-element literature references are stored inside data/def2-tzvpp.json under elements.<Z>.references.
+
+### def2-TZVPD (data/def2-tzvpd.json)
+Description: def2-TZVPD
+Elements: Z=1..36 (36 elements)
+Source: MolSSI Basis Set Exchange REST API (retrieved 2026-12-23)
+Family: ahlrichs
+Notes: Full per-element literature references are stored inside data/def2-tzvpd.json under elements.<Z>.references.

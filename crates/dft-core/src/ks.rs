@@ -166,9 +166,8 @@ pub fn run_rks_with_ext<F>(
 where
     F: FnMut(&ScfCycleRecord),
 {
-    let (res, _) = run_rks_with_artifacts(
-        molecule, basis, backend, config, ext_pot, cancel, on_cycle,
-    )?;
+    let (res, _) =
+        run_rks_with_artifacts(molecule, basis, backend, config, ext_pot, cancel, on_cycle)?;
     Ok(res)
 }
 
@@ -580,9 +579,8 @@ pub fn run_uks_with_ext<F>(
 where
     F: FnMut(&ScfCycleRecord),
 {
-    let (res, _) = run_uks_with_artifacts(
-        molecule, basis, backend, config, ext_pot, cancel, on_cycle,
-    )?;
+    let (res, _) =
+        run_uks_with_artifacts(molecule, basis, backend, config, ext_pot, cancel, on_cycle)?;
     Ok(res)
 }
 

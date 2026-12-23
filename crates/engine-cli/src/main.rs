@@ -125,7 +125,9 @@ fn dispatch(args: &[String]) -> Result<()> {
 
 fn cmd_basis_info(args: &[String]) -> Result<()> {
     let name = args.first().ok_or_else(|| {
-        EngineError::InvalidGeometry("missing basis name (e.g. `openqc basis-info def2-TZVP`)".into())
+        EngineError::InvalidGeometry(
+            "missing basis name (e.g. `openqc basis-info def2-TZVP`)".into(),
+        )
     })?;
     let summary = basis_sets::builtin_basis_summary(name)?;
     println!("{summary}");
