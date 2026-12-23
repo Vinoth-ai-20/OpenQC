@@ -5,11 +5,15 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+pub mod cost;
 pub mod log_stream;
+pub mod progress;
 pub mod resources;
+pub mod sysinfo;
 pub mod telemetry;
 
 pub use log_stream::{StreamingLogWriter, write_file_atomic};
+pub use progress::{GuiProgressState, ProgressPayload};
 pub use resources::RuntimeResourceBudget;
 
 /// Export the molecular DFT quadrature grid points (`coords_bohr`) and `weights` as JSON.
@@ -291,6 +295,7 @@ pub enum ProgressEvent<'a> {
     OptStep(&'a OptStepRecord),
     Stage(&'a str),
     Counters(&'a LiveCounters),
+    Progress(ProgressPayload),
 }
 
 /// Execution options controlling streaming `.log` output, atomic checkpoints, and stdout mirroring.
@@ -357,6 +362,7 @@ pub struct ExecutedJob {
     pub final_molecule: Molecule,
     pub gradient_au: Option<Vec<[f64; 3]>>,
     pub telemetry_lines: Vec<String>,
+    pub telemetry_json: Option<Value>,
     pub streamed_to_log: bool,
 }
 
@@ -533,49 +539,122 @@ pub fn execute_multi_step_deck_with_options(
             }
 
             counters.max_scf_cycles = Some(step_deck.scf_config.max_cycles);
+            let max_scf = step_deck.scf_config.max_cycles;
+            let scf_target = step_deck
+                .scf_config
+                .commutator_tol
+                .unwrap_or(step_deck.scf_config.energy_tol);
+            let stage_idx = rel_idx - start_step + 1;
+            let stage_cnt = steps.len() - start_step;
+            let mut scf_tracker = progress::ScfProgressTracker::default();
+            let mut last_cyc_t = std::time::Instant::now();
             let mut stream_progress = |ev: ProgressEvent<'_>| {
                 counters.elapsed_secs = exec_t0.elapsed().as_secs_f64();
+                let mut extra_progress: Option<ProgressPayload> = None;
                 match &ev {
                     ProgressEvent::ScfCycle(cyc) => {
                         counters.scf_cycle = cyc.cycle;
                         counters.cumulative_scf_cycles += 1;
+                        let now = std::time::Instant::now();
+                        let s_per_cyc = now.duration_since(last_cyc_t).as_secs_f64().max(0.0);
+                        last_cyc_t = now;
+                        let err = if step_deck.scf_config.commutator_tol.is_some()
+                            && cyc.max_diis_error.is_finite()
+                            && cyc.max_diis_error > 0.0
+                        {
+                            cyc.max_diis_error
+                        } else {
+                            cyc.delta_energy_ha.abs()
+                        };
+                        let (conv_pct, est_left, est_secs) =
+                            scf_tracker.record(cyc.cycle, max_scf, err, scf_target, s_per_cyc);
+                        let line = progress::format_scf_line(
+                            cyc.cycle,
+                            max_scf,
+                            cyc.total_energy_ha,
+                            cyc.delta_energy_ha,
+                            cyc.rms_density_change,
+                            Some(cyc.max_diis_error),
+                            conv_pct,
+                            s_per_cyc,
+                            est_left,
+                            est_secs,
+                        );
                         if let Some(lw) = &log_writer {
                             let _io = quantum_types::stage_timers::scope(
                                 quantum_types::stage_timers::Stage::IoAndLogging,
                             );
-                            lw.write_line(format!(
-                                "  SCF Cycle {:>3}: E = {:18.12} Eh | dE = {:10.3e} | RMS(dP) = {:9.2e} | [F,D] = {:9.2e}",
-                                cyc.cycle,
-                                cyc.total_energy_ha,
-                                cyc.delta_energy_ha,
-                                cyc.rms_density_change,
-                                cyc.max_diis_error
-                            ));
+                            lw.write_line(format!("  {line}"));
                         }
+                        extra_progress = Some(ProgressPayload {
+                            stage: "SCF".into(),
+                            stage_index: stage_idx,
+                            stage_count: stage_cnt,
+                            index: cyc.cycle,
+                            total: Some(max_scf),
+                            fraction: Some((f64::from(conv_pct) / 100.0).clamp(0.0, 1.0)),
+                            eta_secs: est_secs,
+                            message: line,
+                        });
                     }
                     ProgressEvent::OptStep(step) => {
                         counters.opt_step = step.step;
+                        let max_opt = counters.max_opt_steps.unwrap_or(50);
+                        let conv_cnt = usize::from(step.converged) * 4;
+                        let line = progress::format_opt_line(
+                            step.step,
+                            max_opt,
+                            step.energy_ha,
+                            step.max_force,
+                            step.rms_force,
+                            0.0,
+                            conv_cnt,
+                        );
                         if let Some(lw) = &log_writer {
-                            lw.write_line(format!(
-                                "  Opt Step {:>3}:  E = {:16.10} Eh | MaxF = {:.6} | RMSF = {:.6} | Conv = {}",
-                                step.step,
-                                step.energy_ha,
-                                step.max_force,
-                                step.rms_force,
-                                step.converged
-                            ));
+                            lw.write_line(format!("  {line}"));
                             lw.fsync();
                         }
+                        extra_progress = Some(ProgressPayload {
+                            stage: "Opt".into(),
+                            stage_index: stage_idx,
+                            stage_count: stage_cnt,
+                            index: step.step,
+                            total: Some(max_opt),
+                            fraction: None,
+                            eta_secs: None,
+                            message: line,
+                        });
                     }
                     ProgressEvent::Stage(msg) => {
+                        let banner = progress::format_stage_banner(
+                            stage_idx,
+                            stage_cnt,
+                            msg,
+                            None,
+                            counters.elapsed_secs,
+                            None,
+                        );
                         if let Some(lw) = &log_writer {
-                            lw.write_line(format!("==> {msg}"));
+                            lw.write_line(banner.clone());
                             lw.flush();
                         }
+                        extra_progress = Some(ProgressPayload {
+                            stage: (*msg).to_string(),
+                            stage_index: stage_idx,
+                            stage_count: stage_cnt,
+                            index: stage_idx,
+                            total: Some(stage_cnt),
+                            fraction: None,
+                            eta_secs: None,
+                            message: banner,
+                        });
                     }
-                    ProgressEvent::Counters(_) => {}
+                    ProgressEvent::Counters(_) | ProgressEvent::Progress(_) => {}
                 }
                 on_progress(ev);
+                if let Some(p) = extra_progress {
+                    on_progress(ProgressEvent::Progress(p));
+                }
                 on_progress(ProgressEvent::Counters(&counters));
             };
 
@@ -594,7 +673,8 @@ pub fn execute_multi_step_deck_with_options(
             }
 
             if !combined_log.is_empty() {
-                combined_log.push_str("\n------------------------------------------------------------\n");
+                combined_log
+                    .push_str("\n------------------------------------------------------------\n");
                 combined_log.push_str(&format!("--Link1-- Step {}/{}\n", rel_idx + 1, steps.len()));
             }
             combined_log.push_str(&job.log_text);
@@ -672,11 +752,11 @@ pub fn execute_multi_step_deck_with_options(
             counters.opt_step, counters.cumulative_scf_cycles, wall_secs
         ));
     }
-    if let Some(tel) = completed_telemetry {
+    if let Some(ref tel) = completed_telemetry {
         if !combined_log.ends_with('\n') {
             combined_log.push('\n');
         }
-        let mut all_tel_lines = tel.lines;
+        let mut all_tel_lines = tel.lines.clone();
         all_tel_lines.extend(stage_lines);
         for line in &all_tel_lines {
             combined_log.push_str(line);
@@ -686,6 +766,9 @@ pub fn execute_multi_step_deck_with_options(
             }
         }
         final_job.telemetry_lines = all_tel_lines;
+        final_job.telemetry_json = completed_telemetry
+            .as_ref()
+            .map(|t| telemetry::telemetry_to_json(&t.report));
     }
     if let Some(lw) = log_writer {
         lw.finish();
@@ -771,6 +854,7 @@ fn execute_deck_with_control(
                 final_molecule: deck.molecule.clone(),
                 gradient_au: grad_vecs,
                 telemetry_lines: Vec::new(),
+                telemetry_json: None,
                 streamed_to_log: false,
             })
         }
@@ -891,6 +975,7 @@ fn execute_deck_with_control(
                 final_molecule: opt.final_molecule,
                 gradient_au: grad_vecs,
                 telemetry_lines: Vec::new(),
+                telemetry_json: None,
                 streamed_to_log: false,
             })
         }
@@ -1018,6 +1103,7 @@ fn execute_deck_with_control(
                 final_molecule: deck.molecule.clone(),
                 gradient_au: grad_vecs,
                 telemetry_lines: Vec::new(),
+                telemetry_json: None,
                 streamed_to_log: false,
             })
         }
@@ -1164,6 +1250,7 @@ fn execute_deck_with_control(
                 final_molecule: opt.final_molecule,
                 gradient_au: grad_vecs,
                 telemetry_lines: Vec::new(),
+                telemetry_json: None,
                 streamed_to_log: false,
             })
         }
@@ -1247,6 +1334,7 @@ fn execute_deck_with_control(
                 final_molecule: ts.final_molecule,
                 gradient_au: grad_vecs,
                 telemetry_lines: Vec::new(),
+                telemetry_json: None,
                 streamed_to_log: false,
             })
         }
@@ -1335,6 +1423,7 @@ fn execute_deck_with_control(
                 final_molecule: last_mol,
                 gradient_au: None,
                 telemetry_lines: Vec::new(),
+                telemetry_json: None,
                 streamed_to_log: false,
             })
         }
@@ -1424,6 +1513,7 @@ fn execute_deck_with_control(
                 final_molecule: last_mol,
                 gradient_au: None,
                 telemetry_lines: Vec::new(),
+                telemetry_json: None,
                 streamed_to_log: false,
             })
         }
@@ -1473,6 +1563,29 @@ pub fn write_executed_artifacts(
         && let Ok(bytes) = serde_json::to_vec_pretty(chk)
     {
         write_file_atomic(op, &bytes)?;
+    }
+    if let Some(tjson) = &job.telemetry_json {
+        let tpath = log_path.with_extension("telemetry.json");
+        if let Ok(bytes) = serde_json::to_vec_pretty(tjson) {
+            let _ = write_file_atomic(&tpath, &bytes);
+        }
+    }
+    let results_doc = serde_json::json!({
+        "schema_version": 1,
+        "job": {
+            "summary": job.summary_line,
+            "n_cycles": job.n_cycles,
+            "engine_version": env!("CARGO_PKG_VERSION"),
+        },
+        "energy": {
+            "total_energy_ha": job.total_energy_ha,
+        },
+        "payload": job.json_payload,
+        "telemetry": job.telemetry_json,
+    });
+    let rpath = log_path.with_extension("results.json");
+    if let Ok(bytes) = serde_json::to_vec_pretty(&results_doc) {
+        let _ = write_file_atomic(&rpath, &bytes);
     }
     Ok(())
 }

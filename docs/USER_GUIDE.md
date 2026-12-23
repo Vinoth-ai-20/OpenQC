@@ -4,8 +4,9 @@
 
 ```bash
 openqc --version
-openqc run water.gjf --backend cpu --log water.log --fchk water.fchk --ochk water.ochk
-openqc run water.gjf --backend cpu --timings-json water.timings.json --json
+openqc run examples/water_sp.gjf --backend cpu --log water.log --fchk water.fchk --ochk water.ochk
+openqc run examples/water_sp.gjf --backend cpu --timings-json water.timings.json --json
+openqc cost-estimate water.telemetry.json --prices examples/prices.example.toml
 ```
 
 ## Example Input Deck

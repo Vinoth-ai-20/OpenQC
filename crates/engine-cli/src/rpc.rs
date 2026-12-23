@@ -276,6 +276,21 @@ fn handle_submit(state: &RpcState, out: &SharedOut, id: Value, params: Value) {
                 "event.stage",
                 json!({ "job_id": job_id, "stage": msg }),
             ),
+            ProgressEvent::Progress(p) => send_notification(
+                &out_worker,
+                "event.progress",
+                json!({
+                    "job_id": job_id,
+                    "stage": p.stage,
+                    "stage_index": p.stage_index,
+                    "stage_count": p.stage_count,
+                    "index": p.index,
+                    "total": p.total,
+                    "fraction": p.fraction,
+                    "eta_secs": p.eta_secs,
+                    "message": p.message,
+                }),
+            ),
             ProgressEvent::Counters(c) => send_notification(
                 &out_worker,
                 "event.counters",

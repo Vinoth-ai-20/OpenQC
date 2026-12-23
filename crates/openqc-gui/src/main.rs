@@ -552,6 +552,18 @@ impl OpenQcGuiApp {
                             stage: Some(msg.to_string()),
                         });
                     }
+                    ProgressEvent::Progress(p) => {
+                        let _ = tx.send(WorkerMessage::StreamLine {
+                            line: p.message,
+                            scf_energy_ha: None,
+                            rms_dp: None,
+                            stage: Some(if let Some(f) = p.fraction {
+                                format!("{} ({:.0}%)", p.stage, f * 100.0)
+                            } else {
+                                p.stage
+                            }),
+                        });
+                    }
                     ProgressEvent::Counters(c) => {
                         let _ = tx.send(WorkerMessage::StreamLine {
                             line: format!(

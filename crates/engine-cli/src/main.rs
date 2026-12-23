@@ -112,6 +112,7 @@ fn dispatch(args: &[String]) -> Result<()> {
         "--rpc" => rpc::run_rpc_server(),
         "capabilities" => cmd_capabilities(&args[1..]),
         "benchmark" => cmd_benchmark(&args[1..]),
+        "cost-estimate" => cmd_cost_estimate(&args[1..]),
         "check" => cmd_check(&args[1..]),
         "run" => cmd_run(&args[1..]),
         "cube" => cmd_cube(&args[1..]),
@@ -119,6 +120,47 @@ fn dispatch(args: &[String]) -> Result<()> {
             "unknown subcommand '{other}' (expected: run, check, cube, capabilities, benchmark, --rpc)"
         ))),
     }
+}
+
+fn cmd_cost_estimate(args: &[String]) -> Result<()> {
+    let mut telemetry_path: Option<PathBuf> = None;
+    let mut prices_path: Option<PathBuf> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--prices" => {
+                i += 1;
+                prices_path = Some(PathBuf::from(require_arg(args, i, "--prices")?));
+            }
+            flag if flag.starts_with('-') => {
+                return Err(EngineError::UnsupportedFeature(format!(
+                    "unknown flag '{flag}'"
+                )));
+            }
+            path => {
+                telemetry_path = Some(PathBuf::from(path));
+            }
+        }
+        i += 1;
+    }
+    let tp = telemetry_path
+        .ok_or_else(|| EngineError::InvalidGeometry("missing <telemetry.json> path".into()))?;
+    let pp = prices_path
+        .ok_or_else(|| EngineError::InvalidGeometry("missing --prices <prices.toml>".into()))?;
+    let t_text = fs::read_to_string(&tp)
+        .map_err(|e| EngineError::Io(format!("read {}: {e}", tp.display())))?;
+    let p_text = fs::read_to_string(&pp)
+        .map_err(|e| EngineError::Io(format!("read {}: {e}", pp.display())))?;
+    let t_json: serde_json::Value =
+        serde_json::from_str(&t_text).map_err(|e| EngineError::Io(e.to_string()))?;
+    let prices =
+        job_runner::cost::parse_prices_toml(&p_text).map_err(EngineError::InvalidGeometry)?;
+    let est = job_runner::cost::estimate_cost(&t_json, &prices);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&est).map_err(|e| EngineError::Io(e.to_string()))?
+    );
+    Ok(())
 }
 
 fn cmd_check(args: &[String]) -> Result<()> {

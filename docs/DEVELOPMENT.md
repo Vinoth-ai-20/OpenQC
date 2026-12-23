@@ -22,7 +22,7 @@ This document defines the standing engineering rules (`S1`–`S4`) that govern a
   - Blank lines around headings, lists, tables, and fenced code blocks.
   - Language identifier on every fenced code block.
   - Consistent `-` unordered list markers.
-  - No trailing spaces, no literal tabs, final newline.
+  - No trailing spaces, no literal tabs, LF line endings (`\n`), final newline.
   - Equal column count on every row of a table, escaping any literal pipe inside a cell as `\|`.
 - Configuration lives in `.markdownlint-cli2.jsonc`.
 - CI runs both `markdownlint-cli2` and `scripts/check_markdown.py`.

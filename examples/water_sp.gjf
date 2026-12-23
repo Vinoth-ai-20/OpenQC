@@ -1,0 +1,10 @@
+%nprocshared=4
+%mem=2GB
+#p RHF/6-31G(d) SP
+
+Water single point example
+
+0 1
+O   0.000000   0.000000   0.117297
+H   0.000000   0.757200  -0.469169
+H   0.000000  -0.757200  -0.469169

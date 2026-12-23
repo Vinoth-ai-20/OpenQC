@@ -6,12 +6,14 @@ Every variable and flag below is verified against the codebase by `scripts/check
 
 | Variable | Default | Description |
 |---|---|---|
+| `OPENQC_CPU_TDP_W` | auto (model table) | Override CPU TDP (watts) used for labeled `ESTIMATED` CPU power/energy when RAPL is unavailable. |
 | `OPENQC_ECHO_STDOUT` | unset | Mirror job log output to stdout when set (also enabled when `KUBERNETES_SERVICE_HOST` is set). |
 | `OPENQC_ERI_CACHE` | enabled | Set to `0` to disable the in-core ERI cache and force direct J/K evaluation. |
 | `OPENQC_FTZ` | off | On `x86_64`, set to `1` to enable MXCSR FTZ and DAZ on rayon worker threads. Default off (see `DIAGNOSTICS.md`). |
 | `OPENQC_GUESS_REUSE` | enabled | Set to `0` to disable overlap-projected orbital guess reuse across geometries (`Opt`, `Freq`, `IRC`, `Scan`). |
 | `OPENQC_NO_AVX2` | off | Set to `1` to force generic scalar kernels instead of runtime AVX2+FMA dispatch. |
 | `OPENQC_RHO_CUTOFF` | default (`1e-18` energy, `1e-16` grad) | Override the XC density skip threshold for diagnostic experiments. |
+| `OPENQC_TELEMETRY_HZ` | `1.0` | Background telemetry sampling rate in Hz (clamped to `0.2..=5.0`). |
 | `OPENQC_TIMERS` | enabled | Set to `0` to disable `StageTimers` instrumentation. |
 | `OPENQC_XC_STATS` | off | Set to `1` to record density-threshold buckets and subnormal counts in the timings JSON. |
 | `OPENQC_GIT_HASH` | build-time | Set by `build.rs` for `--version` output (`<short-hash>[+dirty]`). |
@@ -32,6 +34,7 @@ Every variable and flag below is verified against the codebase by `scripts/check
 | `cube` | Generate a Gaussian `.cube` file from an `.ochk` checkpoint. |
 | `capabilities` | List available compute backends and supported features. |
 | `benchmark` | Run a quick FP64 DGEMM benchmark on CPU (and CUDA if detected). |
+| `cost-estimate` | Estimate cloud/cluster cost from `<job>.telemetry.json` and `--prices <prices.toml>`. |
 
 ### `openqc run` Flags
 
@@ -62,3 +65,4 @@ Every variable and flag below is verified against the codebase by `scripts/check
 | Flag | Subcommand | Description |
 |---|---|---|
 | `--size` | `benchmark` | Matrix dimension for DGEMM benchmark (default `512`). |
+| `--prices` | `cost-estimate` | Path to user-supplied TOML pricing table (no hardcoded prices). |

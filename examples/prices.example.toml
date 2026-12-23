@@ -1,0 +1,10 @@
+# EXAMPLE / PLACEHOLDER PRICING ONLY — NOT REAL CLOUD PRICES.
+# Copy this file and replace values with your cloud provider or cluster rates.
+# Pass it to: openqc cost-estimate <job>.telemetry.json --prices prices.toml
+
+currency = "USD"
+vcpu_hour = 0.05
+ram_gb_hour = 0.005
+gpu_hour = 0.50
+disk_gb_month = 0.10
+flat_instance_hour = 0.0

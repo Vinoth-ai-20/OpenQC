@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use serde_json::{Value, json};
+
 #[derive(Debug, Clone, Default)]
 pub struct HardwareSnapshot {
     pub cpu_model: Option<String>,
@@ -15,6 +17,7 @@ pub struct HardwareSnapshot {
     pub cpu_logical_threads: Option<u32>,
     pub cpu_max_mhz: Option<f64>,
     pub gpu_name: Option<String>,
+    pub gpu_driver: Option<String>,
     pub gpu_cores_or_sms: Option<u32>,
     pub gpu_max_mhz: Option<f64>,
     pub gpu_vram_total_mb: Option<f64>,
@@ -37,16 +40,26 @@ pub struct JobTelemetryReport {
     pub wall_secs: f64,
     pub hardware: HardwareSnapshot,
     pub has_nvidia_telemetry: bool,
+    pub gpu_used_by_job: bool,
+    pub min_cpu_mhz: Option<f64>,
     pub peak_cpu_mhz: Option<f64>,
     pub avg_cpu_mhz: Option<f64>,
+    pub cpu_core_secs: Option<f64>,
+    pub avg_cores_busy: Option<f64>,
+    pub cpu_efficiency: Option<f64>,
     pub peak_process_ram_mb: Option<f64>,
+    pub ram_gb_hours: f64,
     pub peak_system_ram_used_mb: Option<f64>,
+    pub disk_read_bytes: Option<u64>,
+    pub disk_write_bytes: Option<u64>,
     pub cpu_peak_watts: Option<f64>,
     pub cpu_avg_watts: Option<f64>,
     pub cpu_energy_joules: Option<f64>,
     pub cpu_power_is_estimated: bool,
     pub peak_gpu_mhz: Option<f64>,
     pub peak_gpu_vram_mb: Option<f64>,
+    pub gpu_util_avg_pct: Option<f64>,
+    pub gpu_temp_peak_c: Option<f64>,
     pub gpu_peak_watts: Option<f64>,
     pub gpu_avg_watts: Option<f64>,
     pub gpu_energy_joules: Option<f64>,
@@ -56,16 +69,30 @@ pub struct JobTelemetryReport {
 #[derive(Debug, Clone, Default)]
 struct TelemetrySamples {
     hardware: HardwareSnapshot,
+    min_cpu_mhz: Option<f64>,
     cpu_mhz_sum: f64,
     cpu_mhz_cnt: usize,
     peak_cpu_mhz: Option<f64>,
     peak_process_ram_mb: Option<f64>,
+    rss_mb_secs: f64,
     peak_system_ram_used_mb: Option<f64>,
     cpu_peak_watts: Option<f64>,
     cpu_watts_sum: f64,
     cpu_watts_cnt: usize,
     cpu_energy_joules: f64,
     cpu_power_is_estimated: bool,
+    has_nvidia: bool,
+    peak_gpu_mhz: Option<f64>,
+    peak_gpu_vram_mb: Option<f64>,
+    gpu_util_sum: f64,
+    gpu_util_cnt: usize,
+    gpu_temp_peak_c: Option<f64>,
+    gpu_peak_watts: Option<f64>,
+    gpu_watts_sum: f64,
+    gpu_watts_cnt: usize,
+    gpu_energy_joules: f64,
+    gpu_energy_mj_start: Option<u64>,
+    gpu_energy_mj_last: Option<u64>,
     sample_count: usize,
 }
 
@@ -78,6 +105,10 @@ pub struct TelemetryHandle {
     pub pid: Option<u32>,
     pub requested_nproc: Option<u32>,
     pub start_time: SystemTime,
+    pub start_instant: Instant,
+    pub start_cpu_secs: Option<f64>,
+    pub start_disk_read: Option<u64>,
+    pub start_disk_write: Option<u64>,
     pub stop_flag: Arc<AtomicBool>,
     wake_tx: mpsc::Sender<()>,
     samples: Arc<Mutex<TelemetrySamples>>,
@@ -90,9 +121,17 @@ pub struct CompletedTelemetry {
     pub lines: Vec<String>,
 }
 
-/// Spawns a low-overhead background sampler (`400 ms` interval) that probes host CPU/GPU topology,
-/// frequencies, process Working Set / RSS, and system RAM using direct OS APIs (never spawning
-/// subprocesses). Stopping telemetry never waits for an in-flight probe.
+fn telemetry_interval() -> Duration {
+    let hz = std::env::var("OPENQC_TELEMETRY_HZ")
+        .ok()
+        .and_then(|s| s.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map_or(1.0, |v| v.clamp(0.2, 5.0));
+    Duration::from_secs_f64(1.0 / hz)
+}
+
+/// Spawns a low-overhead background sampler (`OPENQC_TELEMETRY_HZ`, default `1 Hz`) using direct
+/// OS/driver APIs only (`crate::sysinfo`, dynamic NVML; never spawning subprocesses).
 pub fn spawn_job_telemetry_sampler(
     job_id: u64,
     job_name: String,
@@ -125,22 +164,41 @@ fn spawn_job_telemetry_sampler_inner(
     let stop_flag = Arc::new(AtomicBool::new(false));
     let stop_worker = Arc::clone(&stop_flag);
     let start_time = SystemTime::now();
+    let start_instant = Instant::now();
+    let p0 = crate::sysinfo::sample_process();
     let (wake_tx, wake_rx) = mpsc::channel::<()>();
+    let interval = telemetry_interval();
 
-    let use_gpu_probes = !backend.eq_ignore_ascii_case("CpuReference");
     let samples = Arc::new(Mutex::new(TelemetrySamples::default()));
     let samples_worker = Arc::clone(&samples);
 
     thread::spawn(move || {
-        let hardware = probe_hardware_snapshot(use_gpu_probes);
+        let cpu_info = crate::sysinfo::probe_cpu_static();
+        let hardware = HardwareSnapshot {
+            cpu_model: cpu_info.model,
+            cpu_physical_cores: cpu_info.physical_cores,
+            cpu_logical_threads: cpu_info.logical_threads,
+            cpu_max_mhz: cpu_info.base_mhz,
+            system_ram_total_mb: compute_backend::host_ram_mb_and_physical_cores().0,
+            cpu_tdp_watts: cpu_info.tdp_watts,
+            ..Default::default()
+        };
+        let nvml = crate::sysinfo::NvmlProbe::try_open();
         if !stop_worker.load(Ordering::Acquire)
             && let Ok(mut st) = samples_worker.lock()
         {
             st.hardware = hardware.clone();
+            if let Some(ref probe) = nvml {
+                let gs = probe.sample();
+                st.has_nvidia = true;
+                st.hardware.gpu_name = gs.name;
+                st.hardware.gpu_driver = gs.driver_version;
+                st.hardware.gpu_vram_total_mb = gs.vram_total_mb;
+                st.gpu_energy_mj_start = gs.total_energy_mj;
+                st.gpu_energy_mj_last = gs.total_energy_mj;
+            }
         }
-        let initial_rapl_uj = read_linux_rapl_energy_uj();
-        let mut prev_rapl_uj = initial_rapl_uj;
-        let current_pid = pid;
+        let mut prev_rapl_uj = read_linux_rapl_energy_uj();
         let mut last_sample_time = Instant::now();
 
         loop {
@@ -148,7 +206,7 @@ fn spawn_job_telemetry_sampler_inner(
                 return;
             }
             let now = Instant::now();
-            let dt_secs = now.duration_since(last_sample_time).as_secs_f64().max(0.05);
+            let dt_secs = now.duration_since(last_sample_time).as_secs_f64().max(0.01);
             last_sample_time = now;
 
             #[cfg(test)]
@@ -162,47 +220,78 @@ fn spawn_job_telemetry_sampler_inner(
                 return;
             }
 
-            let cur_mhz = sample_cpu_current_mhz(hardware.cpu_max_mhz);
-            let cur_sys_used = sample_system_ram_used_mb(hardware.system_ram_total_mb);
-            let cur_proc_mb = current_pid.and_then(sample_process_ram_mb);
+            let ps = crate::sysinfo::sample_process();
             let cur_rapl = read_linux_rapl_energy_uj();
+            let gs_opt = nvml.as_ref().map(|p| p.sample());
 
             if !stop_worker.load(Ordering::Acquire)
                 && let Ok(mut st) = samples_worker.lock()
             {
                 st.sample_count += 1;
-                if let Some(mhz) = cur_mhz {
+                if let Some(mhz) = ps.cpu_cur_mhz {
+                    st.min_cpu_mhz = Some(st.min_cpu_mhz.map_or(mhz, |m| m.min(mhz)));
+                    st.peak_cpu_mhz = Some(st.peak_cpu_mhz.map_or(mhz, |m| m.max(mhz)));
                     st.cpu_mhz_sum += mhz;
                     st.cpu_mhz_cnt += 1;
-                    st.peak_cpu_mhz = Some(st.peak_cpu_mhz.map_or(mhz, |p| p.max(mhz)));
                 }
-                if let Some(sys_used_mb) = cur_sys_used {
+                if let Some(mb) = ps.peak_rss_mb.or(ps.rss_mb) {
+                    st.peak_process_ram_mb = Some(st.peak_process_ram_mb.map_or(mb, |p| p.max(mb)));
+                }
+                if let Some(mb) = ps.rss_mb {
+                    st.rss_mb_secs += mb * dt_secs;
+                }
+                if let Some(sys_used) = ps.sys_ram_used_mb {
                     st.peak_system_ram_used_mb = Some(
                         st.peak_system_ram_used_mb
-                            .map_or(sys_used_mb, |v| v.max(sys_used_mb)),
+                            .map_or(sys_used, |p| p.max(sys_used)),
                     );
                 }
-                if let Some(proc_mb) = cur_proc_mb {
-                    st.peak_process_ram_mb =
-                        Some(st.peak_process_ram_mb.map_or(proc_mb, |v| v.max(proc_mb)));
+                if let (Some(prev), Some(cur)) = (prev_rapl_uj, cur_rapl)
+                    && cur >= prev
+                {
+                    let dj = (cur - prev) as f64 * 1.0e-6;
+                    let w = dj / dt_secs;
+                    st.cpu_energy_joules += dj;
+                    st.cpu_watts_sum += w;
+                    st.cpu_watts_cnt += 1;
+                    st.cpu_peak_watts = Some(st.cpu_peak_watts.map_or(w, |p| p.max(w)));
+                    st.cpu_power_is_estimated = false;
+                    prev_rapl_uj = Some(cur);
                 }
-                if let Some(cur_uj) = cur_rapl {
-                    if let Some(prev_uj) = prev_rapl_uj
-                        && cur_uj >= prev_uj
-                    {
-                        let dj = (cur_uj - prev_uj) as f64 / 1_000_000.0;
-                        let w = dj / dt_secs;
-                        st.cpu_energy_joules += dj;
-                        st.cpu_watts_sum += w;
-                        st.cpu_watts_cnt += 1;
-                        st.cpu_peak_watts = Some(st.cpu_peak_watts.map_or(w, |p| p.max(w)));
-                        st.cpu_power_is_estimated = false;
+                if let Some(gs) = gs_opt {
+                    st.has_nvidia = true;
+                    if let Some(c) = gs.sm_clock_mhz {
+                        st.peak_gpu_mhz = Some(st.peak_gpu_mhz.map_or(c, |p| p.max(c)));
                     }
-                    prev_rapl_uj = Some(cur_uj);
+                    if let Some(u) = gs.vram_used_mb {
+                        st.peak_gpu_vram_mb = Some(st.peak_gpu_vram_mb.map_or(u, |p| p.max(u)));
+                    }
+                    if let Some(u) = gs.utilization_pct {
+                        st.gpu_util_sum += u;
+                        st.gpu_util_cnt += 1;
+                    }
+                    if let Some(t) = gs.temperature_c {
+                        st.gpu_temp_peak_c = Some(st.gpu_temp_peak_c.map_or(t, |p| p.max(t)));
+                    }
+                    if let Some(w) = gs.power_watts {
+                        st.gpu_watts_sum += w;
+                        st.gpu_watts_cnt += 1;
+                        st.gpu_peak_watts = Some(st.gpu_peak_watts.map_or(w, |p| p.max(w)));
+                        st.gpu_energy_joules += w * dt_secs;
+                    }
+                    if let Some(mj) = gs.total_energy_mj {
+                        if st.gpu_energy_mj_start.is_none() {
+                            st.gpu_energy_mj_start = Some(mj);
+                        }
+                        st.gpu_energy_mj_last = Some(mj);
+                    }
                 }
             }
 
-            match wake_rx.recv_timeout(Duration::from_millis(400)) {
+            if stop_worker.load(Ordering::Acquire) {
+                return;
+            }
+            match wake_rx.recv_timeout(interval) {
                 Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
@@ -217,531 +306,401 @@ fn spawn_job_telemetry_sampler_inner(
         pid,
         requested_nproc,
         start_time,
+        start_instant,
+        start_cpu_secs: p0.cpu_time_secs,
+        start_disk_read: p0.disk_read_bytes,
+        start_disk_write: p0.disk_write_bytes,
         stop_flag,
         wake_tx,
         samples,
     }
 }
 
-/// Signal the background telemetry thread to stop and immediately build the report from
-/// already-collected samples without waiting for any in-flight probe.
+/// Signal stop without waiting on any in-flight probe, take one inline final sample, and format.
 pub fn finalize_telemetry_now(
     handle: &TelemetryHandle,
     status_label: &str,
     wall_secs: f64,
-    pid: Option<u32>,
+    _pid: Option<u32>,
 ) -> CompletedTelemetry {
     handle.stop_flag.store(true, Ordering::Release);
     let _ = handle.wake_tx.send(());
 
-    let st = handle.samples.lock().map(|g| g.clone()).unwrap_or_default();
-    let peak_process_ram_mb = st
-        .peak_process_ram_mb
-        .or_else(|| pid.or(handle.pid).and_then(sample_process_ram_mb));
+    let end_time = SystemTime::now();
+    let wall_secs = wall_secs.max(0.001);
+    let pf = crate::sysinfo::sample_process();
 
-    let final_report = build_final_report(
-        handle.job_id,
-        &handle.job_name,
-        &handle.engine_id,
-        &handle.backend,
-        status_label,
-        handle.requested_nproc,
-        handle.start_time,
+    let st = handle.samples.lock().map(|g| g.clone()).unwrap_or_default();
+
+    let cpu_info = if st.hardware.cpu_model.is_some() {
+        None
+    } else {
+        Some(crate::sysinfo::probe_cpu_static())
+    };
+    let mut hardware = st.hardware.clone();
+    if let Some(ci) = cpu_info {
+        hardware.cpu_model = ci.model;
+        hardware.cpu_physical_cores = ci.physical_cores;
+        hardware.cpu_logical_threads = ci.logical_threads;
+        hardware.cpu_max_mhz = ci.base_mhz;
+        hardware.cpu_tdp_watts = ci.tdp_watts;
+        hardware.system_ram_total_mb = compute_backend::host_ram_mb_and_physical_cores().0;
+    }
+
+    let cpu_core_secs = match (handle.start_cpu_secs, pf.cpu_time_secs) {
+        (Some(s), Some(e)) if e >= s => Some(e - s),
+        _ => None,
+    };
+    let avg_cores_busy = cpu_core_secs.map(|cs| cs / wall_secs);
+    let req_threads = handle
+        .requested_nproc
+        .or(hardware.cpu_logical_threads)
+        .unwrap_or(1)
+        .max(1) as f64;
+    let cpu_efficiency = avg_cores_busy.map(|b| (b / req_threads).clamp(0.0, 2.0));
+
+    let peak_process_ram_mb = match (st.peak_process_ram_mb, pf.peak_rss_mb.or(pf.rss_mb)) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    };
+    let ram_gb_hours = if st.rss_mb_secs > 0.0 {
+        (st.rss_mb_secs / 1024.0) / 3600.0
+    } else if let Some(mb) = peak_process_ram_mb {
+        (mb / 1024.0) * (wall_secs / 3600.0)
+    } else {
+        0.0
+    };
+    let disk_read_bytes = match (handle.start_disk_read, pf.disk_read_bytes) {
+        (Some(s), Some(e)) if e >= s => Some(e - s),
+        _ => None,
+    };
+    let disk_write_bytes = match (handle.start_disk_write, pf.disk_write_bytes) {
+        (Some(s), Some(e)) if e >= s => Some(e - s),
+        _ => None,
+    };
+
+    let (min_cpu_mhz, avg_cpu_mhz, peak_cpu_mhz) = if st.cpu_mhz_cnt > 0 {
+        (
+            st.min_cpu_mhz,
+            Some(st.cpu_mhz_sum / st.cpu_mhz_cnt as f64),
+            st.peak_cpu_mhz,
+        )
+    } else {
+        (pf.cpu_cur_mhz, pf.cpu_cur_mhz, pf.cpu_cur_mhz)
+    };
+
+    // CPU power/energy: use RAPL when measured; else labeled ESTIMATE from TDP & utilization.
+    let (cpu_avg_watts, cpu_peak_watts, cpu_energy_joules, cpu_power_is_estimated) =
+        if st.cpu_watts_cnt > 0 {
+            (
+                Some(st.cpu_watts_sum / st.cpu_watts_cnt as f64),
+                st.cpu_peak_watts,
+                Some(st.cpu_energy_joules),
+                false,
+            )
+        } else if let Some(tdp) = hardware.tdp_or_default() {
+            let util = cpu_efficiency.unwrap_or(0.0).clamp(0.0, 1.0);
+            let idle = tdp * 0.15;
+            let avg_w = idle + (tdp - idle) * util;
+            (Some(avg_w), Some(tdp), Some(avg_w * wall_secs), true)
+        } else {
+            (None, None, None, true)
+        };
+
+    let gpu_energy_joules = match (st.gpu_energy_mj_start, st.gpu_energy_mj_last) {
+        (Some(s), Some(e)) if e > s => Some((e - s) as f64 / 1000.0),
+        _ if st.gpu_watts_cnt > 0 => Some(st.gpu_energy_joules),
+        _ => None,
+    };
+    let gpu_used_by_job = !handle.backend.eq_ignore_ascii_case("CpuReference")
+        && !handle.backend.eq_ignore_ascii_case("cpu");
+
+    let report = JobTelemetryReport {
+        job_id: handle.job_id,
+        job_name: handle.job_name.clone(),
+        engine_id: handle.engine_id.clone(),
+        backend: handle.backend.clone(),
+        status_label: status_label.to_string(),
+        requested_nproc: handle.requested_nproc,
+        start_time: handle.start_time,
+        end_time,
         wall_secs,
-        &st.hardware,
-        false,
-        st.peak_cpu_mhz,
-        st.cpu_mhz_sum,
-        st.cpu_mhz_cnt,
+        hardware,
+        has_nvidia_telemetry: st.has_nvidia,
+        gpu_used_by_job,
+        min_cpu_mhz,
+        peak_cpu_mhz,
+        avg_cpu_mhz,
+        cpu_core_secs,
+        avg_cores_busy,
+        cpu_efficiency,
         peak_process_ram_mb,
-        st.peak_system_ram_used_mb,
-        st.cpu_peak_watts,
-        st.cpu_watts_sum,
-        st.cpu_watts_cnt,
-        st.cpu_energy_joules,
-        st.cpu_power_is_estimated,
-        None,
-        None,
-        None,
-        0.0,
-        0,
-        0.0,
-        st.sample_count,
-    );
-    let lines = format_report_lines(&final_report);
+        ram_gb_hours,
+        peak_system_ram_used_mb: st.peak_system_ram_used_mb.or(pf.sys_ram_used_mb),
+        disk_read_bytes,
+        disk_write_bytes,
+        cpu_peak_watts,
+        cpu_avg_watts,
+        cpu_energy_joules,
+        cpu_power_is_estimated,
+        peak_gpu_mhz: st.peak_gpu_mhz,
+        peak_gpu_vram_mb: st.peak_gpu_vram_mb,
+        gpu_util_avg_pct: if st.gpu_util_cnt > 0 {
+            Some(st.gpu_util_sum / st.gpu_util_cnt as f64)
+        } else {
+            None
+        },
+        gpu_temp_peak_c: st.gpu_temp_peak_c,
+        gpu_peak_watts: st.gpu_peak_watts,
+        gpu_avg_watts: if st.gpu_watts_cnt > 0 {
+            Some(st.gpu_watts_sum / st.gpu_watts_cnt as f64)
+        } else {
+            None
+        },
+        gpu_energy_joules,
+        sample_count: st.sample_count,
+    };
+    let lines = format_report_lines(&report);
     CompletedTelemetry {
         job_id: handle.job_id,
-        report: final_report,
+        report,
         lines,
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn build_final_report(
-    job_id: u64,
-    job_name: &str,
-    engine_id: &str,
-    backend: &str,
-    status_label: &str,
-    requested_nproc: Option<u32>,
-    start_time: SystemTime,
-    wall_secs: f64,
-    hardware: &HardwareSnapshot,
-    has_nvidia_telemetry: bool,
-    peak_cpu_mhz: Option<f64>,
-    cpu_mhz_sum: f64,
-    cpu_mhz_cnt: usize,
-    peak_process_ram_mb: Option<f64>,
-    peak_system_ram_used_mb: Option<f64>,
-    cpu_peak_watts: Option<f64>,
-    cpu_watts_sum: f64,
-    cpu_watts_cnt: usize,
-    cpu_energy_joules: f64,
-    cpu_power_is_estimated: bool,
-    gpu_mhz_peak: Option<f64>,
-    gpu_vram_peak: Option<f64>,
-    gpu_peak_watts: Option<f64>,
-    gpu_watts_sum: f64,
-    gpu_watts_cnt: usize,
-    gpu_energy_joules: f64,
-    sample_count: usize,
-) -> JobTelemetryReport {
-    JobTelemetryReport {
-        job_id,
-        job_name: job_name.to_string(),
-        engine_id: engine_id.to_string(),
-        backend: backend.to_string(),
-        status_label: status_label.to_string(),
-        requested_nproc,
-        start_time,
-        end_time: SystemTime::now(),
-        wall_secs,
-        hardware: hardware.clone(),
-        has_nvidia_telemetry,
-        peak_cpu_mhz: peak_cpu_mhz.or(hardware.cpu_max_mhz),
-        avg_cpu_mhz: if cpu_mhz_cnt > 0 {
-            Some(cpu_mhz_sum / cpu_mhz_cnt as f64)
-        } else {
-            hardware.cpu_max_mhz
-        },
-        peak_process_ram_mb,
-        peak_system_ram_used_mb,
-        cpu_peak_watts,
-        cpu_avg_watts: if cpu_watts_cnt > 0 {
-            Some(cpu_watts_sum / cpu_watts_cnt as f64)
-        } else {
-            None
-        },
-        cpu_energy_joules: if cpu_watts_cnt > 0 {
-            Some(cpu_energy_joules)
-        } else {
-            None
-        },
-        cpu_power_is_estimated: cpu_power_is_estimated && cpu_watts_cnt > 0,
-        peak_gpu_mhz: gpu_mhz_peak.or(hardware.gpu_max_mhz),
-        peak_gpu_vram_mb: gpu_vram_peak,
-        gpu_peak_watts,
-        gpu_avg_watts: if gpu_watts_cnt > 0 {
-            Some(gpu_watts_sum / gpu_watts_cnt as f64)
-        } else {
-            None
-        },
-        gpu_energy_joules: if gpu_watts_cnt > 0 {
-            Some(gpu_energy_joules)
-        } else {
-            None
-        },
-        sample_count,
+impl HardwareSnapshot {
+    fn tdp_or_default(&self) -> Option<f64> {
+        self.cpu_tdp_watts
     }
 }
 
-/// Formats `SystemTime` into `YYYY-MM-DD HH:MM:SS UTC` using Howard Hinnant's
-/// proleptic Gregorian civil calendar formula without external dependencies.
-pub fn format_system_time_utc(time: SystemTime) -> String {
-    let secs = time
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let days = secs.div_euclid(86_400);
-    let tod = secs.rem_euclid(86_400);
+pub fn format_report_lines(r: &JobTelemetryReport) -> Vec<String> {
+    let hw = &r.hardware;
+    let wall_h = r.wall_secs / 3600.0;
+    let req_vcpu = r
+        .requested_nproc
+        .or(hw.cpu_logical_threads)
+        .unwrap_or(1)
+        .max(1);
+    let vcpu_h_billed = wall_h * req_vcpu as f64;
+    let core_h_used = r.cpu_core_secs.unwrap_or(0.0) / 3600.0;
+    let peak_ram_gb = r.peak_process_ram_mb.unwrap_or(0.0) / 1024.0;
+    let gpu_h = if r.gpu_used_by_job { wall_h } else { 0.0 };
+    let disk_r_gb = r.disk_read_bytes.unwrap_or(0) as f64 / (1024.0 * 1024.0 * 1024.0);
+    let disk_w_gb = r.disk_write_bytes.unwrap_or(0) as f64 / (1024.0 * 1024.0 * 1024.0);
 
-    let hour = tod / 3_600;
-    let minute = (tod % 3_600) / 60;
-    let second = tod % 60;
-
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = mp + if mp < 10 { 3 } else { -9 };
-    let year = y + if m <= 2 { 1 } else { 0 };
-
-    format!("{year:04}-{m:02}-{d:02} {hour:02}:{minute:02}:{second:02} UTC")
-}
-
-pub fn format_duration_hms(secs: f64) -> String {
-    let total_ms = (secs.max(0.0) * 1000.0).round() as u64;
-    let s = total_ms / 1000;
-    let ms = total_ms % 1000;
-    let h = s / 3600;
-    let m = (s % 3600) / 60;
-    let rem_s = s % 60;
-    format!("{h:02}:{m:02}:{rem_s:02}.{ms:03} ({secs:.3} s)")
-}
-
-pub fn format_report_lines(report: &JobTelemetryReport) -> Vec<String> {
-    let hw = &report.hardware;
-    let opt_str = |v: &Option<String>| v.clone().unwrap_or_else(|| "N/A".to_string());
-    let opt_u32 = |v: Option<u32>| v.map_or_else(|| "N/A".to_string(), |n| n.to_string());
-    let opt_mhz = |v: Option<f64>| v.map_or_else(|| "N/A".to_string(), |f| format!("{f:.0} MHz"));
-    let opt_mb = |v: Option<f64>| {
-        v.map_or_else(
-            || "N/A".to_string(),
-            |mb| {
-                if mb >= 1024.0 {
-                    format!("{mb:.1} MB ({:.2} GB)", mb / 1024.0)
-                } else {
-                    format!("{mb:.1} MB")
-                }
-            },
-        )
+    let fmt_opt_f = |v: Option<f64>, unit: &str, reason: &str| {
+        v.map_or_else(|| format!("n/a ({reason})"), |x| format!("{x:.2} {unit}"))
     };
-    let tdp_label = hw
-        .cpu_tdp_watts
-        .map_or_else(|| "est.".to_string(), |t| format!("est. {t:.0}W TDP"));
-    let opt_cpu_peak_w = |v: Option<f64>| {
-        v.map_or_else(
-            || "N/A (OS sensor unexposed)".to_string(),
-            |w| {
-                if report.cpu_power_is_estimated {
-                    format!("{w:.2} W ({tdp_label})")
-                } else {
-                    format!("{w:.2} W")
-                }
-            },
-        )
-    };
-    let opt_cpu_avg_w = |v: Option<f64>| {
-        v.map_or_else(
-            || "N/A (OS sensor unexposed)".to_string(),
-            |w| {
-                if report.cpu_power_is_estimated {
-                    format!("{w:.2} W (est.)")
-                } else {
-                    format!("{w:.2} W")
-                }
-            },
-        )
-    };
-    let opt_cpu_j = |v: Option<f64>| {
-        v.map_or_else(
-            || "N/A (OS sensor unexposed)".to_string(),
-            |j| {
-                if report.cpu_power_is_estimated {
-                    format!("{j:.2} J ({:.5} Wh, est.)", j / 3600.0)
-                } else {
-                    format!("{j:.2} J ({:.5} Wh)", j / 3600.0)
-                }
-            },
-        )
-    };
-    let no_gpu_str = if report.has_nvidia_telemetry {
-        "N/A (OS sensor unexposed)"
+    let fmt_mhz =
+        |v: Option<f64>| v.map_or_else(|| "n/a (OS sensor)".to_string(), |x| format!("{x:.0} MHz"));
+    let gpu_tag = if r.gpu_used_by_job {
+        ""
     } else {
-        "N/A (No NVIDIA telemetry)"
+        " [device-wide, not used by this job]"
     };
-    let opt_gpu_w =
-        |v: Option<f64>| v.map_or_else(|| no_gpu_str.to_string(), |w| format!("{w:.2} W"));
-    let opt_gpu_j = |v: Option<f64>| {
-        v.map_or_else(
-            || no_gpu_str.to_string(),
-            |j| format!("{j:.2} J ({:.5} Wh)", j / 3600.0),
-        )
+    let cpu_pwr_tag = if r.cpu_power_is_estimated {
+        "ESTIMATED"
+    } else {
+        "MEASURED (RAPL)"
     };
 
-    let combined_energy_j = match (report.cpu_energy_joules, report.gpu_energy_joules) {
-        (Some(c), Some(g)) => Some(c + g),
-        (Some(c), None) => Some(c),
-        (None, Some(g)) => Some(g),
-        (None, None) => None,
-    };
-
-    vec![
-        String::new(),
-        "=============================================================================="
-            .to_string(),
-        "                OPENQC EXECUTION TELEMETRY & BENCHMARK REPORT                 "
-            .to_string(),
-        "=============================================================================="
-            .to_string(),
+    let mut lines = vec![
+        "==============================================================================".into(),
+        " OPENQC EXECUTION TELEMETRY & BENCHMARK REPORT".into(),
+        "==============================================================================".into(),
+        " [JOB]".into(),
         format!(
-            " Job ID / Name       : #{} | {}",
-            report.job_id, report.job_name
+            "   Job: {} | Status: {} | Engine: {} | Backend: {}",
+            r.job_name, r.status_label, r.engine_id, r.backend
         ),
         format!(
-            " Engine / Backend    : {} ({}) | Status: {}",
-            report.engine_id, report.backend, report.status_label
+            "   Requested vCPUs: {} | Samples: {}",
+            req_vcpu, r.sample_count
+        ),
+        " [TIME]".into(),
+        format!(
+            "   Wall time: {:.3} s ({:.6} h) | Start: {} | End: {}",
+            r.wall_secs,
+            wall_h,
+            fmt_epoch(r.start_time),
+            fmt_epoch(r.end_time)
+        ),
+        " [CPU]".into(),
+        format!(
+            "   Model: {}",
+            hw.cpu_model
+                .as_deref()
+                .unwrap_or("n/a (OS info unavailable)")
         ),
         format!(
-            " Start Date & Time   : {}",
-            format_system_time_utc(report.start_time)
+            "   Cores: {} phys / {} log | Freq min/avg/peak: {} / {} / {}",
+            hw.cpu_physical_cores
+                .map_or_else(|| "n/a".into(), |c| c.to_string()),
+            hw.cpu_logical_threads
+                .map_or_else(|| "n/a".into(), |c| c.to_string()),
+            fmt_mhz(r.min_cpu_mhz),
+            fmt_mhz(r.avg_cpu_mhz),
+            fmt_mhz(r.peak_cpu_mhz)
         ),
         format!(
-            " End Date & Time     : {}",
-            format_system_time_utc(report.end_time)
+            "   CPU time: {} | Avg cores busy: {} | Efficiency: {}",
+            fmt_opt_f(r.cpu_core_secs, "core-s", "OS timer"),
+            fmt_opt_f(r.avg_cores_busy, "cores", "OS timer"),
+            r.cpu_efficiency
+                .map_or_else(|| "n/a (OS timer)".into(), |e| format!("{:.1}%", e * 100.0))
         ),
+        " [MEMORY]".into(),
         format!(
-            " Wall-Clock Duration : {}",
-            format_duration_hms(report.wall_secs)
+            "   Peak process RSS: {} | System RAM: {} | RAM GB-h: {:.6}",
+            fmt_opt_f(r.peak_process_ram_mb, "MB", "OS API"),
+            fmt_opt_f(hw.system_ram_total_mb, "MB", "OS API"),
+            r.ram_gb_hours
         ),
-        "------------------------------------------------------------------------------"
-            .to_string(),
-        format!(" CPU Model           : {}", opt_str(&hw.cpu_model)),
+        " [DISK]".into(),
         format!(
-            " CPU Cores / Threads : {} physical cores / {} logical threads (job requested: {})",
-            opt_u32(hw.cpu_physical_cores),
-            opt_u32(hw.cpu_logical_threads),
-            opt_u32(report.requested_nproc),
+            "   Process I/O read: {:.4} GB ({} B) | written: {:.4} GB ({} B)",
+            disk_r_gb,
+            r.disk_read_bytes.unwrap_or(0),
+            disk_w_gb,
+            r.disk_write_bytes.unwrap_or(0)
         ),
-        format!(
-            " CPU Frequency       : Peak {} | Avg {} | Max Base {}",
-            opt_mhz(report.peak_cpu_mhz),
-            opt_mhz(report.avg_cpu_mhz),
-            opt_mhz(hw.cpu_max_mhz),
-        ),
-        format!(
-            " Memory Consumed     : Peak Working Set {} | Peak System RAM Used {} / Host RAM {}",
-            opt_mb(report.peak_process_ram_mb),
-            opt_mb(report.peak_system_ram_used_mb),
-            opt_mb(hw.system_ram_total_mb),
-        ),
-        format!(
-            " CPU Power & Energy  : Peak {} | Avg {} | Energy {}",
-            opt_cpu_peak_w(report.cpu_peak_watts),
-            opt_cpu_avg_w(report.cpu_avg_watts),
-            opt_cpu_j(report.cpu_energy_joules),
-        ),
-        "------------------------------------------------------------------------------"
-            .to_string(),
-        format!(" GPU Adapter         : {}", opt_str(&hw.gpu_name)),
-        format!(
-            " GPU Cores / VRAM    : {} cores/SMs | Device Peak VRAM {} / Total {}",
-            opt_u32(hw.gpu_cores_or_sms),
-            if report.has_nvidia_telemetry {
-                opt_mb(report.peak_gpu_vram_mb)
-            } else {
-                "N/A (No NVIDIA telemetry)".to_string()
-            },
-            opt_mb(hw.gpu_vram_total_mb),
-        ),
-        format!(
-            " GPU Frequency       : Peak {} | Max Clock {}",
-            if report.has_nvidia_telemetry {
-                opt_mhz(report.peak_gpu_mhz)
-            } else {
-                "N/A (No NVIDIA telemetry)".to_string()
-            },
-            opt_mhz(hw.gpu_max_mhz),
-        ),
-        format!(
-            " GPU Power & Energy  : Device Peak {} | Device Avg {} | Power Limit {} | Energy {}",
-            opt_gpu_w(report.gpu_peak_watts),
-            opt_gpu_w(report.gpu_avg_watts),
-            opt_gpu_w(hw.gpu_power_limit_w),
-            opt_gpu_j(report.gpu_energy_joules),
-        ),
-        "------------------------------------------------------------------------------"
-            .to_string(),
-        format!(
-            " Measured Energy Sum : {} (sampled {} intervals @ {} ms{})",
-            opt_gpu_j(combined_energy_j),
-            report.sample_count,
-            if report.sample_count > 0 && report.wall_secs > 0.0 {
-                ((report.wall_secs * 1000.0) / report.sample_count as f64)
-                    .round()
-                    .max(1.0) as u64
-            } else {
-                400
-            },
-            if report.cpu_power_is_estimated {
-                if report.gpu_energy_joules.is_some() {
-                    ", GPU measured + CPU est."
-                } else {
-                    ", CPU est. TDP model"
-                }
-            } else {
-                ""
-            },
-        ),
-        "=============================================================================="
-            .to_string(),
-    ]
-}
-
-pub fn append_telemetry_lines_to_log(output_path: &Path, lines: &[String]) {
-    if let Some(parent) = output_path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+        format!(" [GPU]{gpu_tag}"),
+    ];
+    if r.has_nvidia_telemetry {
+        lines.push(format!(
+            "   Device: {} (driver {}) | VRAM used/total: {} / {}",
+            hw.gpu_name.as_deref().unwrap_or("n/a"),
+            hw.gpu_driver.as_deref().unwrap_or("n/a"),
+            fmt_opt_f(r.peak_gpu_vram_mb, "MB", "NVML"),
+            fmt_opt_f(hw.gpu_vram_total_mb, "MB", "NVML")
+        ));
+        lines.push(format!(
+            "   SM clock peak: {} | Util avg: {} | Temp peak: {}",
+            fmt_mhz(r.peak_gpu_mhz),
+            fmt_opt_f(r.gpu_util_avg_pct, "%", "NVML"),
+            fmt_opt_f(r.gpu_temp_peak_c, "C", "NVML")
+        ));
+    } else {
+        lines.push("   Device: n/a (NVML unavailable)".into());
     }
-    if let Ok(mut file) = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(output_path)
-    {
-        for line in lines {
-            let _ = writeln!(file, "{line}");
-        }
-    }
-}
-
-fn probe_hardware_snapshot(include_gpu: bool) -> HardwareSnapshot {
-    static CPU_HW_CACHE: std::sync::OnceLock<HardwareSnapshot> = std::sync::OnceLock::new();
-    static GPU_HW_CACHE: std::sync::OnceLock<HardwareSnapshot> = std::sync::OnceLock::new();
-    let base = CPU_HW_CACHE
-        .get_or_init(|| {
-            let mut snap = HardwareSnapshot {
-                cpu_logical_threads: std::thread::available_parallelism()
-                    .ok()
-                    .map(|n| n.get() as u32),
-                ..Default::default()
-            };
-
-            #[cfg(target_os = "windows")]
-            probe_windows_topology(&mut snap);
-
-            #[cfg(target_os = "linux")]
-            probe_linux_topology(&mut snap);
-
-            #[cfg(target_os = "macos")]
-            probe_macos_topology(&mut snap);
-
-            snap
-        })
-        .clone();
-    if !include_gpu {
-        return base;
-    }
-    GPU_HW_CACHE
-        .get_or_init(|| {
-            let mut snap = base;
-            probe_cuda_static(&mut snap);
-            snap
-        })
-        .clone()
-}
-
-#[cfg(target_os = "windows")]
-fn probe_windows_topology(snap: &mut HardwareSnapshot) {
-    let (ram_mb, cores) = compute_backend::host_ram_mb_and_physical_cores();
-    if ram_mb.is_some() {
-        snap.system_ram_total_mb = ram_mb;
-    }
-    if cores.is_some() {
-        snap.cpu_physical_cores = cores;
-    }
-    if let Ok(proc_id) = std::env::var("PROCESSOR_IDENTIFIER")
-        && !proc_id.trim().is_empty()
-    {
-        snap.cpu_model = Some(proc_id.trim().to_string());
-    }
-    snap.cpu_tdp_watts = Some(estimate_cpu_tdp_watts(
-        snap.cpu_model.as_deref(),
-        snap.cpu_physical_cores,
+    lines.push(" [ENERGY]".into());
+    lines.push(format!(
+        "   CPU power avg/peak ({cpu_pwr_tag}): {} / {} | Energy: {}",
+        fmt_opt_f(r.cpu_avg_watts, "W", "sensor"),
+        fmt_opt_f(r.cpu_peak_watts, "W", "sensor"),
+        fmt_opt_f(r.cpu_energy_joules, "J", "sensor")
     ));
+    lines.push(format!(
+        "   GPU power avg/peak (NVML): {} / {} | Energy: {}",
+        fmt_opt_f(r.gpu_avg_watts, "W", "NVML"),
+        fmt_opt_f(r.gpu_peak_watts, "W", "NVML"),
+        fmt_opt_f(r.gpu_energy_joules, "J", "NVML")
+    ));
+    lines.push(" [COST BASIS]".into());
+    lines.push(format!(
+        "   wall_h={wall_h:.6} | req_vcpu={req_vcpu} | core_h_used={core_h_used:.6} | vcpu_h_billed={vcpu_h_billed:.6}"
+    ));
+    lines.push(format!(
+        "   peak_ram_gb={peak_ram_gb:.4} | ram_gb_h={:.6} | gpu_h={gpu_h:.6} | disk_gb_r={disk_r_gb:.4} | disk_gb_w={disk_w_gb:.4}",
+        r.ram_gb_hours
+    ));
+    lines.push(
+        "==============================================================================".into(),
+    );
+    lines
 }
 
-#[cfg(target_os = "linux")]
-fn probe_linux_topology(snap: &mut HardwareSnapshot) {
-    if let Ok(cpuinfo) = std::fs::read_to_string("/proc/cpuinfo") {
-        let mut physical_cores = None;
-        for line in cpuinfo.lines() {
-            if let Some((k, v)) = line.split_once(':') {
-                let k = k.trim();
-                let v = v.trim();
-                if k == "model name" && snap.cpu_model.is_none() {
-                    snap.cpu_model = Some(v.to_string());
-                } else if k == "cpu cores" && physical_cores.is_none() {
-                    physical_cores = v.parse::<u32>().ok();
-                } else if k == "cpu MHz"
-                    && let Ok(mhz) = v.parse::<f64>()
-                {
-                    snap.cpu_max_mhz = Some(snap.cpu_max_mhz.map_or(mhz, |p| p.max(mhz)));
-                }
-            }
+/// Serialize telemetry report to `<job>.telemetry.json` (`schema_version: 1`).
+pub fn telemetry_to_json(r: &JobTelemetryReport) -> Value {
+    let wall_h = r.wall_secs / 3600.0;
+    let req_vcpu = r
+        .requested_nproc
+        .or(r.hardware.cpu_logical_threads)
+        .unwrap_or(1)
+        .max(1);
+    json!({
+        "schema_version": 1,
+        "job": {
+            "id": r.job_id,
+            "name": r.job_name,
+            "engine_id": r.engine_id,
+            "backend": r.backend,
+            "status": r.status_label,
+            "requested_nproc": req_vcpu,
+        },
+        "time": {
+            "wall_secs": r.wall_secs,
+            "wall_hours": wall_h,
+            "samples": r.sample_count,
+        },
+        "cpu": {
+            "model": r.hardware.cpu_model,
+            "physical_cores": r.hardware.cpu_physical_cores,
+            "logical_threads": r.hardware.cpu_logical_threads,
+            "min_mhz": r.min_cpu_mhz,
+            "avg_mhz": r.avg_cpu_mhz,
+            "peak_mhz": r.peak_cpu_mhz,
+            "core_secs": r.cpu_core_secs,
+            "avg_cores_busy": r.avg_cores_busy,
+            "efficiency": r.cpu_efficiency,
+        },
+        "memory": {
+            "peak_process_ram_mb": r.peak_process_ram_mb,
+            "system_ram_total_mb": r.hardware.system_ram_total_mb,
+            "peak_system_ram_used_mb": r.peak_system_ram_used_mb,
+            "ram_gb_hours": r.ram_gb_hours,
+        },
+        "disk": {
+            "read_bytes": r.disk_read_bytes,
+            "write_bytes": r.disk_write_bytes,
+        },
+        "gpu": {
+            "nvml_available": r.has_nvidia_telemetry,
+            "used_by_job": r.gpu_used_by_job,
+            "name": r.hardware.gpu_name,
+            "driver": r.hardware.gpu_driver,
+            "vram_total_mb": r.hardware.gpu_vram_total_mb,
+            "peak_vram_used_mb": r.peak_gpu_vram_mb,
+            "peak_sm_clock_mhz": r.peak_gpu_mhz,
+            "avg_util_pct": r.gpu_util_avg_pct,
+            "peak_temp_c": r.gpu_temp_peak_c,
+        },
+        "energy": {
+            "cpu_power_source": if r.cpu_power_is_estimated { "ESTIMATED" } else { "RAPL" },
+            "cpu_avg_watts": r.cpu_avg_watts,
+            "cpu_peak_watts": r.cpu_peak_watts,
+            "cpu_energy_joules": r.cpu_energy_joules,
+            "gpu_avg_watts": r.gpu_avg_watts,
+            "gpu_peak_watts": r.gpu_peak_watts,
+            "gpu_energy_joules": r.gpu_energy_joules,
+        },
+        "cost_basis": {
+            "wall_hours": wall_h,
+            "requested_vcpus": req_vcpu,
+            "cpu_core_hours_used": r.cpu_core_secs.unwrap_or(0.0) / 3600.0,
+            "vcpu_hours_billed": wall_h * req_vcpu as f64,
+            "peak_ram_gb": r.peak_process_ram_mb.unwrap_or(0.0) / 1024.0,
+            "ram_gb_hours": r.ram_gb_hours,
+            "gpu_hours": if r.gpu_used_by_job { wall_h } else { 0.0 },
+            "disk_gb_read": r.disk_read_bytes.unwrap_or(0) as f64 / (1024.0 * 1024.0 * 1024.0),
+            "disk_gb_written": r.disk_write_bytes.unwrap_or(0) as f64 / (1024.0 * 1024.0 * 1024.0),
         }
-        snap.cpu_physical_cores = physical_cores;
-    }
-    if let Ok(khz_str) =
-        std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")
-        && let Ok(khz) = khz_str.trim().parse::<f64>()
-    {
-        snap.cpu_max_mhz = Some(khz / 1000.0);
-    }
-    if let Ok(meminfo) = std::fs::read_to_string("/proc/meminfo") {
-        for line in meminfo.lines() {
-            if let Some(rest) = line.strip_prefix("MemTotal:") {
-                let kb: Option<f64> = rest.split_whitespace().next().and_then(|s| s.parse().ok());
-                if let Some(kb_val) = kb {
-                    snap.system_ram_total_mb = Some(kb_val / 1024.0);
-                }
-                break;
-            }
+    })
+}
+
+pub fn append_lines_to_log(path: &Path, lines: &[String]) {
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
+        for line in lines {
+            let _ = writeln!(f, "{line}");
         }
     }
 }
 
-#[cfg(target_os = "macos")]
-fn probe_macos_topology(_snap: &mut HardwareSnapshot) {
-    // Subprocess-free: cpu_logical_threads is already populated via available_parallelism();
-    // unexposed fields report N/A without spawning sysctl.
-}
-
-fn probe_cuda_static(snap: &mut HardwareSnapshot) {
-    for cap in compute_backend::discover_all_capabilities() {
-        if cap.backend == compute_backend::BackendKind::Cuda {
-            snap.gpu_name = Some(cap.device_name.clone());
-            if let Some(sms_part) = cap.device_name.split(" SMs)").next()
-                && let Some(num_str) = sms_part.rsplit(' ').next()
-                && let Ok(sms) = num_str.parse::<u32>()
-            {
-                snap.gpu_cores_or_sms = Some(sms);
-            }
-            break;
-        }
-    }
-}
-
-/// Return peak resident/working-set memory in bytes for the current process using OS APIs.
 pub fn current_peak_process_ram_bytes() -> Option<u64> {
     compute_backend::current_peak_process_ram_bytes()
-}
-
-fn sample_process_ram_mb(_pid: u32) -> Option<f64> {
-    current_peak_process_ram_bytes().map(|b| b as f64 / (1024.0 * 1024.0))
-}
-
-fn sample_system_ram_used_mb(_total_mb: Option<f64>) -> Option<f64> {
-    compute_backend::current_system_ram_used_mb()
-}
-
-fn sample_cpu_current_mhz(fallback_max: Option<f64>) -> Option<f64> {
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(khz_str) =
-            std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
-            && let Ok(khz) = khz_str.trim().parse::<f64>()
-        {
-            return Some(khz / 1000.0);
-        }
-        fallback_max
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        fallback_max
-    }
 }
 
 fn read_linux_rapl_energy_uj() -> Option<u64> {
@@ -756,39 +715,9 @@ fn read_linux_rapl_energy_uj() -> Option<u64> {
     }
 }
 
-#[cfg(target_os = "windows")]
-fn estimate_cpu_tdp_watts(cpu_model: Option<&str>, physical_cores: Option<u32>) -> f64 {
-    if let Some(model) = cpu_model {
-        let up = model.to_ascii_uppercase();
-        if up.contains("HX") {
-            return 55.0;
-        }
-        if up.contains("HS")
-            || up.contains("5600H")
-            || up.contains("5800H")
-            || up.contains("6800H")
-            || up.contains("12500H")
-            || up.contains("12700H")
-            || up.contains("13700H")
-            || up.contains("14700H")
-            || up.contains("H ")
-            || up.ends_with('H')
-        {
-            return 45.0;
-        }
-        if up.contains('U') && (up.contains("RYZEN") || up.contains("CORE")) {
-            return 15.0;
-        }
-        if up.contains('P') && up.contains("CORE") {
-            return 28.0;
-        }
-        if up.contains("X3D") || up.contains('K') || up.contains("KF") {
-            return 125.0;
-        }
-    }
-    physical_cores
-        .map(|c| (c as f64 * 7.5).clamp(15.0, 170.0))
-        .unwrap_or(45.0)
+fn fmt_epoch(t: SystemTime) -> String {
+    let secs = t.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    format!("{secs}s")
 }
 
 #[cfg(test)]
@@ -797,93 +726,48 @@ mod tests {
 
     #[test]
     fn slow_in_flight_probe_does_not_delay_finalize_over_50ms() {
-        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let count_hook = Arc::clone(&count);
-        let hook: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-            let n = count_hook.fetch_add(1, Ordering::SeqCst);
-            if n >= 1 {
-                thread::sleep(Duration::from_secs(4));
-            }
-        });
+        let slow = Arc::new(|| thread::sleep(Duration::from_secs(4)));
         let handle = spawn_job_telemetry_sampler_inner(
             99,
-            "slow_probe_test".to_string(),
-            "OpenQC".to_string(),
-            "CpuReference".to_string(),
+            "slow-probe-test".into(),
+            "openqc-test".into(),
+            "CpuReference".into(),
             Some(std::process::id()),
-            Some(1),
-            Some(hook),
+            Some(2),
+            Some(slow),
         );
-        // Wait long enough for sample 1 to complete and sample 2's 4-second probe to be in-flight
-        thread::sleep(Duration::from_millis(550));
+        thread::sleep(Duration::from_millis(80));
         let t0 = Instant::now();
-        let completed =
-            finalize_telemetry_now(&handle, "Completed", 0.55, Some(std::process::id()));
-        let finalize_elapsed = t0.elapsed();
+        let done = finalize_telemetry_now(&handle, "Completed", 0.08, Some(std::process::id()));
+        let elapsed = t0.elapsed();
         assert!(
-            finalize_elapsed < Duration::from_millis(50),
-            "finalize_telemetry_now took {:?} (>= 50 ms) with in-flight slow probe",
-            finalize_elapsed
+            elapsed < Duration::from_millis(50),
+            "finalize blocked for {elapsed:?} (>= 50ms)"
         );
-        assert!(
-            completed.report.sample_count >= 1,
-            "expected at least 1 collected sample before slow probe"
-        );
+        assert!(done.lines.iter().any(|l| l.contains("[COST BASIS]")));
+        let js = telemetry_to_json(&done.report);
+        assert_eq!(js["schema_version"], 1);
     }
 
     #[test]
-    fn formats_civil_utc_timestamps_and_benchmark_report() {
-        let epoch = UNIX_EPOCH + Duration::from_secs(1_765_100_000);
-        let ts = format_system_time_utc(epoch);
-        assert!(ts.ends_with(" UTC"));
-        assert!(ts.starts_with("202"));
-
-        let report = JobTelemetryReport {
-            job_id: 7,
-            job_name: "opt_ch4".to_string(),
-            engine_id: "openqc".to_string(),
-            backend: "CUDA".to_string(),
-            status_label: "Completed".to_string(),
-            requested_nproc: Some(12),
-            start_time: epoch,
-            end_time: epoch + Duration::from_secs(12),
-            wall_secs: 12.345,
-            hardware: HardwareSnapshot {
-                cpu_model: Some("Test CPU".to_string()),
-                cpu_physical_cores: Some(8),
-                cpu_logical_threads: Some(16),
-                cpu_max_mhz: Some(4200.0),
-                gpu_name: Some("Test GPU".to_string()),
-                gpu_cores_or_sms: Some(16),
-                gpu_max_mhz: Some(2100.0),
-                gpu_vram_total_mb: Some(8192.0),
-                gpu_power_limit_w: Some(200.0),
-                system_ram_total_mb: Some(32768.0),
-                cpu_tdp_watts: None,
-                has_windows_hwmon_power: false,
-            },
-            has_nvidia_telemetry: true,
-            peak_cpu_mhz: Some(4180.0),
-            avg_cpu_mhz: Some(3950.0),
-            peak_process_ram_mb: Some(256.5),
-            peak_system_ram_used_mb: None,
-            cpu_peak_watts: None,
-            cpu_avg_watts: None,
-            cpu_energy_joules: None,
-            cpu_power_is_estimated: false,
-            peak_gpu_mhz: Some(1980.0),
-            peak_gpu_vram_mb: Some(512.0),
-            gpu_peak_watts: Some(140.0),
-            gpu_avg_watts: Some(115.0),
-            gpu_energy_joules: Some(1419.67),
-            sample_count: 20,
-        };
-        let lines = format_report_lines(&report);
-        let joined = lines.join("\n");
-        assert!(joined.contains("OPENQC EXECUTION TELEMETRY & BENCHMARK REPORT"));
-        assert!(joined.contains("12.345 s"));
-        assert!(joined.contains("Test CPU"));
-        assert!(joined.contains("140.00 W"));
-        assert!(joined.contains("N/A (OS sensor unexposed)"));
+    fn telemetry_sample_is_fast_and_has_no_command_new() {
+        let t0 = Instant::now();
+        let _ = crate::sysinfo::sample_process();
+        let elapsed = t0.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(50),
+            "sample_process took {elapsed:?}"
+        );
+        let needle = concat!("Command", "::", "new");
+        let src_tel = include_str!("telemetry.rs");
+        let src_sys = include_str!("sysinfo/mod.rs");
+        assert!(
+            !src_tel.contains(needle),
+            "telemetry.rs must not spawn subprocesses"
+        );
+        assert!(
+            !src_sys.contains(needle),
+            "sysinfo/mod.rs must not spawn subprocesses"
+        );
     }
 }

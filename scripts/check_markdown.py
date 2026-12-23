@@ -49,6 +49,8 @@ def is_table_line(line: str) -> bool:
 
 def check_markdown_text(text: str, label: str) -> list[str]:
     issues: list[str] = []
+    if "\r" in text:
+        issues.append(f"{label}: contains CR (CRLF) line endings; use LF")
     if text and not text.endswith("\n"):
         issues.append(f"{label}: missing final newline")
 
@@ -130,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
             rel = path.relative_to(args.root)
         except ValueError:
             rel = path
-        text = path.read_text(encoding="utf-8")
+        text = path.read_bytes().decode("utf-8")
         all_issues.extend(check_markdown_text(text, str(rel)))
 
     if all_issues:

@@ -944,14 +944,21 @@ impl Viz3dState {
     }
 
     fn draw_spectra_and_reaction_path(&self, ui: &mut egui::Ui, snap: &ActiveResultsSnapshot) {
-        let has_any = !snap.scan_points.is_empty()
+        let has_ir = snap
+            .freq_result
+            .as_ref()
+            .is_some_and(|f| !f.modes.is_empty());
+        let has_opt = !snap.opt_steps.is_empty();
+        let has_any = has_ir
+            || has_opt
+            || !snap.scan_points.is_empty()
             || !snap.irc_points.is_empty()
             || !snap.raman_modes.is_empty()
             || !snap.nmr_shieldings.is_empty()
             || !snap.esp_charges.is_empty();
         if !has_any {
             ui.centered_and_justified(|ui| {
-                ui.label("Run a Scan, IRC, Freq=Raman, NMR, or Pop=CHELPG calculation to view reaction paths, Raman peaks, NMR shieldings, and ESP charges.");
+                ui.label("Run a Freq, Opt, Scan, IRC, Freq=Raman, NMR, or Pop=CHELPG calculation to view spectra and reaction paths.");
             });
             return;
         }
@@ -959,6 +966,65 @@ impl Viz3dState {
         egui::ScrollArea::vertical()
             .id_salt("spectra_path_scroll")
             .show(ui, |ui| {
+                if let Some(freq) = &snap.freq_result
+                    && !freq.modes.is_empty()
+                {
+                    let max_f = freq
+                        .modes
+                        .iter()
+                        .map(|m| m.frequency_cm1 + 300.0)
+                        .fold(4000.0_f64, f64::max)
+                        .max(4000.0);
+                    let pts: PlotPoints = (0..=400)
+                        .map(|k| {
+                            let w = (k as f64 / 400.0) * max_f;
+                            let gamma = 20.0_f64;
+                            let mut inten = 0.0_f64;
+                            for m in &freq.modes {
+                                if m.frequency_cm1 > 0.0 {
+                                    let dw = w - m.frequency_cm1;
+                                    inten += m.ir_intensity_km_per_mol * (gamma * gamma)
+                                        / (dw * dw + gamma * gamma);
+                                }
+                            }
+                            [w, inten]
+                        })
+                        .collect();
+                    ui.strong("IR Vibrational Spectrum (km/mol)");
+                    Plot::new("ir_spectrum_plot")
+                        .height(165.0)
+                        .x_axis_label("Wavenumber (cm^-1)")
+                        .y_axis_label("IR Intensity (km/mol)")
+                        .show(ui, |pui| {
+                            pui.line(Line::new("IR", pts).color(Color32::from_rgb(120, 230, 150)));
+                        });
+                    ui.add_space(6.0);
+                }
+
+                if !snap.opt_steps.is_empty() {
+                    let e0 = snap
+                        .opt_steps
+                        .iter()
+                        .map(|s| s.energy_ha)
+                        .fold(f64::INFINITY, f64::min);
+                    let pts: PlotPoints = snap
+                        .opt_steps
+                        .iter()
+                        .map(|s| [s.step as f64, (s.energy_ha - e0) * 627.509474])
+                        .collect();
+                    ui.strong("Geometry Optimization Energy Trajectory (kcal/mol rel. min)");
+                    Plot::new("opt_traj_plot")
+                        .height(165.0)
+                        .x_axis_label("Opt Step")
+                        .y_axis_label("ΔE (kcal/mol)")
+                        .show(ui, |pui| {
+                            pui.line(
+                                Line::new("Opt ΔE", pts).color(Color32::from_rgb(200, 160, 255)),
+                            );
+                        });
+                    ui.add_space(6.0);
+                }
+
                 if !snap.scan_points.is_empty() {
                     let e0 = snap
                         .scan_points
