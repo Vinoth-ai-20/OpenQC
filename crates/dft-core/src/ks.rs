@@ -473,6 +473,7 @@ where
                     );
                     on_coarse = false;
                     full_cycles = 0;
+                    diis = DiisExtrapolator::new(config.diis_subspace);
                 }
             } else {
                 full_cycles += 1;
@@ -924,6 +925,7 @@ where
                     );
                     on_coarse = false;
                     full_cycles = 0;
+                    diis = DiisExtrapolator::new(config.diis_subspace);
                 }
             } else {
                 full_cycles += 1;
