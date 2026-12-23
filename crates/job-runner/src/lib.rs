@@ -555,6 +555,9 @@ pub fn execute_multi_step_deck_with_options(
                     ProgressEvent::ScfCycle(cyc) => {
                         counters.scf_cycle = cyc.cycle;
                         counters.cumulative_scf_cycles += 1;
+                        if cyc.cycle == 1 {
+                            scf_tracker = progress::ScfProgressTracker::default();
+                        }
                         let now = std::time::Instant::now();
                         let s_per_cyc = now.duration_since(last_cyc_t).as_secs_f64().max(0.0);
                         last_cyc_t = now;
@@ -1970,9 +1973,11 @@ fn evaluate_single_point_with_options(
     let ext_pot: Option<&dyn ExternalPotential> =
         pcm_solver.as_ref().map(|p| p as &dyn ExternalPotential);
 
-    let eri_cache_budget_bytes = deck.scf_config.eri_cache_budget_bytes.or_else(|| {
-        Some(RuntimeResourceBudget::from_deck_and_backend(deck, backend).effective_ram_bytes / 2)
-    });
+    let budget = RuntimeResourceBudget::from_deck_and_backend(deck, backend);
+    let eri_cache_budget_bytes = deck
+        .scf_config
+        .eri_cache_budget_bytes
+        .or(Some(budget.effective_ram_bytes / 2));
     match deck.method {
         CalculationMethod::Rhf => {
             let rhf_cfg = scf_core::RhfConfig {
@@ -2280,18 +2285,9 @@ fn evaluate_single_point_with_options(
                 overlap_threshold: deck.scf_config.overlap_threshold,
                 diis_subspace: deck.scf_config.diis_subspace,
                 guess: deck.scf_config.guess,
-                eri_cache_budget_bytes: deck.scf_config.eri_cache_budget_bytes.or_else(|| {
-                    Some(
-                        RuntimeResourceBudget::from_deck_and_backend(deck, backend)
-                            .effective_ram_bytes
-                            / 2,
-                    )
-                }),
+                eri_cache_budget_bytes,
                 reuse_guess: reuse_guess.cloned(),
-                ao_cache_budget_bytes: Some(
-                    RuntimeResourceBudget::from_deck_and_backend(deck, backend).effective_ram_bytes
-                        / 4,
-                ),
+                ao_cache_budget_bytes: Some(budget.effective_ram_bytes / 4),
                 ao_screen_threshold: None,
             };
             let mut dft = if unrestricted {
@@ -2328,70 +2324,78 @@ fn evaluate_single_point_with_options(
             } else {
                 None
             };
-            let rhf_equiv = if !unrestricted {
-                Some(dft_to_rhf_shim(&dft))
-            } else {
-                None
-            };
-            let mut log_text = format_log_dft(&deck_mol, &basis, backend.capabilities(), &dft);
-            if backend.capabilities().backend != compute_backend::BackendKind::CpuReference {
-                log_text.push_str(
-                    "\nNote: DFT XC evaluation runs on CPU (per-batch GPU XC transfers disabled).\n",
-                );
-            }
-            let fchk_text = Some(format_fchk_dft(
-                &deck.title,
-                &basis_name,
-                &mol_eff,
-                &basis,
-                &dft,
-            ));
-            let mut json_payload =
-                serde_json::to_value(&dft).map_err(|e| EngineError::Io(e.to_string()))?;
-            let total_dens = dft_total_density(&dft);
-            let ab_opt = dft
-                .beta_density_matrix
-                .as_deref()
-                .map(|b| (dft.alpha_density_matrix.as_slice(), b));
-            apply_post_scf_properties(
-                &mol_eff,
-                &basis,
-                deck,
-                &total_dens,
-                ab_opt,
-                rhf_equiv.as_ref(),
-                need_grad,
-                &mut gradient,
-                &mut energy_ha,
-                &mut log_text,
-                &mut json_payload,
-            )?;
-            json_payload["total_energy_ha"] = json!(energy_ha);
-            if let Some(g) = &gradient {
-                json_payload["gradient"] =
-                    serde_json::to_value(g).map_err(|e| EngineError::Io(e.to_string()))?;
-            }
-            if let Some(d3_res) = &d3 {
-                json_payload["d3bj"] =
-                    serde_json::to_value(d3_res).map_err(|e| EngineError::Io(e.to_string()))?;
-            }
-            if let Some(p) = &pcm_solver {
-                json_payload["pcm"] = json!({
-                    "kind": format!("{:?}", p.config.kind),
-                    "solvent": p.config.solvent_name,
-                    "eps": p.config.dielectric_eps,
-                    "n_tesserae": p.n_tesserae,
-                });
-            }
             let n_cycles = dft.cycles.len();
-            let checkpoint = Some(NativeCheckpoint::from_dft(
-                &deck.title,
-                &deck.route_line,
-                &basis_name,
-                mol_eff,
-                basis,
-                &dft,
-            ));
+            let (log_text, fchk_text, json_payload, checkpoint) = if need_outputs {
+                let _io = quantum_types::stage_timers::scope(
+                    quantum_types::stage_timers::Stage::IoAndLogging,
+                );
+                let rhf_equiv = if !unrestricted {
+                    Some(dft_to_rhf_shim(&dft))
+                } else {
+                    None
+                };
+                let mut log_text = format_log_dft(&deck_mol, &basis, backend.capabilities(), &dft);
+                if backend.capabilities().backend != compute_backend::BackendKind::CpuReference {
+                    log_text.push_str(
+                        "\nNote: DFT XC evaluation runs on CPU (per-batch GPU XC transfers disabled).\n",
+                    );
+                }
+                let fchk_text = Some(format_fchk_dft(
+                    &deck.title,
+                    &basis_name,
+                    &mol_eff,
+                    &basis,
+                    &dft,
+                ));
+                let mut json_payload =
+                    serde_json::to_value(&dft).map_err(|e| EngineError::Io(e.to_string()))?;
+                let total_dens = dft_total_density(&dft);
+                let ab_opt = dft
+                    .beta_density_matrix
+                    .as_deref()
+                    .map(|b| (dft.alpha_density_matrix.as_slice(), b));
+                apply_post_scf_properties(
+                    &mol_eff,
+                    &basis,
+                    deck,
+                    &total_dens,
+                    ab_opt,
+                    rhf_equiv.as_ref(),
+                    need_grad,
+                    &mut gradient,
+                    &mut energy_ha,
+                    &mut log_text,
+                    &mut json_payload,
+                )?;
+                json_payload["total_energy_ha"] = json!(energy_ha);
+                if let Some(g) = &gradient {
+                    json_payload["gradient"] =
+                        serde_json::to_value(g).map_err(|e| EngineError::Io(e.to_string()))?;
+                }
+                if let Some(d3_res) = &d3 {
+                    json_payload["d3bj"] =
+                        serde_json::to_value(d3_res).map_err(|e| EngineError::Io(e.to_string()))?;
+                }
+                if let Some(p) = &pcm_solver {
+                    json_payload["pcm"] = json!({
+                        "kind": format!("{:?}", p.config.kind),
+                        "solvent": p.config.solvent_name,
+                        "eps": p.config.dielectric_eps,
+                        "n_tesserae": p.n_tesserae,
+                    });
+                }
+                let checkpoint = Some(NativeCheckpoint::from_dft(
+                    &deck.title,
+                    &deck.route_line,
+                    &basis_name,
+                    mol_eff,
+                    basis,
+                    &dft,
+                ));
+                (log_text, fchk_text, json_payload, checkpoint)
+            } else {
+                (String::new(), None, Value::Null, None)
+            };
             Ok(SinglePointEval {
                 energy_ha,
                 dipole_au: dft.dipole_au,
