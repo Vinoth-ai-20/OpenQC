@@ -53,6 +53,25 @@ pub struct DftConfig {
     /// AO basis-function screening threshold per spatial batch (`None` uses default `1e-12`; `Some(0.0)` disables screening).
     #[serde(default)]
     pub ao_screen_threshold: Option<f64>,
+    /// Start early SCF cycles on a coarser grid (`(50,194)` for `(99,590)`), then switch to the full grid
+    /// before convergence so the final energy, density, and gradient come strictly from the full grid.
+    #[serde(default)]
+    pub grid_ramp: bool,
+}
+
+/// Returns `false` when `OPENQC_GRID_RAMP=0`, otherwise `true`.
+#[inline]
+pub fn grid_ramp_enabled() -> bool {
+    std::env::var("OPENQC_GRID_RAMP").ok().as_deref() != Some("0")
+}
+
+/// Coarse grid used for early SCF cycles when ramping is active.
+#[inline]
+const fn coarse_ramp_grid(full: GridLevel) -> Option<GridLevel> {
+    match full {
+        GridLevel::UltraFine => Some(GridLevel::Medium),
+        GridLevel::Coarse | GridLevel::Medium | GridLevel::Fine => None,
+    }
 }
 
 fn default_true_dft() -> bool {
@@ -77,6 +96,7 @@ impl Default for DftConfig {
             reuse_guess: None,
             ao_cache_budget_bytes: None,
             ao_screen_threshold: None,
+            grid_ramp: false,
         }
     }
 }
@@ -184,13 +204,20 @@ where
     };
     let n_indep = ortho.n_independent;
     let schwarz = SchwarzMatrix::compute(basis)?;
-    let grid = {
+    let sph_mats = precompute_sph_mats(basis);
+    let ramp_coarse = if config.grid_ramp && grid_ramp_enabled() {
+        coarse_ramp_grid(config.grid)
+    } else {
+        None
+    };
+    let mut on_coarse = ramp_coarse.is_some();
+    let initial_grid_level = ramp_coarse.unwrap_or(config.grid);
+    let mut grid = {
         let _g =
             quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::DftGridBuild);
-        MolecularGrid::build(molecule, config.grid)
+        MolecularGrid::build(molecule, initial_grid_level)
     };
-    let sph_mats = precompute_sph_mats(basis);
-    let pre_grid = {
+    let mut pre_grid = {
         let _ao = quantum_types::stage_timers::parallel_scope(
             quantum_types::stage_timers::Stage::AoValuesOnGrid,
         );
@@ -204,6 +231,7 @@ where
         )?
     };
     quantum_types::stage_timers::inc_grid(grid.points.len() as u64, pre_grid.batches.len() as u64);
+    let mut full_cycles: usize = 0;
     let e_nn = molecule.nuclear_repulsion_energy();
 
     let mut density = Matrix64::zeros(n_basis, n_basis);
@@ -418,12 +446,43 @@ where
             final_xc_energy = e_xc;
             final_ne_grid = ne_grid;
 
-            let e_ok = delta_e.abs() < config.energy_tol;
-            let d_ok = !config.require_density_rms || rms_dp < config.density_rms_tol;
-            let c_ok = config.commutator_tol.is_none_or(|tol| max_diis_err < tol);
-            if cycle > 1 && e_ok && d_ok && c_ok {
-                converged = true;
-                break;
+            if on_coarse {
+                if cycle >= 2 && (delta_e.abs() < 1.0e-3 && rms_dp < 1.0e-3 || cycle >= 6) {
+                    grid = {
+                        let _g = quantum_types::stage_timers::scope(
+                            quantum_types::stage_timers::Stage::DftGridBuild,
+                        );
+                        MolecularGrid::build(molecule, config.grid)
+                    };
+                    pre_grid = {
+                        let _ao = quantum_types::stage_timers::parallel_scope(
+                            quantum_types::stage_timers::Stage::AoValuesOnGrid,
+                        );
+                        PrecomputedGridAo::build(
+                            basis,
+                            &sph_mats,
+                            &grid.points,
+                            config.functional.is_gga(),
+                            config.ao_screen_threshold.unwrap_or(1.0e-12),
+                            config.ao_cache_budget_bytes,
+                        )?
+                    };
+                    quantum_types::stage_timers::inc_grid(
+                        grid.points.len() as u64,
+                        pre_grid.batches.len() as u64,
+                    );
+                    on_coarse = false;
+                    full_cycles = 0;
+                }
+            } else {
+                full_cycles += 1;
+                let e_ok = delta_e.abs() < config.energy_tol;
+                let d_ok = !config.require_density_rms || rms_dp < config.density_rms_tol;
+                let c_ok = config.commutator_tol.is_none_or(|tol| max_diis_err < tol);
+                if full_cycles >= 2 && cycle > 1 && e_ok && d_ok && c_ok {
+                    converged = true;
+                    break;
+                }
             }
             if use_reuse
                 && (!total_energy.is_finite() || ((2..=4).contains(&cycle) && delta_e > 0.25))
@@ -553,13 +612,20 @@ where
     };
     let n_indep = ortho.n_independent;
     let schwarz = SchwarzMatrix::compute(basis)?;
-    let grid = {
+    let sph_mats = precompute_sph_mats(basis);
+    let ramp_coarse = if config.grid_ramp && grid_ramp_enabled() {
+        coarse_ramp_grid(config.grid)
+    } else {
+        None
+    };
+    let mut on_coarse = ramp_coarse.is_some();
+    let initial_grid_level = ramp_coarse.unwrap_or(config.grid);
+    let mut grid = {
         let _g =
             quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::DftGridBuild);
-        MolecularGrid::build(molecule, config.grid)
+        MolecularGrid::build(molecule, initial_grid_level)
     };
-    let sph_mats = precompute_sph_mats(basis);
-    let pre_grid = {
+    let mut pre_grid = {
         let _ao = quantum_types::stage_timers::parallel_scope(
             quantum_types::stage_timers::Stage::AoValuesOnGrid,
         );
@@ -573,6 +639,7 @@ where
         )?
     };
     quantum_types::stage_timers::inc_grid(grid.points.len() as u64, pre_grid.batches.len() as u64);
+    let mut full_cycles: usize = 0;
     let e_nn = molecule.nuclear_repulsion_energy();
 
     let mut pa = Matrix64::zeros(n_basis, n_basis);
@@ -830,12 +897,43 @@ where
             final_xc_energy = e_xc;
             final_ne_grid = ne_grid;
 
-            let e_ok = delta_e.abs() < config.energy_tol;
-            let d_ok = !config.require_density_rms || rms_dp < config.density_rms_tol;
-            let c_ok = config.commutator_tol.is_none_or(|tol| max_diis_err < tol);
-            if cycle > 1 && e_ok && d_ok && c_ok {
-                converged = true;
-                break;
+            if on_coarse {
+                if cycle >= 2 && (delta_e.abs() < 1.0e-3 && rms_dp < 1.0e-3 || cycle >= 6) {
+                    grid = {
+                        let _g = quantum_types::stage_timers::scope(
+                            quantum_types::stage_timers::Stage::DftGridBuild,
+                        );
+                        MolecularGrid::build(molecule, config.grid)
+                    };
+                    pre_grid = {
+                        let _ao = quantum_types::stage_timers::parallel_scope(
+                            quantum_types::stage_timers::Stage::AoValuesOnGrid,
+                        );
+                        PrecomputedGridAo::build(
+                            basis,
+                            &sph_mats,
+                            &grid.points,
+                            config.functional.is_gga(),
+                            config.ao_screen_threshold.unwrap_or(1.0e-12),
+                            config.ao_cache_budget_bytes,
+                        )?
+                    };
+                    quantum_types::stage_timers::inc_grid(
+                        grid.points.len() as u64,
+                        pre_grid.batches.len() as u64,
+                    );
+                    on_coarse = false;
+                    full_cycles = 0;
+                }
+            } else {
+                full_cycles += 1;
+                let e_ok = delta_e.abs() < config.energy_tol;
+                let d_ok = !config.require_density_rms || rms_dp < config.density_rms_tol;
+                let c_ok = config.commutator_tol.is_none_or(|tol| max_diis_err < tol);
+                if full_cycles >= 2 && cycle > 1 && e_ok && d_ok && c_ok {
+                    converged = true;
+                    break;
+                }
             }
             if use_reuse
                 && (!total_energy.is_finite() || ((2..=4).contains(&cycle) && delta_e > 0.25))

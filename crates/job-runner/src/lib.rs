@@ -64,6 +64,7 @@ pub fn export_dft_xc_grid_json(
         reuse_guess: None,
         ao_cache_budget_bytes: None,
         ao_screen_threshold: None,
+        grid_ramp: false,
     };
     let cancel = AtomicBool::new(false);
     let dft = if unrestricted {
@@ -1755,6 +1756,7 @@ fn eval_static_polarizability_for_deck(
                         / 4,
                 ),
                 ao_screen_threshold: None,
+                grid_ramp: false,
             };
             let dft = run_rks_with_ext(&mol_eff, &basis, backend, &dft_cfg, None, cancel, |c| {
                 on_progress(ProgressEvent::ScfCycle(c))
@@ -2293,6 +2295,9 @@ fn evaluate_single_point_with_options(
                 reuse_guess: reuse_guess.cloned(),
                 ao_cache_budget_bytes: Some(budget.effective_ram_bytes / 4),
                 ao_screen_threshold: None,
+                grid_ramp: !deck.dft_grid_explicit
+                    && deck.dft_grid == dft_core::GridLevel::UltraFine
+                    && dft_core::ks::grid_ramp_enabled(),
             };
             let (mut dft, artifacts) = if unrestricted {
                 run_uks_with_artifacts(&mol_eff, &basis, backend, &dft_cfg, ext_pot, cancel, |c| {
@@ -2847,6 +2852,7 @@ fn evaluate_single_point_with_options(
                         / 4,
                 ),
                 ao_screen_threshold: None,
+                grid_ramp: false,
             };
             let rks =
                 run_rks_with_ext(&mol_eff, &basis, backend, &dft_cfg, ext_pot, cancel, |c| {

@@ -110,6 +110,8 @@ pub struct ParsedJobDeck {
     pub job_kind: JobKind,
     pub scf_config: RhfConfig,
     pub dft_grid: GridLevel,
+    #[serde(default)]
+    pub dft_grid_explicit: bool,
     pub empirical_dispersion_d3bj: bool,
     pub pcm: Option<PcmConfig>,
     pub mix_homo_lumo: bool,
@@ -526,6 +528,7 @@ fn parse_gjf_single_step(
         job_kind: route.job_kind,
         scf_config: route.scf_config,
         dft_grid: route.dft_grid,
+        dft_grid_explicit: route.dft_grid_explicit,
         empirical_dispersion_d3bj: route.empirical_dispersion_d3bj,
         pcm: route.pcm,
         mix_homo_lumo: route.mix_homo_lumo,
@@ -1147,6 +1150,7 @@ struct ParsedRoute {
     job_kind: JobKind,
     scf_config: RhfConfig,
     dft_grid: GridLevel,
+    dft_grid_explicit: bool,
     empirical_dispersion_d3bj: bool,
     pcm: Option<PcmConfig>,
     mix_homo_lumo: bool,
@@ -1215,6 +1219,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
     let mut scf_config = RhfConfig::default();
     let mut explicit_scf_tol = false;
     let mut dft_grid = GridLevel::UltraFine;
+    let mut dft_grid_explicit = false;
     let mut empirical_dispersion_d3bj = false;
     let mut pcm: Option<PcmConfig> = None;
     let mut td_request: Option<(bool, usize)> = None;
@@ -1525,6 +1530,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                     for part in o.split(',').map(str::trim).filter(|s| !s.is_empty()) {
                         if let Some(g) = part.strip_prefix("grid=") {
                             dft_grid = parse_grid_token(g)?;
+                            dft_grid_explicit = true;
                         } else if matches!(
                             part,
                             "coarse"
@@ -1535,6 +1541,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                                 | "ultrafinegrid"
                         ) {
                             dft_grid = parse_grid_token(part)?;
+                            dft_grid_explicit = true;
                         }
                     }
                 }
@@ -1658,6 +1665,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
         job_kind,
         scf_config,
         dft_grid,
+        dft_grid_explicit,
         empirical_dispersion_d3bj,
         pcm,
         mix_homo_lumo,
