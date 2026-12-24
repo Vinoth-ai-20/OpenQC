@@ -1,15 +1,16 @@
 {
   "id": "ch3_ub3lyp_631gd_conv_grid",
   "property": "energy_ha",
-  "reference_value": -39.83826322066976,
+  "reference_value": -39.83826322066981,
   "pyscf_version": "2.15.1",
+  "pyscf_nao": 21,
   "psi4_version": "1.11",
-  "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
-  "script_sha256": "57f126eb6ca547a2d94bffc551ee7860ac87cd4ebc14f8ca6dba96b6d390dce1",
+  "host_os": "Linux-7.0.0-1021-aws-x86_64-with-glibc2.43",
+  "script_sha256": "ce6b3031bd86c814e50fab57514cc24bb0cf162bbcb8f8d991cc13de0be5cff9",
   "scf_summary": {
-    "e1": -71.68104003445612,
-    "coul": 28.667299128080582,
-    "exc": -6.50183982848257,
+    "e1": -71.68104003444193,
+    "coul": 28.667299128064442,
+    "exc": -6.50183982848066,
     "nuc": 9.677317514188347,
     "e_disp": 0.0
   }

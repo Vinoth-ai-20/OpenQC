@@ -855,8 +855,9 @@ pub fn promote_known_mismatch_rows(
 ) -> Result<usize, String> {
     let mut promotable: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
     for r in results {
-        if r.row.status == "known_mismatch"
-            && r.outcome == RowOutcome::KnownMismatch
+        let eligible = (r.row.status == "known_mismatch" && r.outcome == RowOutcome::KnownMismatch)
+            || (r.row.status == "pending_ref" && r.outcome == RowOutcome::Pass);
+        if eligible
             && let Some(d) = r.abs_diff
             && d <= r.row.tolerance
         {

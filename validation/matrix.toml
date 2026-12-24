@@ -771,8 +771,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-10
-status = "pending_ref"
-notes = "ECP parameter table comparison (I/LANL2DZ)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=0.000e0 <= tol=1.0e-10 (2026-12-24)"
 
 [[row]]
 id = "ecp_diag_i_lanl2dz_local"
@@ -791,8 +791,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-8
-status = "pending_ref"
-notes = "ECP ablation I/LANL2DZ: local channel only"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.510e-13 <= tol=1.0e-8 (2026-12-24)"
 
 [[row]]
 id = "ecp_diag_i_lanl2dz_local_s"
@@ -811,8 +811,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-8
-status = "pending_ref"
-notes = "ECP ablation I/LANL2DZ: local + s channels"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.998e-13 <= tol=1.0e-8 (2026-12-24)"
 
 [[row]]
 id = "ecp_diag_i_lanl2dz_local_sp"
@@ -831,8 +831,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-8
-status = "pending_ref"
-notes = "ECP ablation I/LANL2DZ: local + s + p channels"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.998e-13 <= tol=1.0e-8 (2026-12-24)"
 
 # --- Expanded Basis Sets & f-Function Coverage (pending_ref until Actions regenerates) ---
 
@@ -853,8 +853,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "New family: 6-31+G(d,p) Cartesian"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.947e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_b3lyp_631pgdp_same_grid"
@@ -873,8 +873,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "New family: 6-31+G(d,p) B3LYP same-grid"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.037e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_rhf_631ppgdp"
@@ -893,8 +893,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "New family: 6-31++G(d,p) Cartesian"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.705e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_rhf_6311pgdp"
@@ -913,8 +913,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "New family: 6-311+G(d,p) spherical"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.663e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_rhf_6311ppgdp"
@@ -933,8 +933,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "New family: 6-311++G(d,p) spherical"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.705e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_b3lyp_6311ppgdp_same_grid"
@@ -953,8 +953,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "New family: 6-311++G(d,p) B3LYP same-grid"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=7.958e-13 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_rhf_6311g_2df_2pd"
@@ -973,8 +973,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "New family with f functions: 6-311G(2df,2pd)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=3.411e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_b3lyp_6311g_2df_2pd_same_grid"
@@ -993,8 +993,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "New family with f functions: 6-311G(2df,2pd) B3LYP"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=2.132e-13 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_rhf_def2svpd"
@@ -1013,8 +1013,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "New family: def2-SVPD spherical"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.890e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_b3lyp_def2svpd_same_grid"
@@ -1033,8 +1033,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "New family: def2-SVPD B3LYP same-grid"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.037e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_rhf_def2tzvp"
@@ -1053,8 +1053,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "f-function H2O RHF/def2-TZVP"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.933e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_b3lyp_def2tzvp_same_grid"
@@ -1073,8 +1073,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "f-function H2O B3LYP/def2-TZVP same-grid"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=9.095e-13 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_rhf_def2tzvp_grad"
@@ -1093,8 +1093,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-5
-status = "pending_ref"
-notes = "f-function H2O RHF/def2-TZVP analytic gradient"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=6.523e-9 <= tol=1.0e-5 (2026-12-24)"
 
 [[row]]
 id = "h2s_rhf_def2tzvp"
@@ -1113,8 +1113,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "Second-row f-function H2S RHF/def2-TZVP"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=5.684e-13 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2s_b3lyp_def2tzvp_same_grid"
@@ -1133,8 +1133,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "Second-row f-function H2S B3LYP/def2-TZVP same-grid"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.307e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "ch3_uhf_def2tzvp"
@@ -1153,8 +1153,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "Open-shell f-function CH3 UHF/def2-TZVP"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.343e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_rhf_def2tzvpp"
@@ -1173,8 +1173,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "New family with f functions: def2-TZVPP"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=2.046e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_rhf_def2tzvpd"
@@ -1193,8 +1193,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "New family with f functions: def2-TZVPD"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.620e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_rhf_ccpvtz"
@@ -1213,8 +1213,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "f-function H2O RHF/cc-pVTZ"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=4.079e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_b3lyp_ccpvtz_same_grid"
@@ -1233,8 +1233,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "f-function H2O B3LYP/cc-pVTZ same-grid"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=7.162e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_rhf_ccpvtz_grad"
@@ -1253,8 +1253,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-5
-status = "pending_ref"
-notes = "f-function H2O RHF/cc-pVTZ analytic gradient"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.189e-10 <= tol=1.0e-5 (2026-12-24)"
 
 [[row]]
 id = "h2s_rhf_ccpvtz"
@@ -1273,8 +1273,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "Second-row f-function H2S RHF/cc-pVTZ"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.648e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "ch3_uhf_ccpvtz"
@@ -1293,8 +1293,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "Open-shell f-function CH3 UHF/cc-pVTZ"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.080e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "co2_rhf_ccpvtz"
@@ -1313,8 +1313,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "Multi-heavy-atom f-function CO2 RHF/cc-pVTZ"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=6.764e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "h2o_rhf_augccpvtz"
@@ -1333,8 +1333,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "New family with diffuse f functions: aug-cc-pVTZ"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=2.856e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "o2_anion_uhf_augccpvtz"
@@ -1353,8 +1353,8 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "Radical anion O2- UHF/aug-cc-pVTZ"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=3.865e-12 <= tol=1.0e-6 (2026-12-24)"
 
 [[row]]
 id = "o2_anion_ub3lyp_augccpvtz_same_grid"
@@ -1373,5 +1373,5 @@ grid_response = "none"
 reference_program = "PySCF"
 reference_version = "pending"
 tolerance = 1e-6
-status = "pending_ref"
-notes = "Radical anion O2- UB3LYP/aug-cc-pVTZ same-grid"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.627e-9 <= tol=1.0e-6 (2026-12-24)"

@@ -3,9 +3,10 @@
   "property": "energy_ha",
   "reference_value": -75.01245451573004,
   "pyscf_version": "2.15.1",
+  "pyscf_nao": 7,
   "psi4_version": "1.11",
-  "host_os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
-  "script_sha256": "57f126eb6ca547a2d94bffc551ee7860ac87cd4ebc14f8ca6dba96b6d390dce1",
-  "psi4_energy_ha": -75.01245451593391,
-  "pyscf_psi4_diff_ha": 2.0386892174428795e-10
+  "host_os": "Linux-7.0.0-1021-aws-x86_64-with-glibc2.43",
+  "script_sha256": "ce6b3031bd86c814e50fab57514cc24bb0cf162bbcb8f8d991cc13de0be5cff9",
+  "psi4_energy_ha": -75.01245451593384,
+  "pyscf_psi4_diff_ha": 2.0379786747071194e-10
 }
