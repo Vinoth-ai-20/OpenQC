@@ -422,7 +422,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "basis-sets"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "molecule-model",
  "quantum-types",
@@ -656,7 +656,7 @@ dependencies = [
 
 [[package]]
 name = "compute-backend"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "linear-algebra",
  "quantum-types",
@@ -716,7 +716,7 @@ dependencies = [
 
 [[package]]
 name = "correlation-methods"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "compute-backend",
@@ -815,7 +815,7 @@ checksum = "930c7171c8df9fb1782bdf9b918ed9ed2d33d1d22300abb754f9085bc48bf8e8"
 
 [[package]]
 name = "dft-core"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "compute-backend",
@@ -1052,7 +1052,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engine-cli"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "compute-backend",
@@ -1571,7 +1571,7 @@ dependencies = [
 
 [[package]]
 name = "geometry-optimizer"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "compute-backend",
@@ -1739,7 +1739,7 @@ dependencies = [
 
 [[package]]
 name = "gradients"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "compute-backend",
@@ -1860,7 +1860,7 @@ dependencies = [
 
 [[package]]
 name = "input-parser"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "dft-core",
@@ -1958,7 +1958,7 @@ dependencies = [
 
 [[package]]
 name = "job-runner"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "compute-backend",
@@ -2072,7 +2072,7 @@ dependencies = [
 
 [[package]]
 name = "linear-algebra"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "faer",
  "quantum-types",
@@ -2186,7 +2186,7 @@ dependencies = [
 
 [[package]]
 name = "molecular-integrals"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "linear-algebra",
@@ -2197,7 +2197,7 @@ dependencies = [
 
 [[package]]
 name = "molecule-model"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "quantum-types",
  "serde",
@@ -2797,7 +2797,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openqc-gui"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "compute-backend",
@@ -2858,7 +2858,7 @@ dependencies = [
 
 [[package]]
 name = "output-writer"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "compute-backend",
@@ -3258,7 +3258,7 @@ dependencies = [
 
 [[package]]
 name = "quantum-types"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -3546,7 +3546,7 @@ dependencies = [
 
 [[package]]
 name = "scf-core"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "compute-backend",
@@ -3806,7 +3806,7 @@ dependencies = [
 
 [[package]]
 name = "solvation"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "compute-backend",
@@ -4173,7 +4173,7 @@ dependencies = [
 
 [[package]]
 name = "validation-fixtures"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "compute-backend",
@@ -4188,7 +4188,7 @@ dependencies = [
 
 [[package]]
 name = "validation-runner"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "compute-backend",
@@ -4242,7 +4242,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vibrations"
-version = "0.2.22"
+version = "0.2.23"
 dependencies = [
  "basis-sets",
  "compute-backend",

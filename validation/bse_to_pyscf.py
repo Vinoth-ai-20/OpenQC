@@ -15,7 +15,16 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-ELEMENT_Z_MAP = {"H": "1", "C": "6", "N": "7", "O": "8", "I": "53"}
+_SYMBOLS = [
+    "H", "He",
+    "Li", "Be", "B", "C", "N", "O", "F", "Ne",
+    "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar",
+    "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn",
+    "Ga", "Ge", "As", "Se", "Br", "Kr",
+    "Rb", "Sr", "Y", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
+    "In", "Sn", "Sb", "Te", "I", "Xe",
+]
+ELEMENT_Z_MAP = {sym: str(z) for z, sym in enumerate(_SYMBOLS, start=1)}
 
 
 def bse_ecp_element_to_pyscf(el: dict) -> list | None:
