@@ -16,7 +16,7 @@ Note: An informational Linux-hosted `cargo check --target aarch64-apple-darwin` 
 ## Re-enabling macOS (Archived Workflow Snippets)
 
 <details>
-<summary>Archived macOS YAML snippets from <code>.github/workflows/ci.yml</code> and <code>.github/workflows/release.yml</code></summary>
+<summary>Archived macOS YAML snippets from .github/workflows/ci.yml and .github/workflows/release.yml</summary>
 
 From `.github/workflows/ci.yml`:
 
