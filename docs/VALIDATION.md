@@ -23,4 +23,8 @@ Reference files are generated exclusively by `.github/workflows/regenerate-valid
 
 ## Current `EXPERIMENTAL_METHODS`
 
-- `CCSD(T)`, `CASSCF`, `SMD`, `Anharmonic`, `Raman`, `IRC`, `QST2/QST3`, `ECP/GenECP`, `Excited states (CIS/TD-DFT)`, `HF NMR (common gauge origin, not GIAO)`, `NBO-style`.
+- `CCSD(T)`, `CASSCF`, `SMD`, `Anharmonic`, `Raman`, `IRC`, `QST2/QST3`, `ECP/GenECP`, `Excited states (CIS/TD-DFT)`, `HF NMR (common gauge origin, not GIAO)`, `NBO-style`, and `wB97X-D` (exchange-correlation part only; dispersion term NOT included).
+
+## Empirical Dispersion Validation Scope
+
+Because both OpenQC's optional runtime dispersion backend and `dftd3-python` call the same `s-dftd3` library, D3 validation comparisons verify OpenQC's FFI wiring, unit conversion, functional name mapping, energy/gradient additivity, and ghost-atom exclusion rather than independently validating the D3 physics itself.

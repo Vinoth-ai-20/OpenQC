@@ -53,6 +53,59 @@ impl DampingScheme {
     }
 }
 
+/// Canonical OpenQC functional/method names probed by `openqc dispersion-info --functionals`.
+pub const OPENQC_FUNCTIONALS: &[&str] = &[
+    "HF", "SVWN5", "PBE", "BLYP", "B3LYP", "PBE0", "TPSS", "M06-2X", "wB97X-D",
+];
+
+/// Map an OpenQC method or DFT functional name to its `s-dftd3` parameter key for `damping`.
+///
+/// Functionals without `s-dftd3` parameters return a clear `UnsupportedFeature` error
+/// naming both the functional and damping scheme (never silent zero).
+pub fn map_functional_for_sdftd3(method: &str, damping: DampingScheme) -> Result<&'static str> {
+    let key = method
+        .trim()
+        .to_ascii_lowercase()
+        .replace([' ', '_'], "")
+        .trim_end_matches("-d3bj")
+        .trim_end_matches("-d3zero")
+        .trim_end_matches("-d3")
+        .to_string();
+    let base = match key.as_str() {
+        "b3lyp" | "rb3lyp" | "ub3lyp" | "b3lyp5" => "b3lyp",
+        "pbe" | "rpbe" | "upbe" | "pbepbe" => "pbe",
+        "pbe0" | "rpbe0" | "upbe0" | "pbe1pbe" => "pbe0",
+        "blyp" | "rblyp" | "ublyp" => "blyp",
+        "tpss" | "rtpss" | "utpss" | "tpsstpss" => "tpss",
+        "m062x" | "m06-2x" | "rm062x" | "rm06-2x" | "um062x" | "um06-2x" => {
+            if matches!(
+                damping,
+                DampingScheme::RationalBj | DampingScheme::RationalBjAtm
+            ) {
+                return Err(EngineError::UnsupportedFeature(format!(
+                    "s-dftd3 has no {} parameters for functional '{method}' (try D3ZERO / GD3)",
+                    damping.label()
+                )));
+            }
+            "m062x"
+        }
+        "hf" | "rhf" | "uhf" | "rohf" => "hf",
+        "wb97xd" | "wb97x-d" | "rwb97xd" | "uwb97xd" => {
+            return Err(EngineError::UnsupportedFeature(format!(
+                "s-dftd3 {} is not mapped for '{method}': wB97X-D uses its own built-in dispersion definition (not yet implemented in OpenQC)",
+                damping.label()
+            )));
+        }
+        _ => {
+            return Err(EngineError::UnsupportedFeature(format!(
+                "no s-dftd3 {} parameter mapping for functional '{method}'",
+                damping.label()
+            )));
+        }
+    };
+    Ok(base)
+}
+
 /// Output of an empirical dispersion evaluation in atomic units.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DispersionOutput {
@@ -197,6 +250,88 @@ mod tests {
         assert!(msg.contains("conda-forge"));
         assert!(msg.contains("meson"));
         assert!(msg.contains("OPENQC_DFTD3_LIB"));
+    }
+
+    #[test]
+    fn functional_name_mapping_covers_known_and_rejects_unknown() {
+        assert_eq!(
+            map_functional_for_sdftd3("UB3LYP", DampingScheme::RationalBj).unwrap(),
+            "b3lyp"
+        );
+        assert_eq!(
+            map_functional_for_sdftd3("PBE0", DampingScheme::Zero).unwrap(),
+            "pbe0"
+        );
+        assert_eq!(
+            map_functional_for_sdftd3("RHF", DampingScheme::RationalBj).unwrap(),
+            "hf"
+        );
+        assert_eq!(
+            map_functional_for_sdftd3("M06-2X", DampingScheme::Zero).unwrap(),
+            "m062x"
+        );
+        let m06_bj = map_functional_for_sdftd3("M06-2X", DampingScheme::RationalBj).unwrap_err();
+        assert!(m06_bj.to_string().contains("M06-2X"));
+        assert!(m06_bj.to_string().contains("D3(BJ)"));
+        let svwn_err = map_functional_for_sdftd3("SVWN5", DampingScheme::RationalBj).unwrap_err();
+        assert!(svwn_err.to_string().contains("SVWN5"));
+    }
+
+    #[test]
+    fn sdftd3_benzene_atm_differs_and_matches_fd_gradient() {
+        let Ok(backend) = SDftd3Backend::try_load() else {
+            eprintln!("skipping s-dftd3 ATM test: library not installed");
+            return;
+        };
+        let ang_to_bohr = 1.0 / 0.529_177_210_903;
+        let nums = [6, 6, 6, 6, 6, 6, 1, 1, 1, 1, 1, 1];
+        let ang = [
+            [0.0, 1.396, 0.0],
+            [1.208971, 0.698, 0.0],
+            [1.208971, -0.698, 0.0],
+            [0.0, -1.396, 0.0],
+            [-1.208971, -0.698, 0.0],
+            [-1.208971, 0.698, 0.0],
+            [0.0, 2.482, 0.0],
+            [2.149475, 1.241, 0.0],
+            [2.149475, -1.241, 0.0],
+            [0.0, -2.482, 0.0],
+            [-2.149475, -1.241, 0.0],
+            [-2.149475, 0.698, 0.0],
+        ];
+        let pos: Vec<[f64; 3]> = ang
+            .iter()
+            .map(|p| [p[0] * ang_to_bohr, p[1] * ang_to_bohr, p[2] * ang_to_bohr])
+            .collect();
+        let no_atm = backend
+            .energy_and_gradient(&nums, &pos, "b3lyp", DampingScheme::RationalBj)
+            .expect("benzene BJ");
+        let with_atm = backend
+            .energy_and_gradient(&nums, &pos, "b3lyp", DampingScheme::RationalBjAtm)
+            .expect("benzene BJ-ATM");
+        assert!(
+            (no_atm.energy_ha - with_atm.energy_ha).abs() > 1.0e-6,
+            "ATM term should change benzene dispersion energy"
+        );
+        // Check FD gradient on first carbon atom with ATM enabled (1e-7 Eh/bohr)
+        let h = 1.0e-4;
+        for k in 0..3 {
+            let mut pp = pos.clone();
+            let mut pm = pos.clone();
+            pp[0][k] += h;
+            pm[0][k] -= h;
+            let ep = backend
+                .energy_and_gradient(&nums, &pp, "b3lyp", DampingScheme::RationalBjAtm)
+                .unwrap()
+                .energy_ha;
+            let em = backend
+                .energy_and_gradient(&nums, &pm, "b3lyp", DampingScheme::RationalBjAtm)
+                .unwrap()
+                .energy_ha;
+            let fd = (ep - em) / (2.0 * h);
+            let diff = (with_atm.gradient_ha_per_bohr[0][k] - fd).abs();
+            assert!(diff < 1.0e-7, "benzene ATM C0 axis {k}: diff={diff:.3e}");
+        }
     }
 
     #[test]

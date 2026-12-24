@@ -112,7 +112,7 @@ fn dispatch(args: &[String]) -> Result<()> {
         "--rpc" => rpc::run_rpc_server(),
         "capabilities" => cmd_capabilities(&args[1..]),
         "basis-info" => cmd_basis_info(&args[1..]),
-        "dispersion-info" => cmd_dispersion_info(),
+        "dispersion-info" => cmd_dispersion_info(&args[1..]),
         "benchmark" => cmd_benchmark(&args[1..]),
         "cost-estimate" => cmd_cost_estimate(&args[1..]),
         "check" => cmd_check(&args[1..]),
@@ -135,8 +135,9 @@ fn cmd_basis_info(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn cmd_dispersion_info() -> Result<()> {
+fn cmd_dispersion_info(args: &[String]) -> Result<()> {
     use dispersion::DispersionBackend;
+    let probe_funcs = args.iter().any(|a| a == "--functionals");
     match dispersion::SDftd3Backend::try_load() {
         Ok(backend) => {
             println!("s-dftd3 status: FOUND");
@@ -161,6 +162,33 @@ fn cmd_dispersion_info() -> Result<()> {
                 "Self-test (H2O B3LYP-D3(BJ)): E(disp) = {:.12} Eh",
                 out.energy_ha
             );
+            if probe_funcs {
+                println!("\n| Functional | D3(BJ) | D3(0) | D3(BJ)-ATM |");
+                println!("|---|---|---|---|");
+                for &f in dispersion::OPENQC_FUNCTIONALS {
+                    let ok_for = |d| {
+                        dispersion::map_functional_for_sdftd3(f, d).is_ok_and(|key| {
+                            backend.energy_and_gradient(&nums, &pos, key, d).is_ok()
+                        })
+                    };
+                    let bj = if ok_for(dispersion::DampingScheme::RationalBj) {
+                        "yes"
+                    } else {
+                        "no"
+                    };
+                    let z0 = if ok_for(dispersion::DampingScheme::Zero) {
+                        "yes"
+                    } else {
+                        "no"
+                    };
+                    let atm = if ok_for(dispersion::DampingScheme::RationalBjAtm) {
+                        "yes"
+                    } else {
+                        "no"
+                    };
+                    println!("| `{f}` | {bj} | {z0} | {atm} |");
+                }
+            }
             Ok(())
         }
         Err(err) => {

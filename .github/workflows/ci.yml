@@ -163,8 +163,35 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: dispersion-tests
-      - name: Run crates/dispersion tests with live s-dftd3
+      - name: Run crates/dispersion tests and functional probe with live s-dftd3
         shell: bash -el {0}
         run: |
           export OPENQC_DFTD3_LIB="$CONDA_PREFIX/lib/libs-dftd3.so.1"
+          cargo test --release --locked -p dispersion -- --nocapture
+          cargo run --release --locked --bin openqc -- dispersion-info --functionals
+
+  dispersion-tests-windows:
+    name: Optional s-dftd3 Dispersion Tests (Windows)
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          auto-update-conda: false
+          channels: conda-forge
+          channel-priority: strict
+          activate-environment: d3-test
+          python-version: "3.11"
+      - name: Install simple-dftd3 from conda-forge
+        shell: pwsh
+        run: conda install -y -c conda-forge simple-dftd3
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: dispersion-tests-windows
+      - name: Run crates/dispersion tests with live s-dftd3 (Windows)
+        shell: pwsh
+        run: |
+          $env:OPENQC_DFTD3_LIB = "$env:CONDA_PREFIX\Library\bin\libs-dftd3-1.dll"
           cargo test --release --locked -p dispersion -- --nocapture

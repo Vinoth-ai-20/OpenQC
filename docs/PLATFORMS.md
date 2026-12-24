@@ -23,6 +23,8 @@ Note: An informational Linux-hosted `cargo check --target aarch64-apple-darwin` 
 | Windows `x86_64` | `Library/bin/libs-dftd3-1.dll` | `conda install -c conda-forge simple-dftd3` |
 | macOS (paused) | `lib/libs-dftd3.1.dylib` | `conda install -c conda-forge simple-dftd3` |
 
+Note: Linux CI runs `dispersion-tests` (required) including `openqc dispersion-info --functionals`. Windows CI runs `dispersion-tests-windows` with `continue-on-error: true` while verifying conda-forge DLL runtime dependency resolution in GitHub Actions.
+
 ## Re-enabling macOS (Archived Workflow Snippets)
 
 <details>

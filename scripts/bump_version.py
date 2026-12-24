@@ -81,13 +81,17 @@ def update_changelog(content: str, new_ver: str, note: str, section: str, date_s
     return content.rstrip() + "\n\n" + entry
 
 
-def compute_updates(root: Path, note: str, section: str = "Changed", date_str: str | None = None) -> tuple[str, str, list[tuple[Path, str]]]:
+def compute_updates(root: Path, note: str, section: str = "Changed", date_str: str | None = None, target_ver: str | None = None) -> tuple[str, str, list[tuple[Path, str]]]:
     if date_str is None:
         date_str = dt.date.today().isoformat()
     cargo_path = root / "Cargo.toml"
     cargo_text = cargo_path.read_text(encoding="utf-8")
     old_ver = find_workspace_version(cargo_text)
-    new_ver = next_patch_version(old_ver)
+    if target_ver is not None:
+        parse_version(target_ver)
+        new_ver = target_ver
+    else:
+        new_ver = next_patch_version(old_ver)
 
     updates: list[tuple[Path, str]] = []
     new_cargo = update_cargo_toml(cargo_text, new_ver)
@@ -150,12 +154,13 @@ def main(argv: list[str] | None = None) -> int:
         help="CHANGELOG subsection heading.",
     )
     parser.add_argument("--date", default=None, help="Override ISO date (YYYY-MM-DD).")
+    parser.add_argument("--to", default=None, help="Explicit target X.Y.Z version (overrides patch increment).")
     parser.add_argument("--dry-run", action="store_true", help="Print changes without writing.")
     parser.add_argument("--skip-cargo-lock", action="store_true", help="Skip cargo check --offline.")
     parser.add_argument("--root", type=Path, default=ROOT, help="Repository root.")
     args = parser.parse_args(argv)
 
-    old_ver, new_ver, updates = compute_updates(args.root, args.note, args.section, args.date)
+    old_ver, new_ver, updates = compute_updates(args.root, args.note, args.section, args.date, args.to)
     print(f"Version bump: {old_ver} -> {new_ver} ({len(updates)} file(s) to update)")
     for path, _ in updates:
         rel = path.relative_to(args.root)

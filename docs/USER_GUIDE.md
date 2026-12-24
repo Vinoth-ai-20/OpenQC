@@ -61,8 +61,9 @@ OpenQC bundles 25 offline basis sets sourced from the MolSSI Basis Set Exchange 
 
 ## Empirical Dispersion (Optional `s-dftd3`)
 
-OpenQC loads `s-dftd3` (`LGPL-3.0-or-later`) dynamically at runtime when empirical dispersion is requested (`openqc dispersion-info` verifies discovery and runs a water `B3LYP-D3(BJ)` check):
+OpenQC loads `s-dftd3` (`LGPL-3.0-or-later`) dynamically at runtime when empirical dispersion is requested (`openqc dispersion-info --functionals` verifies discovery, runs a water `B3LYP-D3(BJ)` check, and prints a functional support table):
 
 - **Keywords:** `EmpiricalDispersion=GD3BJ` (default two-body, no ATM term), `GD3` / `D3ZERO`, `GD3BJ(ATM)`, `GD3(ATM)`, `NoDispersion`, route words `D3BJ` / `D3ZERO`, or `-D3BJ` / `-D3` functional suffixes.
+- **Functionals:** `B3LYP`, `PBE`, `PBE0`, `BLYP`, `TPSS`, and `HF` support both `D3(BJ)` and `D3(0)`; `M06-2X` supports `D3(0)` only; `SVWN5` has no parameters; `wB97X-D` uses its own dispersion definition (XC-only in OpenQC; not mapped to standalone D3).
 - **Library discovery:** `OPENQC_DFTD3_LIB`, executable directory, `CONDA_PREFIX` (`lib/` on Linux, `Library\bin\` on Windows), then system loader names (`libs-dftd3.so.1` / `libs-dftd3-1.dll`).
 - **Missing library:** Fails before SCF with `UnsupportedFeature` and install instructions (`conda install -c conda-forge simple-dftd3`, meson source build, or `OPENQC_DFTD3_LIB`).

@@ -2344,7 +2344,8 @@ fn evaluate_single_point_with_options(
                     }
                 }
                 use dispersion::DispersionBackend;
-                let out = d3b.energy_and_gradient(&nums, &pos, functional.name(), damping)?;
+                let sdftd3_key = dispersion::map_functional_for_sdftd3(functional.name(), damping)?;
+                let out = d3b.energy_and_gradient(&nums, &pos, sdftd3_key, damping)?;
                 let mut full_grad = vec![[0.0_f64; 3]; mol_eff.atoms.len()];
                 for (ri, &ai) in real_idx.iter().enumerate() {
                     full_grad[ai] = out.gradient_ha_per_bohr[ri];
@@ -2444,6 +2445,8 @@ fn evaluate_single_point_with_options(
                 if let Some((ref d3_res, _)) = d3 {
                     json_payload["dispersion_energy_ha"] = json!(d3_res.energy_ha);
                     json_payload["dispersion_method"] = json!(d3_res.damping.label());
+                    json_payload["dispersion_damping"] = json!(d3_res.damping.label());
+                    json_payload["dispersion_atm"] = json!(d3_res.damping.is_atm());
                     json_payload["dispersion_library_version"] = json!(d3_res.library_version);
                     json_payload["d3bj"] =
                         serde_json::to_value(d3_res).map_err(|e| EngineError::Io(e.to_string()))?;
