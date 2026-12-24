@@ -204,8 +204,7 @@ where
     let n_indep = ortho.n_independent;
     let schwarz = SchwarzMatrix::compute(basis)?;
     let sph_mats = precompute_sph_mats(basis);
-    let try_reuse_early = config.reuse_guess.is_some() && scf_core::guess_reuse_enabled();
-    let ramp_coarse = if !try_reuse_early && config.grid_ramp && grid_ramp_enabled() {
+    let ramp_coarse = if config.grid_ramp && grid_ramp_enabled() {
         coarse_ramp_grid(config.grid)
     } else {
         None
@@ -613,8 +612,7 @@ where
     let n_indep = ortho.n_independent;
     let schwarz = SchwarzMatrix::compute(basis)?;
     let sph_mats = precompute_sph_mats(basis);
-    let try_reuse_early = config.reuse_guess.is_some() && scf_core::guess_reuse_enabled();
-    let ramp_coarse = if !try_reuse_early && config.grid_ramp && grid_ramp_enabled() {
+    let ramp_coarse = if config.grid_ramp && grid_ramp_enabled() {
         coarse_ramp_grid(config.grid)
     } else {
         None
