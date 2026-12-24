@@ -23,6 +23,7 @@
    - *DFT Grid Sensitivity & Functional Conventions:* Becke-Treutler-Lebedev `(99,590)` UltraFine grids are used by default; same-grid DFT functionals (`B3LYP`, `PBE`, `BLYP`, `PBE0`, `SVWN5`, `M06-2X`, `TPSS`, `wB97X-D`) match PySCF/LibXC to `~1e-13`–`4e-11 Eh`. TPSS uses $\mu = 0.21951$ as published in Tao, Perdew, Staroverov & Scuseria (PRL 91, 146401, 2003); programs using the unrounded $\beta\pi^2/3 \approx 0.21951497...$ differ by about `4e-6 Eh`.
    - *ECP/GenECP Scope:* Single-point energies and one- and two-center 1e/ECP integrals with `LANL2DZ` on `I` and `HI` (`s` and `p` valence only) are validated against PySCF (`1.83e-13`–`4.24e-11 Eh`). `d` or `f` valence functions, spherical `d` handling, ECP gradients/optimizations/frequencies/IRC (which return `UnsupportedFeature`), other ECP families, and molecules with several heavy atoms are **not** validated; `ECP/GenECP` remains in `EXPERIMENTAL_METHODS`.
 2. **Engineering & Cross-Platform:**
+   - *macOS Paused:* macOS CI and release binaries are paused until `v1.0.0` (source builds are best-effort; `cfg(target_os = "macos")` code is retained). See [docs/PLATFORMS.md](docs/PLATFORMS.md).
    - *Apple Silicon FP64 Gap:* Metal compute shaders lack native FP64; OpenQC keeps Apple Silicon on `CpuReference` SIMD `faer` rather than silently degrading to FP32.
 3. **Licensing & Independence Policy:**
    - *Zero Copyleft Contamination:* Strictly `MIT OR Apache-2.0` (`cargo-deny` enforced in CI via `deny.toml`).

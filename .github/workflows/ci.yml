@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        os: [ ubuntu-latest, windows-latest ]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -30,10 +30,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - if: runner.os != 'macOS'
-        run: cargo test --workspace --locked
-      - if: runner.os == 'macOS'
-        run: cargo test --workspace --lib --locked
+      - run: cargo test --workspace --locked
       - run: cargo build --release --locked --bin openqc --bin openqc-gui
 
   validation-matrix:

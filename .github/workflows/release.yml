@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-latest, windows-latest, macos-latest ]
+        os: [ ubuntu-latest, windows-latest ]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -45,14 +45,6 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact_name: openqc-linux-x86_64
-            ext: ""
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            artifact_name: openqc-macos-arm64
-            ext: ""
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            artifact_name: openqc-macos-x86_64
             ext: ""
     runs-on: ${{ matrix.os }}
     steps:
@@ -114,7 +106,7 @@ jobs:
           body: |
             ## OpenQC ${{ github.ref_name }} (Pre-release)
 
-            > **Unsigned Binaries:** These release binaries are unsigned (Windows SmartScreen and macOS Gatekeeper may warn on first launch).
+            > **Unsigned Binaries:** These release binaries are unsigned (Windows SmartScreen may warn on first launch).
 
             ### Known Limitations
             - `DFT NMR` and `D3(BJ)` empirical dispersion are disabled in this release (`UnsupportedFeature`).

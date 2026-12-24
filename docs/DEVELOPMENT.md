@@ -65,7 +65,7 @@ python3 scripts/check_markdown.py
 
 | Job | Purpose |
 |---|---|
-| `rust-check` | `fmt`, `clippy -D warnings`, workspace tests, release build of `openqc` and `openqc-gui` |
+| `rust-check` | `fmt`, `clippy -D warnings`, full workspace tests, release build of `openqc` and `openqc-gui` (`ubuntu-latest`, `windows-latest`; macOS paused until `v1.0.0`, see `docs/PLATFORMS.md`) |
 | `validation-matrix` | Python reference-conversion tests and release `validation-runner` fast matrix |
 | `deny-audit` | `cargo-deny` license, ban, and source audit |
 | `generic-no-avx2-tests` | `molecular-integrals` and `dft-core` tests with `OPENQC_NO_AVX2=1` |

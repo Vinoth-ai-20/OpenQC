@@ -4,7 +4,7 @@
 
 # OpenQC
 
-**Independent, Open-Source, Pure-Rust Quantum Chemistry Computational Engine (`v<!-- version -->0.2.14<!-- /version -->`, `MIT OR Apache-2.0`)**
+**Independent, Open-Source, Pure-Rust Quantum Chemistry Computational Engine (`v<!-- version -->0.2.15<!-- /version -->`, `MIT OR Apache-2.0`)**
 
 | Component | Icon |
 |---|---|
@@ -23,7 +23,7 @@ OpenQC is an independent implementation based on published literature and open-s
 
 - **CPU:** 64-bit x86_64 or ARM64 processor. **CPU is the complete reference execution path**; every supported method runs on CPU-only machines.
 - **GPU (Optional):** NVIDIA CUDA driver (`nvcuda.dll` / `libcuda.so`) for optional FP64 DGEMM acceleration and DFT quadrature offload. No compile-time CUDA Toolkit is required.
-- **OS:** Windows 10/11 (x86_64), Linux (x86_64 / aarch64; X11/Wayland + Vulkan/software rendering for `openqc-gui`), or macOS (Apple Silicon / Intel).
+- **OS:** Windows 10/11 (`x86_64`) and Linux (`x86_64`; X11/Wayland + Vulkan/software rendering for `openqc-gui`). Linux `aarch64` is source-build only; macOS is paused until `v1.0.0`. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ---
 
