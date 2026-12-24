@@ -252,5 +252,6 @@ mod tests {
             .energy_and_gradient(&nums, &shifted, "b3lyp", DampingScheme::RationalBj)
             .unwrap();
         assert!((out.energy_ha - out_shift.energy_ha).abs() < 1.0e-10);
+        eprintln!("s-dftd3 FD gradient and translation invariance checks PASSED");
     }
 }

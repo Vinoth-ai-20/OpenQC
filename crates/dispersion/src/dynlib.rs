@@ -12,14 +12,12 @@ unsafe extern "system" {
         h_module: *mut c_void,
         lp_proc_name: *const std::os::raw::c_char,
     ) -> *mut c_void;
-    fn FreeLibrary(h_lib_module: *mut c_void) -> i32;
 }
 
 #[cfg(unix)]
 unsafe extern "C" {
     fn dlopen(filename: *const std::os::raw::c_char, flags: i32) -> *mut c_void;
     fn dlsym(handle: *mut c_void, symbol: *const std::os::raw::c_char) -> *mut c_void;
-    fn dlclose(handle: *mut c_void) -> i32;
 }
 
 pub(crate) struct DynamicLib {
@@ -71,17 +69,10 @@ impl DynamicLib {
 
 impl Drop for DynamicLib {
     fn drop(&mut self) {
-        if !self.handle.is_null() {
-            #[cfg(windows)]
-            // SAFETY: `self.handle` was returned by `LoadLibraryA` and is released exactly once.
-            unsafe {
-                let _ = FreeLibrary(self.handle);
-            }
-            #[cfg(unix)]
-            // SAFETY: `self.handle` was returned by `dlopen` and is released exactly once.
-            unsafe {
-                let _ = dlclose(self.handle);
-            }
-        }
+        // Intentionally do not call `dlclose`/`FreeLibrary`: `s-dftd3` is a Fortran/OpenMP
+        // (`libgomp`) shared library; unloading it with `dlclose` causes SIGSEGV during
+        // OpenMP TLS/worker teardown on Linux. Keeping the handle mapped for the process
+        // lifetime is safe and avoids repeated library reloads.
+        let _ = self.handle;
     }
 }
