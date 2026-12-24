@@ -686,21 +686,22 @@ pub fn evaluate_row(
             }
         };
 
-    if let Some(ref_nao) = ref_data.pyscf_nao {
-        if let Some(act_nao) = json_payload.get("n_basis").and_then(serde_json::Value::as_u64) {
-            if act_nao != ref_nao {
-                return RowResult {
-                    row: row.clone(),
-                    outcome: RowOutcome::Error,
-                    reference_summary: format!("nao={ref_nao}"),
-                    actual_summary: format!(
-                        "ERROR: basis function count mismatch (OpenQC {act_nao} vs PySCF {ref_nao})"
-                    ),
-                    abs_diff: None,
-                    ref_version: ref_data.pyscf_version,
-                };
-            }
-        }
+    if let Some(ref_nao) = ref_data.pyscf_nao
+        && let Some(act_nao) = json_payload
+            .get("n_basis")
+            .and_then(serde_json::Value::as_u64)
+        && act_nao != ref_nao
+    {
+        return RowResult {
+            row: row.clone(),
+            outcome: RowOutcome::Error,
+            reference_summary: format!("nao={ref_nao}"),
+            actual_summary: format!(
+                "ERROR: basis function count mismatch (OpenQC {act_nao} vs PySCF {ref_nao})"
+            ),
+            abs_diff: None,
+            ref_version: ref_data.pyscf_version,
+        };
     }
 
     match compare_property(

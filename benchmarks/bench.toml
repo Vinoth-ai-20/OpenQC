@@ -40,6 +40,15 @@ job = "SP"
 backend = "cpu"
 
 [[cases]]
+id = "water_b3lyp_optfreq"
+molecule = "h2o"
+method = "B3LYP"
+basis = "6-31G(d)"
+job = "Opt Freq"
+backend = "cpu"
+nproc = 4
+
+[[cases]]
 id = "benzene_rhf_sp"
 molecule = "benzene"
 method = "RHF"

@@ -384,6 +384,11 @@ def main() -> int:
     parser.add_argument("--machine-id", help="Override machine identifier for result filename")
     parser.add_argument("--repeats", type=int, help="Override repeat count (default from bench.toml)")
     parser.add_argument("--cases", help="Comma-separated list of case IDs to run (default: all)")
+    parser.add_argument(
+        "--quick",
+        action="store_true",
+        help="Run quick pre-commit benchmark set (water_b3lyp_optfreq, benzene_rhf_sp, benzene_b3lyp_sp, glycine_b3lyp_force) and compare against last valid result",
+    )
     parser.add_argument("--no-overhead", action="store_true", help="Skip the timer overhead micro-benchmark")
     parser.add_argument("--allow-dirty", action="store_true", help="Allow running on a dirty git working tree (labels output as -dirty)")
     args = parser.parse_args()
@@ -445,6 +450,16 @@ def main() -> int:
                 }
             )
 
+    if args.quick:
+        quick_ids = {
+            "water_b3lyp_optfreq",
+            "benzene_rhf_sp",
+            "benzene_b3lyp_sp",
+            "glycine_b3lyp_force",
+        }
+        cases_to_run = [c for c in cases_to_run if c["id"] in quick_ids]
+        if args.repeats is None:
+            repeats = 1
     if args.cases:
         wanted = {x.strip() for x in args.cases.split(",") if x.strip()}
         cases_to_run = [c for c in cases_to_run if c["id"] in wanted]
@@ -544,6 +559,26 @@ def main() -> int:
     }
     out_path.write_text(json.dumps(out_payload, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote benchmark results to {out_path}")
+    if args.quick:
+        cands = sorted(
+            (p for p in RESULTS_DIR.glob(f"{machine_id}-*.json") if p != out_path and "dirty" not in p.name),
+            reverse=True,
+        )
+        if cands:
+            prev = json.loads(cands[0].read_text(encoding="utf-8"))
+            prev_by_id = {c["id"]: c for c in prev.get("cases", [])}
+            print(f"\nQuick comparison vs {cands[0].name} (spread-aware):")
+            for c in results:
+                p = prev_by_id.get(c["id"])
+                if not p:
+                    print(f"  {c['id']:<24} {c['median_wall_secs']:.3f}s (new)")
+                    continue
+                cur_s = float(c["median_wall_secs"])
+                old_s = float(p["median_wall_secs"])
+                spread = max(float(p.get("spread_wall_secs", 0.0)), old_s * 0.03)
+                diff = cur_s - old_s
+                label = "no change" if abs(diff) <= spread else ("faster" if diff < 0 else "slower")
+                print(f"  {c['id']:<24} {old_s:.3f}s -> {cur_s:.3f}s (diff={diff:+.3f}s, tol={spread:.3f}s) [{label}]")
     return 0
 
 

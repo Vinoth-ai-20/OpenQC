@@ -59,6 +59,7 @@ cargo run --release --locked -p validation-runner -- --slow
 python3 scripts/check_version.py
 python3 scripts/check_docs.py
 python3 scripts/check_markdown.py
+python3 benchmarks/run_benchmarks.py --quick   # before every performance commit
 ```
 
 ## CI Jobs (`.github/workflows/ci.yml`)
