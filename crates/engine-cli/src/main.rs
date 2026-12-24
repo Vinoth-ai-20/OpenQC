@@ -112,6 +112,7 @@ fn dispatch(args: &[String]) -> Result<()> {
         "--rpc" => rpc::run_rpc_server(),
         "capabilities" => cmd_capabilities(&args[1..]),
         "basis-info" => cmd_basis_info(&args[1..]),
+        "dispersion-info" => cmd_dispersion_info(),
         "benchmark" => cmd_benchmark(&args[1..]),
         "cost-estimate" => cmd_cost_estimate(&args[1..]),
         "check" => cmd_check(&args[1..]),
@@ -132,6 +133,46 @@ fn cmd_basis_info(args: &[String]) -> Result<()> {
     let summary = basis_sets::builtin_basis_summary(name)?;
     println!("{summary}");
     Ok(())
+}
+
+fn cmd_dispersion_info() -> Result<()> {
+    use dispersion::DispersionBackend;
+    match dispersion::SDftd3Backend::try_load() {
+        Ok(backend) => {
+            println!("s-dftd3 status: FOUND");
+            println!(
+                "Library path: {}",
+                backend.library_path().unwrap_or("unknown")
+            );
+            println!("Library version: {}", backend.library_version());
+            let nums = [8, 1, 1];
+            let pos = [
+                [0.0, 0.0, 0.22166],
+                [0.0, 1.4309, -0.8866],
+                [0.0, -1.4309, -0.8866],
+            ];
+            let out = backend.energy_and_gradient(
+                &nums,
+                &pos,
+                "b3lyp",
+                dispersion::DampingScheme::RationalBj,
+            )?;
+            println!(
+                "Self-test (H2O B3LYP-D3(BJ)): E(disp) = {:.12} Eh",
+                out.energy_ha
+            );
+            Ok(())
+        }
+        Err(err) => {
+            println!("s-dftd3 status: NOT FOUND");
+            println!("{err}");
+            println!("Search order candidates:");
+            for c in dispersion::library_search_candidates() {
+                println!("  - {c}");
+            }
+            Ok(())
+        }
+    }
 }
 
 fn cmd_cost_estimate(args: &[String]) -> Result<()> {

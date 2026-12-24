@@ -7,6 +7,7 @@ Every variable and flag below is verified against the codebase by `scripts/check
 | Variable | Default | Description |
 |---|---|---|
 | `OPENQC_CPU_TDP_W` | auto (model table) | Override CPU TDP (watts) used for labeled `ESTIMATED` CPU power/energy when RAPL is unavailable. |
+| `OPENQC_DFTD3_LIB` | unset | Full path to optional runtime `s-dftd3` shared library (`libs-dftd3.so.1` on Linux, `libs-dftd3-1.dll` on Windows). |
 | `OPENQC_ECHO_STDOUT` | unset | Mirror job log output to stdout when set (also enabled when `KUBERNETES_SERVICE_HOST` is set). |
 | `OPENQC_ERI_CACHE` | enabled | Set to `0` to disable the in-core ERI cache and force direct J/K evaluation. |
 | `OPENQC_FTZ` | off | On `x86_64`, set to `1` to enable MXCSR FTZ and DAZ on rayon worker threads. Default off (see `DIAGNOSTICS.md`). |
@@ -34,6 +35,8 @@ Every variable and flag below is verified against the codebase by `scripts/check
 | `cube` | Generate a Gaussian `.cube` file from an `.ochk` checkpoint. |
 | `capabilities` | List available compute backends and supported features. |
 | `benchmark` | Run a quick FP64 DGEMM benchmark on CPU (and CUDA if detected). |
+| `basis-info` | Print element coverage, shell/function counts, convention, and BSE references for a built-in basis set. |
+| `dispersion-info` | Report whether optional runtime `s-dftd3` was found, its path, version, and run a water `B3LYP-D3(BJ)` test. |
 | `cost-estimate` | Estimate cloud/cluster cost from `<job>.telemetry.json` and `--prices <prices.toml>`. |
 
 ### `openqc run` Flags

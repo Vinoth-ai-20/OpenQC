@@ -30,3 +30,13 @@ PySCF Bragg-Slater Atomic Radii (crates/dft-core/NOTICE)
 
 Bragg-Slater atomic radii in `crates/dft-core` are extracted from PySCF
 (`pyscf.dft`), distributed under the Apache-2.0 License.
+
+================================================================================
+Optional Runtime Dependency: simple-dftd3 (s-dftd3)
+================================================================================
+
+OpenQC can optionally load the `s-dftd3` shared library at runtime for Grimme
+D3(BJ)/D3(0) empirical dispersion (`crates/dispersion`). `s-dftd3` is licensed
+under `LGPL-3.0-or-later`, is loaded dynamically at runtime via OS APIs, and is
+NOT bundled or distributed with OpenQC.
+Source: https://github.com/dftd3/simple-dftd3

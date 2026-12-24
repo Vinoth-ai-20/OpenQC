@@ -244,8 +244,7 @@ use correlation_methods::{
     TddftMode, run_casscf, run_cis, run_rhf_ccsd, run_rmp2, run_tddft, run_uhf_ccsd, run_ump2,
 };
 use dft_core::{
-    DftConfig, compute_d3bj, run_rks_with_artifacts, run_rks_with_ext, run_uks_with_artifacts,
-    run_uks_with_ext,
+    DftConfig, run_rks_with_artifacts, run_rks_with_ext, run_uks_with_artifacts, run_uks_with_ext,
 };
 use geometry_optimizer::{
     OptConfig, OptStepRecord, optimize_geometry, optimize_mod_redundant, optimize_ts,
@@ -481,6 +480,17 @@ pub fn execute_multi_step_deck_with_options(
                 ));
                 if let Some(banner) = input_parser::format_experimental_banner(&steps[start_step]) {
                     lw.write_line(format!(" {banner}"));
+                }
+                if matches!(
+                    steps[start_step].method,
+                    CalculationMethod::Dft {
+                        functional: dft_core::XcFunctional::Wb97xd,
+                        ..
+                    }
+                ) {
+                    lw.write_line(
+                        " wB97X-D: exchange-correlation part only; the empirical dispersion term is NOT included",
+                    );
                 }
                 if steps[start_step].nmr {
                     lw.write_line(" Note: NMR shielding uses a common gauge origin, not GIAO.");
@@ -1964,11 +1974,11 @@ fn evaluate_single_point_with_options(
     if let Some(c) = ctrl {
         c.wait_if_paused(false)?;
     }
-    if deck.empirical_dispersion_d3bj {
-        return Err(EngineError::UnsupportedFeature(
-            "D3(BJ) is not available in this release".into(),
-        ));
-    }
+    let d3_backend = if deck.empirical_dispersion_d3bj {
+        Some(dispersion::SDftd3Backend::try_load()?)
+    } else {
+        None
+    };
     if deck.nmr && !matches!(deck.method, CalculationMethod::Rhf) {
         return Err(EngineError::UnsupportedFeature(
             "NMR shielding is only supported for RHF in this release; DFT NMR is not yet implemented".into(),
@@ -2316,12 +2326,34 @@ fn evaluate_single_point_with_options(
                     on_progress(ProgressEvent::ScfCycle(c))
                 })?
             };
-            let d3 = if deck.empirical_dispersion_d3bj {
-                Some(compute_d3bj(&mol_eff, functional)?)
+            let d3 = if let Some(ref d3b) = d3_backend {
+                let damping = match deck.dispersion_scheme.as_deref() {
+                    Some("d3zero") => dispersion::DampingScheme::Zero,
+                    Some("d3bj-atm") => dispersion::DampingScheme::RationalBjAtm,
+                    Some("d3zero-atm") => dispersion::DampingScheme::ZeroAtm,
+                    _ => dispersion::DampingScheme::RationalBj,
+                };
+                let mut nums = Vec::with_capacity(mol_eff.atoms.len());
+                let mut pos = Vec::with_capacity(mol_eff.atoms.len());
+                let mut real_idx = Vec::with_capacity(mol_eff.atoms.len());
+                for (ai, a) in mol_eff.atoms.iter().enumerate() {
+                    if a.element.atomic_number > 0 {
+                        nums.push(i32::from(a.element.atomic_number));
+                        pos.push(a.position_bohr.0);
+                        real_idx.push(ai);
+                    }
+                }
+                use dispersion::DispersionBackend;
+                let out = d3b.energy_and_gradient(&nums, &pos, functional.name(), damping)?;
+                let mut full_grad = vec![[0.0_f64; 3]; mol_eff.atoms.len()];
+                for (ri, &ai) in real_idx.iter().enumerate() {
+                    full_grad[ai] = out.gradient_ha_per_bohr[ri];
+                }
+                Some((out, full_grad))
             } else {
                 None
             };
-            if let Some(ref d3_res) = d3 {
+            if let Some((ref d3_res, _)) = d3 {
                 dft.total_energy_ha += d3_res.energy_ha;
             }
             let mut energy_ha = dft.total_energy_ha;
@@ -2334,12 +2366,12 @@ fn evaluate_single_point_with_options(
                     &artifacts.schwarz,
                     dft_cfg.eri_threshold,
                 )?;
-                if let Some(ref d3_res) = d3 {
+                if let Some((_, ref d3_grad)) = d3 {
                     let mut combined = g.gradient_ha_per_bohr;
                     for (a, ga) in combined.iter_mut().enumerate() {
-                        ga[0] += d3_res.gradient_ha_per_bohr[a][0];
-                        ga[1] += d3_res.gradient_ha_per_bohr[a][1];
-                        ga[2] += d3_res.gradient_ha_per_bohr[a][2];
+                        ga[0] += d3_grad[a][0];
+                        ga[1] += d3_grad[a][1];
+                        ga[2] += d3_grad[a][2];
                     }
                     g = NuclearGradient::from_atom_grads(combined);
                 }
@@ -2358,6 +2390,20 @@ fn evaluate_single_point_with_options(
                     None
                 };
                 let mut log_text = format_log_dft(&deck_mol, &basis, backend.capabilities(), &dft);
+                if matches!(functional, dft_core::XcFunctional::Wb97xd) {
+                    log_text.push_str(
+                        "\nwB97X-D: exchange-correlation part only; the empirical dispersion term is NOT included\n",
+                    );
+                }
+                if let Some((ref d3_res, _)) = d3 {
+                    log_text.push_str(&format!(
+                        "\nEmpirical dispersion: {}, {}, library s-dftd3 {}, E(disp) = {:.12} Eh\n",
+                        d3_res.damping.label(),
+                        d3_res.damping.atm_note(),
+                        d3_res.library_version,
+                        d3_res.energy_ha
+                    ));
+                }
                 if backend.capabilities().backend != compute_backend::BackendKind::CpuReference {
                     log_text.push_str(
                         "\nNote: DFT XC evaluation runs on CPU (per-batch GPU XC transfers disabled).\n",
@@ -2395,7 +2441,10 @@ fn evaluate_single_point_with_options(
                     json_payload["gradient"] =
                         serde_json::to_value(g).map_err(|e| EngineError::Io(e.to_string()))?;
                 }
-                if let Some(d3_res) = &d3 {
+                if let Some((ref d3_res, _)) = d3 {
+                    json_payload["dispersion_energy_ha"] = json!(d3_res.energy_ha);
+                    json_payload["dispersion_method"] = json!(d3_res.damping.label());
+                    json_payload["dispersion_library_version"] = json!(d3_res.library_version);
                     json_payload["d3bj"] =
                         serde_json::to_value(d3_res).map_err(|e| EngineError::Io(e.to_string()))?;
                 }

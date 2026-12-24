@@ -1347,10 +1347,24 @@ impl OpenQcGuiApp {
 
                                         ui.label("Options:");
                                         ui.horizontal_wrapped(|ui| {
-                                            let mut d3_disabled = false;
+                                            let sdftd3_found =
+                                                dispersion::probe_sdftd3().is_some();
+                                            if !sdftd3_found {
+                                                self.route_builder.dispersion_d3bj = false;
+                                            }
                                             let r_d3 = ui
-                                                .add_enabled(false, egui::Checkbox::new(&mut d3_disabled, "D3(BJ)"))
-                                                .on_hover_text("D3(BJ) is not available in this release");
+                                                .add_enabled(
+                                                    sdftd3_found,
+                                                    egui::Checkbox::new(
+                                                        &mut self.route_builder.dispersion_d3bj,
+                                                        "D3(BJ)",
+                                                    ),
+                                                )
+                                                .on_hover_text(if sdftd3_found {
+                                                    "Empirical D3(BJ) dispersion via optional runtime s-dftd3 (no ATM term)"
+                                                } else {
+                                                    "s-dftd3 library not found. Install via conda-forge simple-dftd3 or set OPENQC_DFTD3_LIB."
+                                                });
                                             self.help.bind(ui, &r_d3, HelpTopic::DispersionD3BJ);
                                             let r_tight = ui.checkbox(&mut self.route_builder.scf_tight, "SCF=Tight");
                                             self.help.bind(ui, &r_tight, HelpTopic::ScfTight);

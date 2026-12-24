@@ -143,3 +143,28 @@ jobs:
       - uses: DavidAnson/markdownlint-cli2-action@v19
         with:
           config: .markdownlint-cli2.jsonc
+
+  dispersion-tests:
+    name: Optional s-dftd3 Dispersion Tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          auto-update-conda: false
+          channels: conda-forge
+          channel-priority: strict
+          activate-environment: d3-test
+          python-version: "3.11"
+      - name: Install simple-dftd3 from conda-forge
+        shell: bash -el {0}
+        run: conda install -y -c conda-forge simple-dftd3
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: dispersion-tests
+      - name: Run crates/dispersion tests with live s-dftd3
+        shell: bash -el {0}
+        run: |
+          export OPENQC_DFTD3_LIB="$CONDA_PREFIX/lib/libs-dftd3.so.1"
+          cargo test --release --locked -p dispersion -- --nocapture

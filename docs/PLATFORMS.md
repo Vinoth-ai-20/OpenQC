@@ -13,6 +13,16 @@ macOS support is **paused until `v1.0.0`** because hosted GitHub macOS runners a
 
 Note: An informational Linux-hosted `cargo check --target aarch64-apple-darwin` CI job is skipped because GUI/native dependencies require a macOS SDK.
 
+## Optional `s-dftd3` Empirical Dispersion Library
+
+`s-dftd3` (`LGPL-3.0-or-later`) is loaded dynamically at runtime and never distributed with OpenQC. Search order: `OPENQC_DFTD3_LIB`, executable directory, `CONDA_PREFIX`, then system loader names.
+
+| Platform | Library Filename (conda-forge `simple-dftd3` 1.7.0) | Install |
+|---|---|---|
+| Linux `x86_64` | `lib/libs-dftd3.so.1` (`libs-dftd3.so.1.7.0`) | `conda install -c conda-forge simple-dftd3` |
+| Windows `x86_64` | `Library/bin/libs-dftd3-1.dll` | `conda install -c conda-forge simple-dftd3` |
+| macOS (paused) | `lib/libs-dftd3.1.dylib` | `conda install -c conda-forge simple-dftd3` |
+
 ## Re-enabling macOS (Archived Workflow Snippets)
 
 <details>

@@ -1,0 +1,9 @@
+[package]
+name = "dispersion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quantum-types = { workspace = true }
+serde = { workspace = true }

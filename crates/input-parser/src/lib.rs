@@ -113,6 +113,8 @@ pub struct ParsedJobDeck {
     #[serde(default)]
     pub dft_grid_explicit: bool,
     pub empirical_dispersion_d3bj: bool,
+    #[serde(default)]
+    pub dispersion_scheme: Option<String>,
     pub pcm: Option<PcmConfig>,
     pub mix_homo_lumo: bool,
     pub print_population: bool,
@@ -198,6 +200,17 @@ pub fn detect_experimental_features(deck: &ParsedJobDeck) -> Vec<&'static str> {
     }
     if deck.nbo {
         out.push("NBO-style population analysis");
+    }
+    if matches!(
+        deck.method,
+        CalculationMethod::Dft {
+            functional: XcFunctional::Wb97xd,
+            ..
+        }
+    ) {
+        out.push(
+            "wB97X-D: exchange-correlation part only; the empirical dispersion term is NOT included",
+        );
     }
     out
 }
@@ -530,6 +543,7 @@ fn parse_gjf_single_step(
         dft_grid: route.dft_grid,
         dft_grid_explicit: route.dft_grid_explicit,
         empirical_dispersion_d3bj: route.empirical_dispersion_d3bj,
+        dispersion_scheme: route.dispersion_scheme,
         pcm: route.pcm,
         mix_homo_lumo: route.mix_homo_lumo,
         print_population: route.print_population,
@@ -1152,6 +1166,7 @@ struct ParsedRoute {
     dft_grid: GridLevel,
     dft_grid_explicit: bool,
     empirical_dispersion_d3bj: bool,
+    dispersion_scheme: Option<String>,
     pcm: Option<PcmConfig>,
     mix_homo_lumo: bool,
     print_population: bool,
@@ -1221,6 +1236,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
     let mut dft_grid = GridLevel::UltraFine;
     let mut dft_grid_explicit = false;
     let mut empirical_dispersion_d3bj = false;
+    let mut dispersion_scheme: Option<String> = None;
     let mut pcm: Option<PcmConfig> = None;
     let mut td_request: Option<(bool, usize)> = None;
     let mut mix_homo_lumo = false;
@@ -1302,13 +1318,15 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                         m_part
                     };
                     let (parsed_m, expl_r, has_d3) = parse_method_token_ext(base_m)?;
-                    if has_d3 {
-                        return Err(EngineError::UnsupportedFeature(
-                            "D3(BJ) is not available in this release".into(),
-                        ));
-                    }
                     method = Some((parsed_m, expl_r));
-                    empirical_dispersion_d3bj |= has_d3;
+                    if has_d3 {
+                        empirical_dispersion_d3bj = true;
+                        dispersion_scheme = Some(if base_m.contains("d3bj") {
+                            "d3bj".to_string()
+                        } else {
+                            "d3zero".to_string()
+                        });
+                    }
                 }
             }
             if !b_part.is_empty() {
@@ -1345,13 +1363,15 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
             | "um06-2x" | "uwb97xd" | "b3lyp-d3" | "b3lyp-d3bj" | "pbe-d3" | "pbe-d3bj"
             | "blyp-d3" | "blyp-d3bj" | "pbe0-d3" | "pbe0-d3bj" | "tpss-d3" | "tpss-d3bj" => {
                 let (parsed_m, expl_r, has_d3) = parse_method_token_ext(&kw)?;
-                if has_d3 {
-                    return Err(EngineError::UnsupportedFeature(
-                        "D3(BJ) is not available in this release".into(),
-                    ));
-                }
                 method = Some((parsed_m, expl_r));
-                empirical_dispersion_d3bj |= has_d3;
+                if has_d3 {
+                    empirical_dispersion_d3bj = true;
+                    dispersion_scheme = Some(if kw.contains("d3bj") {
+                        "d3bj".to_string()
+                    } else {
+                        "d3zero".to_string()
+                    });
+                }
             }
             "cis" | "rcis" | "ucis" => method = Some((parse_cis_method(opt.as_deref())?, true)),
             "casscf" | "cas" => method = Some((parse_casscf_method(opt.as_deref())?, true)),
@@ -1373,23 +1393,48 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
             "empiricaldispersion" => {
                 if let Some(o) = opt.as_deref() {
                     match o {
-                        "gd3bj" | "gd3" | "d3bj" | "d3" => {
-                            return Err(EngineError::UnsupportedFeature(
-                                "D3(BJ) is not available in this release".into(),
-                            ));
+                        "gd3bj" | "d3bj" => {
+                            empirical_dispersion_d3bj = true;
+                            dispersion_scheme = Some("d3bj".to_string());
                         }
-                        "none" => empirical_dispersion_d3bj = false,
-                        _ => {
-                            return Err(EngineError::UnsupportedFeature(
-                                "D3(BJ) is not available in this release".into(),
-                            ));
+                        "gd3" | "d3" | "d3zero" => {
+                            empirical_dispersion_d3bj = true;
+                            dispersion_scheme = Some("d3zero".to_string());
+                        }
+                        "gd3bj(atm)" | "d3bj(atm)" | "gd3bj-atm" => {
+                            empirical_dispersion_d3bj = true;
+                            dispersion_scheme = Some("d3bj-atm".to_string());
+                        }
+                        "gd3(atm)" | "d3(atm)" | "gd3-atm" => {
+                            empirical_dispersion_d3bj = true;
+                            dispersion_scheme = Some("d3zero-atm".to_string());
+                        }
+                        "none" | "nodispersion" => {
+                            empirical_dispersion_d3bj = false;
+                            dispersion_scheme = None;
+                        }
+                        other => {
+                            return Err(EngineError::UnsupportedFeature(format!(
+                                "unknown EmpiricalDispersion option '{other}' (supported: GD3BJ, GD3, GD3BJ(ATM), GD3(ATM), NoDispersion)"
+                            )));
                         }
                     }
                 } else {
-                    return Err(EngineError::UnsupportedFeature(
-                        "D3(BJ) is not available in this release".into(),
-                    ));
+                    empirical_dispersion_d3bj = true;
+                    dispersion_scheme = Some("d3bj".to_string());
                 }
+            }
+            "d3bj" => {
+                empirical_dispersion_d3bj = true;
+                dispersion_scheme = Some("d3bj".to_string());
+            }
+            "d3zero" => {
+                empirical_dispersion_d3bj = true;
+                dispersion_scheme = Some("d3zero".to_string());
+            }
+            "nodispersion" => {
+                empirical_dispersion_d3bj = false;
+                dispersion_scheme = None;
             }
             "scrf" => pcm = Some(parse_scrf_options(opt.as_deref())?),
             "sp" => job_kind = JobKind::SinglePoint,
@@ -1667,6 +1712,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
         dft_grid,
         dft_grid_explicit,
         empirical_dispersion_d3bj,
+        dispersion_scheme,
         pcm,
         mix_homo_lumo,
         print_population,

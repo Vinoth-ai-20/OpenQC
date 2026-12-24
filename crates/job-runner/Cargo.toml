@@ -10,6 +10,7 @@ basis-sets.workspace = true
 compute-backend.workspace = true
 correlation-methods.workspace = true
 dft-core.workspace = true
+dispersion.workspace = true
 geometry-optimizer.workspace = true
 gradients.workspace = true
 input-parser.workspace = true

@@ -58,3 +58,11 @@ OpenQC bundles 25 offline basis sets sourced from the MolSSI Basis Set Exchange 
 
 - **Overrides:** Include `5D`, `6D`, `7F`, or `10F` in the route line to override the family default.
 - **Cost & memory guidance:** Triple-zeta basis sets with `f` functions (`def2-TZVP`, `cc-pVTZ`, `aug-cc-pVTZ`) increase both the in-core ERI cache and AO-on-grid cache requirements significantly compared with double-zeta sets (`6-31G(d)`, `def2-SVP`). Specify `%mem=8GB` or larger on workstation/CI machines when running DFT on medium molecules (`>= 10` atoms) to keep the AO cache enabled.
+
+## Empirical Dispersion (Optional `s-dftd3`)
+
+OpenQC loads `s-dftd3` (`LGPL-3.0-or-later`) dynamically at runtime when empirical dispersion is requested (`openqc dispersion-info` verifies discovery and runs a water `B3LYP-D3(BJ)` check):
+
+- **Keywords:** `EmpiricalDispersion=GD3BJ` (default two-body, no ATM term), `GD3` / `D3ZERO`, `GD3BJ(ATM)`, `GD3(ATM)`, `NoDispersion`, route words `D3BJ` / `D3ZERO`, or `-D3BJ` / `-D3` functional suffixes.
+- **Library discovery:** `OPENQC_DFTD3_LIB`, executable directory, `CONDA_PREFIX` (`lib/` on Linux, `Library\bin\` on Windows), then system loader names (`libs-dftd3.so.1` / `libs-dftd3-1.dll`).
+- **Missing library:** Fails before SCF with `UnsupportedFeature` and install instructions (`conda install -c conda-forge simple-dftd3`, meson source build, or `OPENQC_DFTD3_LIB`).
