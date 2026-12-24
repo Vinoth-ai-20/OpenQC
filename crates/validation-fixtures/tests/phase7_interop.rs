@@ -33,12 +33,9 @@ H   0.00000000  -0.75720000  -0.46920000
     assert!(deck.pcm.is_some());
 
     let d3_gjf = "#P B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ\n\nd3\n\n0 1\nH 0 0 0\nH 0 0 0.74\n";
-    let d3_err = parse_gjf(d3_gjf).unwrap_err();
-    assert!(
-        d3_err
-            .to_string()
-            .contains("D3(BJ) is not available in this release")
-    );
+    let d3_deck = parse_gjf(d3_gjf).expect("EmpiricalDispersion=GD3BJ now parses cleanly");
+    assert!(d3_deck.empirical_dispersion_d3bj);
+    assert_eq!(d3_deck.dispersion_scheme.as_deref(), Some("d3bj"));
 
     // Z-matrix coordinates in .gjf are rejected cleanly by OpenQC's Cartesian parser;
     // OpenQC now converts Z-matrix (including symbolic variables and dummy atoms) to Cartesian.
