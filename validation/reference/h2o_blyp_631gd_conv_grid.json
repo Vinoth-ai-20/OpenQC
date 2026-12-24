@@ -1,16 +1,16 @@
 {
   "id": "h2o_blyp_631gd_conv_grid",
   "property": "energy_ha",
-  "reference_value": -76.38768733574486,
+  "reference_value": -76.3876873357448,
   "pyscf_version": "2.15.1",
   "pyscf_nao": 19,
   "psi4_version": "1.11",
-  "host_os": "Linux-7.0.0-1021-aws-x86_64-with-glibc2.43",
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
   "script_sha256": "ce6b3031bd86c814e50fab57514cc24bb0cf162bbcb8f8d991cc13de0be5cff9",
   "scf_summary": {
-    "e1": -123.1042087645657,
-    "coul": 46.85797208781684,
-    "exc": -9.33117950951906,
+    "e1": -123.10420876455669,
+    "coul": 46.85797208780666,
+    "exc": -9.331179509517844,
     "nuc": 9.18972885052306,
     "e_disp": 0.0
   }

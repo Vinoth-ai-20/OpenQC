@@ -4,7 +4,7 @@ libxc=7.2.2
 numpy=2.4.6
 psi4=1.11
 python=3.11.18
-host_os=Linux-7.0.0-1021-aws-x86_64-with-glibc2.43
+host_os=Linux-7.0.0-1024-azure-x86_64-with-glibc2.43
 runner_image_os=ubuntu26
 runner_image_version=20261214.36.1
 script_sha256=ce6b3031bd86c814e50fab57514cc24bb0cf162bbcb8f8d991cc13de0be5cff9
@@ -24,8 +24,10 @@ c-ares=1.34.9=hebe6cf0_0
 ca-certificates=2026.11.20=hbd8a1cb_0
 cached-property=2.0.1=pyhcf101f3_0
 cached_property=2.0.1=pyhcf101f3_0
+cffi=2.1.1=py311h904a5e5_4
 cpp-argparse=3.2=h84d6215_1
 cpptrace=1.0.4=default_h6df28a2_100
+dftd3-python=1.7.0=py311h0d48ccd_1
 dkh=1.2=ha94c79b_3
 einsums=1.1.6=h9c62b20_1
 exchcxx=1.0.0=cpu_hcb71bd3_7
@@ -38,6 +40,7 @@ gauxc=1.1=cpu_nompi_hf22dcde_108
 h5py=3.16.0=nompi_py311h89df61e_105
 hdf5=1.14.6=nompi_h19486de_110
 integratorxx=1.0.0=hb700be7_1
+jonquil=0.3.2=gfortran_h956d735_0
 keyutils=1.6.3=hebe6cf0_2
 krb5=1.22.5=h60a1d8a_1
 ld_impl_linux-64=2.46.1=default_hbd61a6d_103
@@ -76,6 +79,7 @@ libxml2=2.15.4=ha7a5771_2
 libxml2-16=2.15.4=hbdfff7e_2
 libzlib=1.3.2=hc0fcb76_4
 llvm-openmp=23.1.7=h7148c6a_0
+mctc-lib=0.7.0=gfortran_h75e9a63_0
 mkl=2025.3.1=h0e700b2_12
 molsym=1.3.2=pyh5ded981_0
 msgpack-python=1.2.4=py311h4c6fd42_1
@@ -97,6 +101,7 @@ pugixml=1.15=h97beb5b_1
 py-cpuinfo=9.0.0=pyhd8ed1ab_1
 pyberny=0.7.0=pyhd8ed1ab_0
 pybind11-abi=11=hc364b38_1
+pycparser=3.12=pyh5ded981_1
 pydantic=2.14.4=pyh5ded981_0
 pydantic-core=2.50.5=py311ha6e1976_0
 pydantic-settings=2.16.4=pyh5ded981_0
@@ -111,11 +116,13 @@ qcmanybody=0.8.0=pyhd8ed1ab_0
 readline=8.3=h45f7bd0_2
 scipy=1.17.1=py311hbe70eeb_1
 setuptools=84.2.1=pyhe730653_0
+simple-dftd3=1.7.0=gfortran_h75e9a63_0
 spdlog=1.17.0=hb6aa676_2
 superlu=7.0.1=h8f6e6c4_0
 tbb=2023.2.0=haa8c3ee_0
 tcm=1.6.0=haa8c3ee_0
 tk=8.6.13=noxft_h1df4ec4_4
+toml-f=0.5.2=gfortran_h956d735_0
 typing-extensions=4.16.0=h69aa097_0
 typing-inspection=0.4.5=pyh5ded981_0
 typing_extensions=4.16.0=pyhcf101f3_0
