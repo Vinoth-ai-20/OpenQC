@@ -833,3 +833,545 @@ reference_version = "pending"
 tolerance = 1e-8
 status = "pending_ref"
 notes = "ECP ablation I/LANL2DZ: local + s + p channels"
+
+# --- Expanded Basis Sets & f-Function Coverage (pending_ref until Actions regenerates) ---
+
+[[row]]
+id = "h2o_rhf_631pgdp"
+feature = "RHF"
+method = "RHF"
+basis = "6-31+G(d,p)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "New family: 6-31+G(d,p) Cartesian"
+
+[[row]]
+id = "h2o_b3lyp_631pgdp_same_grid"
+feature = "B3LYP"
+method = "B3LYP"
+basis = "6-31+G(d,p)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "B3LYP"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "New family: 6-31+G(d,p) B3LYP same-grid"
+
+[[row]]
+id = "h2o_rhf_631ppgdp"
+feature = "RHF"
+method = "RHF"
+basis = "6-31++G(d,p)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "New family: 6-31++G(d,p) Cartesian"
+
+[[row]]
+id = "h2o_rhf_6311pgdp"
+feature = "RHF"
+method = "RHF"
+basis = "6-311+G(d,p)"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "New family: 6-311+G(d,p) spherical"
+
+[[row]]
+id = "h2o_rhf_6311ppgdp"
+feature = "RHF"
+method = "RHF"
+basis = "6-311++G(d,p)"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "New family: 6-311++G(d,p) spherical"
+
+[[row]]
+id = "h2o_b3lyp_6311ppgdp_same_grid"
+feature = "B3LYP"
+method = "B3LYP"
+basis = "6-311++G(d,p)"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "B3LYP"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "New family: 6-311++G(d,p) B3LYP same-grid"
+
+[[row]]
+id = "h2o_rhf_6311g_2df_2pd"
+feature = "RHF"
+method = "RHF"
+basis = "6-311G(2df,2pd)"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "New family with f functions: 6-311G(2df,2pd)"
+
+[[row]]
+id = "h2o_b3lyp_6311g_2df_2pd_same_grid"
+feature = "B3LYP"
+method = "B3LYP"
+basis = "6-311G(2df,2pd)"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "slow"
+registry_key = "B3LYP"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "New family with f functions: 6-311G(2df,2pd) B3LYP"
+
+[[row]]
+id = "h2o_rhf_def2svpd"
+feature = "RHF"
+method = "RHF"
+basis = "def2-SVPD"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "New family: def2-SVPD spherical"
+
+[[row]]
+id = "h2o_b3lyp_def2svpd_same_grid"
+feature = "B3LYP"
+method = "B3LYP"
+basis = "def2-SVPD"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "B3LYP"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "New family: def2-SVPD B3LYP same-grid"
+
+[[row]]
+id = "h2o_rhf_def2tzvp"
+feature = "RHF"
+method = "RHF"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "f-function H2O RHF/def2-TZVP"
+
+[[row]]
+id = "h2o_b3lyp_def2tzvp_same_grid"
+feature = "B3LYP"
+method = "B3LYP"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "slow"
+registry_key = "B3LYP"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "f-function H2O B3LYP/def2-TZVP same-grid"
+
+[[row]]
+id = "h2o_rhf_def2tzvp_grad"
+feature = "RHF"
+method = "RHF"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "h2o"
+property = "gradient_max_ha_bohr"
+speed = "slow"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "pending_ref"
+notes = "f-function H2O RHF/def2-TZVP analytic gradient"
+
+[[row]]
+id = "h2s_rhf_def2tzvp"
+feature = "RHF"
+method = "RHF"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "h2s"
+property = "energy_ha"
+speed = "slow"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "Second-row f-function H2S RHF/def2-TZVP"
+
+[[row]]
+id = "h2s_b3lyp_def2tzvp_same_grid"
+feature = "B3LYP"
+method = "B3LYP"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "h2s"
+property = "energy_ha"
+speed = "slow"
+registry_key = "B3LYP"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "Second-row f-function H2S B3LYP/def2-TZVP same-grid"
+
+[[row]]
+id = "ch3_uhf_def2tzvp"
+feature = "UHF"
+method = "UHF"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "ch3"
+property = "energy_ha"
+speed = "slow"
+registry_key = "UHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "Open-shell f-function CH3 UHF/def2-TZVP"
+
+[[row]]
+id = "h2o_rhf_def2tzvpp"
+feature = "RHF"
+method = "RHF"
+basis = "def2-TZVPP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "slow"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "New family with f functions: def2-TZVPP"
+
+[[row]]
+id = "h2o_rhf_def2tzvpd"
+feature = "RHF"
+method = "RHF"
+basis = "def2-TZVPD"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "slow"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "New family with f functions: def2-TZVPD"
+
+[[row]]
+id = "h2o_rhf_ccpvtz"
+feature = "RHF"
+method = "RHF"
+basis = "cc-pVTZ"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "f-function H2O RHF/cc-pVTZ"
+
+[[row]]
+id = "h2o_b3lyp_ccpvtz_same_grid"
+feature = "B3LYP"
+method = "B3LYP"
+basis = "cc-pVTZ"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "slow"
+registry_key = "B3LYP"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "f-function H2O B3LYP/cc-pVTZ same-grid"
+
+[[row]]
+id = "h2o_rhf_ccpvtz_grad"
+feature = "RHF"
+method = "RHF"
+basis = "cc-pVTZ"
+convention = "spherical"
+molecule = "h2o"
+property = "gradient_max_ha_bohr"
+speed = "slow"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-5
+status = "pending_ref"
+notes = "f-function H2O RHF/cc-pVTZ analytic gradient"
+
+[[row]]
+id = "h2s_rhf_ccpvtz"
+feature = "RHF"
+method = "RHF"
+basis = "cc-pVTZ"
+convention = "spherical"
+molecule = "h2s"
+property = "energy_ha"
+speed = "slow"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "Second-row f-function H2S RHF/cc-pVTZ"
+
+[[row]]
+id = "ch3_uhf_ccpvtz"
+feature = "UHF"
+method = "UHF"
+basis = "cc-pVTZ"
+convention = "spherical"
+molecule = "ch3"
+property = "energy_ha"
+speed = "slow"
+registry_key = "UHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "Open-shell f-function CH3 UHF/cc-pVTZ"
+
+[[row]]
+id = "co2_rhf_ccpvtz"
+feature = "RHF"
+method = "RHF"
+basis = "cc-pVTZ"
+convention = "spherical"
+molecule = "co2"
+property = "energy_ha"
+speed = "slow"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "Multi-heavy-atom f-function CO2 RHF/cc-pVTZ"
+
+[[row]]
+id = "h2o_rhf_augccpvtz"
+feature = "RHF"
+method = "RHF"
+basis = "aug-cc-pVTZ"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "slow"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "New family with diffuse f functions: aug-cc-pVTZ"
+
+[[row]]
+id = "o2_anion_uhf_augccpvtz"
+feature = "UHF"
+method = "UHF"
+basis = "aug-cc-pVTZ"
+convention = "spherical"
+molecule = "o2_anion"
+property = "energy_ha"
+speed = "slow"
+registry_key = "UHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "Radical anion O2- UHF/aug-cc-pVTZ"
+
+[[row]]
+id = "o2_anion_ub3lyp_augccpvtz_same_grid"
+feature = "B3LYP"
+method = "B3LYP"
+basis = "aug-cc-pVTZ"
+convention = "spherical"
+molecule = "o2_anion"
+property = "energy_ha"
+speed = "slow"
+registry_key = "B3LYP"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-6
+status = "pending_ref"
+notes = "Radical anion O2- UB3LYP/aug-cc-pVTZ same-grid"

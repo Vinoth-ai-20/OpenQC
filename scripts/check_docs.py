@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -38,13 +39,41 @@ def check_docs(root: Path) -> list[str]:
     return errors
 
 
+def check_basis_notice(root: Path) -> list[str]:
+    notice_path = root / "crates" / "basis-sets" / "NOTICE"
+    data_dir = root / "crates" / "basis-sets" / "data"
+    if not notice_path.is_file():
+        return [f"Missing {notice_path.relative_to(root)}"]
+    notice_text = notice_path.read_text(encoding="utf-8", errors="ignore")
+    errors: list[str] = []
+    for json_path in sorted(data_dir.glob("*.json")):
+        try:
+            payload = json.loads(json_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            errors.append(f"Invalid JSON in {json_path.relative_to(root)}: {exc}")
+            continue
+        meta = payload.get("openqc_metadata")
+        if not isinstance(meta, dict):
+            continue
+        canon = meta.get("canonical_name")
+        if not canon:
+            errors.append(f"{json_path.name} has openqc_metadata without canonical_name")
+            continue
+        expected_header = f"### {canon} (data/{json_path.name})"
+        if expected_header not in notice_text:
+            errors.append(
+                f"crates/basis-sets/NOTICE is missing header '{expected_header}' for {json_path.name}"
+            )
+    return errors
+
+
 def main() -> int:
-    errors = check_docs(ROOT)
+    errors = check_docs(ROOT) + check_basis_notice(ROOT)
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
-    print("Docs env/flag verification passed.")
+    print("Docs env/flag and basis NOTICE verification passed.")
     return 0
 
 

@@ -43,3 +43,18 @@ OpenQC derives its runtime memory budget from `%mem`, SLURM (`SLURM_MEM_PER_NODE
 - **ERI cache:** Up to `effective_ram_bytes / 2`. Falls back to direct J/K if exceeded.
 - **AO-on-grid cache:** Up to `effective_ram_bytes / 4`. Falls back to per-batch AO recomputation if exceeded.
 - Always check `ao_cache_used` and `eri_cache_used` in `--timings-json` when benchmarking.
+
+## Built-in Basis Sets & Angular Conventions
+
+OpenQC bundles 25 offline basis sets sourced from the MolSSI Basis Set Exchange REST API (`openqc basis-info <name>` prints exact element ranges, shell/function counts, and citations):
+
+| Family | Basis Sets | Default Convention | Element Coverage |
+|---|---|---|---|
+| Minimal / Split-valence Pople | `STO-3G`, `3-21G`, `4-31G`, `6-31G`, `6-31G(d)`, `6-31G(d,p)`, `6-31+G(d)`, `6-31+G(d,p)`, `6-31++G(d,p)` | Cartesian (`6D 10F`) | Up to `H–Kr` (varies by set; diffuse sets `H–Ar`) |
+| Triple-zeta Pople | `6-311G`, `6-311G(d)`, `6-311G(d,p)`, `6-311+G(d,p)`, `6-311++G(d,p)`, `6-311G(2df,2pd)` | Spherical (`5D 7F`) | Up to `H–Ca` / `H–Kr` (varies by set) |
+| Dunning correlation-consistent | `cc-pVDZ`, `aug-cc-pVDZ`, `cc-pVTZ`, `aug-cc-pVTZ` | Spherical (`5D 7F`) | `H–Kr` (`Z=1..36`, excluding missing noble/alkali entries in BSE) |
+| Ahlrichs def2 | `def2-SVP`, `def2-SVPD`, `def2-TZVP`, `def2-TZVPP`, `def2-TZVPD` | Spherical (`5D 7F`) | `H–Kr` (`Z=1..36`; `def2-SVP` also ships heavier elements) |
+| ECP | `LANL2DZ` | Spherical (`5D 7F`) | `H–Pu` (validated for `I` and `HI` `s`/`p` valence only) |
+
+- **Overrides:** Include `5D`, `6D`, `7F`, or `10F` in the route line to override the family default.
+- **Cost & memory guidance:** Triple-zeta basis sets with `f` functions (`def2-TZVP`, `cc-pVTZ`, `aug-cc-pVTZ`) increase both the in-core ERI cache and AO-on-grid cache requirements significantly compared with double-zeta sets (`6-31G(d)`, `def2-SVP`). Specify `%mem=8GB` or larger on workstation/CI machines when running DFT on medium molecules (`>= 10` atoms) to keep the AO cache enabled.
