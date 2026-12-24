@@ -205,15 +205,22 @@ mod tests {
             eprintln!("skipping s-dftd3 live test: library not installed");
             return;
         };
+        eprintln!(
+            "loaded s-dftd3 {} from {}",
+            backend.library_version(),
+            backend.library_path().unwrap_or("unknown")
+        );
         let nums = [8, 1, 1];
         let pos = [
             [0.0, 0.0, 0.22166],
             [0.0, 1.4309, -0.8866],
             [0.0, -1.4309, -0.8866],
         ];
+        eprintln!("calling energy_and_gradient (H2O b3lyp D3(BJ))...");
         let out = backend
             .energy_and_gradient(&nums, &pos, "b3lyp", DampingScheme::RationalBj)
             .expect("s-dftd3 water b3lyp");
+        eprintln!("H2O b3lyp D3(BJ): E(disp) = {:.12} Eh", out.energy_ha);
         assert!(out.energy_ha.is_finite() && out.energy_ha < 0.0);
         // Finite-difference check (1e-7 Eh/bohr)
         let h = 1.0e-4;

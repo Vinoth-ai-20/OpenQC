@@ -397,8 +397,9 @@ impl DispersionBackend for SDftd3Backend {
 
         let mut energy: c_double = 0.0;
         let mut grad_flat = vec![0.0_f64; numbers.len() * 3];
+        let mut sigma = [0.0_f64; 9];
         // SAFETY: `mol`, `model`, `param`, `err` are live; `grad_flat` has `3 * natoms` doubles;
-        // `sigma` is null for non-periodic molecules.
+        // `sigma` has 9 doubles (`3x3`). Passing a live buffer avoids gfortran optional-arg quirks.
         unsafe {
             (api.get_dispersion)(
                 err.ptr,
@@ -407,7 +408,7 @@ impl DispersionBackend for SDftd3Backend {
                 param.ptr,
                 &mut energy,
                 grad_flat.as_mut_ptr(),
-                std::ptr::null_mut(),
+                sigma.as_mut_ptr(),
             );
         }
         api.check_err(err.ptr, "dftd3_get_dispersion")?;
