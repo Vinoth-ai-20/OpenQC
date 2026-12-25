@@ -7,8 +7,11 @@
 - **Platform policy (`v0.2.15`)**: macOS paused in CI and release workflows until `v1.0.0` (`docs/PLATFORMS.md`).
 - **Windows `s-dftd3` local setup (`v0.2.32`–`v0.2.33`)**: Miniforge3 installed in `D:\Tools\miniforge3` (`openqc-dftd3` env), `LoadLibraryExW` + `LOAD_WITH_ALTERED_SEARCH_PATH` fix, case-insensitive `-D3BJ` fix.
 - **Solvation audit & guards (`v0.2.34`)**: Audited `crates/solvation` (`docs/SOLVATION_AUDIT.md`). Fixed silent `SMD` Water fallback, blocked `SCRF` (including `SMD`) nuclear gradients until electrostatic PCM derivatives exist, blocked `SCRF` with `MP2`/`UMP2`/`CCSD`/`CASSCF`/`CIS`/`TD-DFT`/`NMR`, rejected unimplemented `SCRF` keywords (`read`, `dipole`, `onsager`, `scipcm`, `externaliteration`, `nonequilibrium`, `radii=`, `surface=`, `a0=`), labeled SMD log output `SMD (experimental)`, validated `eps >= 1.0` and `vdw_scale > 0.0`, and added self-contained physics tests (`crates/solvation/tests/physics_checks.rs`).
+- **NMR audit & GIAO design (`v0.2.35`)**: Audited `crates/scf-core/src/nmr.rs` and `crates/molecular-integrals/src/nmr.rs`, authored `docs/NMR_DESIGN.md` (equations, citations, angular-momentum analysis, memory/cost estimates, invariant/finite-field test plan, PySCF `pyscf-properties` validation matrix at `0.05 ppm`), and added staged roadmap in `docs/ROADMAP_COVERAGE.md`.
 
 ## Open
+
+- Implement Stage 1 HF GIAO starting with `crates/molecular-integrals/src/giao.rs` (`docs/NMR_DESIGN.md`).
 
 - Analytic PCM/SwiG electrostatic nuclear gradients (`docs/SOLVATION_AUDIT.md` section E2) and/or numerical gradient fallback for `SCRF` `Force`/`Opt`/`Freq`/`IRC`.
 - External solvation validation rows (`pending_ref` + PySCF `ddCOSMO`/`PCM` reference exporter) and `SMD` validation against an external reference implementation (`SMD` stays in `EXPERIMENTAL_METHODS`).
