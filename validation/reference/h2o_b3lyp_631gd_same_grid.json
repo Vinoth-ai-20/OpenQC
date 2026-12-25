@@ -16,10 +16,10 @@
   },
   "real_density_xc_check": {
     "n_points": 173017,
-    "openqc_xc_energy_ha": -7.563459676696608,
-    "libxc_xc_energy_ha": -7.563459401171786,
-    "abs_diff_ha": 2.7552482162462866e-07,
+    "openqc_xc_energy_ha": -7.563459676696597,
+    "libxc_xc_energy_ha": -7.563459401171781,
+    "abs_diff_ha": 2.7552481629555814e-07,
     "openqc_nuclear_repulsion_ha": 9.189728850227835,
-    "openqc_total_energy_ha": -76.40872987769876
+    "openqc_total_energy_ha": -76.40872987769869
   }
 }

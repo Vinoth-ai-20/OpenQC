@@ -1,20 +1,15 @@
 # OpenQC Worklog
 
-## Done (through `v0.2.24`, `c260424`)
+## Done (through `v0.2.31`)
 
-- **Part A (`v0.2.6`–`v0.2.12`)**: Reused `RuntimeResourceBudget`, skipped redundant DFT outputs when `need_outputs == false`, parallelized `MolecularGrid::build` (bit-identical to serial), reused SCF grid/Schwarz in `dft_gradient_with_artifacts`, skipped CUDA init for DFT jobs with no GPU stage, added DFT SCF grid ramp (`(50,194)` -> `(99,590)` with DIIS reset), added translational sum rule for Freq last atom, and polished logs (`dE=n/a`, UTC timestamps, current vs base CPU clock, quiet SCF option).
-- **Part B (`v0.2.13`–`v0.2.14`)**: Audited angular momentum support end to end; fetched 11 MolSSI BSE basis sets (`Z=1..36`) via `scripts/fetch_bse_bases.py`; verified `f`-function energies and analytic vs finite-difference gradients; added `openqc basis-info <name>`; updated `crates/basis-sets/NOTICE`.
-- **Part M (`v0.2.15`)**: Paused macOS in CI and release workflows until `v1.0.0`; added `docs/PLATFORMS.md` with archived YAML snippets; retained `cfg(target_os = "macos")` code.
-- **Part F & Validation (`v0.2.16`–`v0.2.24`)**: Added `pyscf_nao` check, 27 basis/f-function rows, updated `docs/USER_GUIDE.md`, `docs/VALIDATION.md`, `KNOWN_LIMITATIONS.md`, and `scripts/check_docs.py` `NOTICE` cross-check; fixed markdownlint `MD033`, `BSE_BASIS_FILE`, and `ELEMENT_Z_MAP`; promoted all rows against PySCF `2.15.1` (**`68 passed, 0 failed, 0 error, 0 pending_ref`**).
-- **Part X (`v0.2.17`–`v0.2.19`)**: Tested skipping grid ramp on reused orbitals (slower: `7.181 s` vs `6.218 s`, reverted); added `benchmarks/run_benchmarks.py --quick`.
-
-## In Progress
-
-- **Empirical Dispersion (`s-dftd3` runtime loader)**: `crates/dispersion`, CLI `openqc dispersion-info`, keyword wiring, GUI enablement, `wB97X-D` XC-only warning, tests, pending validation rows, CI/workflow updates, and docs.
+- **Empirical Dispersion (`v0.2.25`–`v0.2.30`)**: Added zero-dependency `crates/dispersion` runtime loader for optional `s-dftd3` (`LGPL-3.0-or-later`, kept mapped to avoid `libgomp` `dlclose` SIGSEGV), `map_functional_for_sdftd3`, `OPENQC_FUNCTIONALS`, `openqc dispersion-info --functionals`, ATM benzene FD test, keyword/job-runner/GUI wiring, `results.json` dispersion fields, `wB97X-D` XC-only notice, Linux `dispersion-tests` CI job (passing live), and Windows `dispersion-tests-windows` CI job (`continue-on-error: true`).
+- **Validation (`v0.2.24`, `v0.2.31`)**: All **`68 / 68`** validation rows pass (`0 failed, 0 error, 0 pending_ref`) including `pyscf_nao` checks, all 11 MolSSI BSE basis sets (`H–Kr`), and `f`-function energies/gradients. Committed the 17 regenerated `*_same_grid.json` / `*_coarse_grid.json` files (zero `.reference_value` changes `> 1e-10`; 3 `real_density_xc_check` fields on `o2_anion_ub3lyp_augccpvtz_same_grid.json` shifted by `2.9e-10`–`5.5e-10`).
+- **Platform policy (`v0.2.15`)**: macOS paused in CI and release workflows until `v1.0.0` (`docs/PLATFORMS.md`).
 
 ## Open
 
-- Water `B3LYP/6-31G(d) Opt Freq` at 4 threads is `6.218 s` (down from `9.936 s`), above the `3.5 s` target because `xc_evaluation` (`3.44 s`, ~55%) and `gradient_xc` (`1.28 s`) dominate remaining wall time.
+- Add `dftd3-python` exporter to `validation/generate_references.py`, `pending_ref` D3 validation rows to `validation/matrix.toml`, and regenerate references in GitHub Actions (none of the copied files in this run were new D3 rows).
+- Job-level D3 tests (SP/Force/Opt/Freq/ghost/headless GUI) gated on library presence.
+- Confirm Windows `dispersion-tests-windows` CI job and remove `continue-on-error: true` once stable.
+- Water `B3LYP/6-31G(d) Opt Freq` at 4 threads is `6.218 s` (down from `9.936 s`), above the `3.5 s` target because `xc_evaluation` (`3.44 s`) and `gradient_xc` (`1.28 s`) dominate remaining wall time.
 - `wB97X-D` empirical dispersion pair term (currently XC-only; documented and flagged).
-- `6-311+G(3df,2p)` is not a standalone named entry in MolSSI BSE (`6-311++g(3df,3pd)` exists).
-- macOS CI and release builds paused until `v1.0.0`.
