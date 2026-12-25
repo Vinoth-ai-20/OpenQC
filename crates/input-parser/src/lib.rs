@@ -1321,7 +1321,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                     method = Some((parsed_m, expl_r));
                     if has_d3 {
                         empirical_dispersion_d3bj = true;
-                        dispersion_scheme = Some(if base_m.contains("d3bj") {
+                        dispersion_scheme = Some(if base_m.to_ascii_lowercase().contains("d3bj") {
                             "d3bj".to_string()
                         } else {
                             "d3zero".to_string()
@@ -1366,7 +1366,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                 method = Some((parsed_m, expl_r));
                 if has_d3 {
                     empirical_dispersion_d3bj = true;
-                    dispersion_scheme = Some(if kw.contains("d3bj") {
+                    dispersion_scheme = Some(if kw.to_ascii_lowercase().contains("d3bj") {
                         "d3bj".to_string()
                     } else {
                         "d3zero".to_string()

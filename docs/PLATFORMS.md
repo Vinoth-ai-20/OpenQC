@@ -25,6 +25,35 @@ Note: An informational Linux-hosted `cargo check --target aarch64-apple-darwin` 
 
 Note: Linux CI runs `dispersion-tests` (required) including `openqc dispersion-info --functionals`. Windows CI runs `dispersion-tests-windows` with `continue-on-error: true` while verifying conda-forge DLL runtime dependency resolution in GitHub Actions.
 
+### Windows Setup (Isolated Conda Environment, No Global PATH Change)
+
+```powershell
+# 1. Install Miniforge3 (current user only, no PATH edit, no Python registration)
+Start-Process .\Miniforge3-Windows-x86_64.exe -ArgumentList "/InstallationType=JustMe","/RegisterPython=0","/AddToPath=0","/S","/D=D:\Tools\miniforge3" -Wait
+
+# 2. Create isolated environment with simple-dftd3 and dftd3-python
+D:\Tools\miniforge3\Scripts\conda.exe create -n openqc-dftd3 -c conda-forge simple-dftd3 dftd3-python -y
+
+# 3. Point OpenQC at the DLL (LoadLibraryExW resolves sibling DLLs automatically)
+setx OPENQC_DFTD3_LIB "D:\Tools\miniforge3\envs\openqc-dftd3\Library\bin\libs-dftd3-1.dll"
+
+# 4. Verify in a new PowerShell
+.\target\release\openqc.exe dispersion-info --functionals
+```
+
+Sibling DLLs required by `libs-dftd3-1.dll` (resolved via `LOAD_WITH_ALTERED_SEARCH_PATH`): `libgcc_s_seh-1.dll`, `libgfortran-5.dll`, `libgomp-1.dll`, `libmctc-lib-0.dll`.
+
+### Undo Windows Setup
+
+```powershell
+# Remove the user environment variable
+[Environment]::SetEnvironmentVariable("OPENQC_DFTD3_LIB", $null, "User")
+
+# Remove only the openqc-dftd3 environment (or delete D:\Tools\miniforge3 entirely)
+D:\Tools\miniforge3\Scripts\conda.exe env remove -n openqc-dftd3 -y
+# Remove-Item -Recurse -Force D:\Tools\miniforge3
+```
+
 ## Re-enabling macOS (Archived Workflow Snippets)
 
 <details>
