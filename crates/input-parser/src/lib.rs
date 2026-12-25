@@ -2255,10 +2255,12 @@ fn parse_scrf_options(opt: Option<&str>) -> Result<PcmConfig> {
             || part.starts_with("surface=")
             || part.starts_with("a0=")
         {
-            // accepted SCRF options
+            return Err(EngineError::UnsupportedFeature(format!(
+                "SCRF option '{part}' is not implemented yet (supported: CPCM, IEFPCM, COSMO, SMD, Solvent=Name, Eps=Value)"
+            )));
         } else {
             return Err(EngineError::UnsupportedFeature(format!(
-                "SCRF option '{part}' is not supported yet (supported: CPCM, IEFPCM, COSMO, Solvent=Name, Eps=Value)"
+                "SCRF option '{part}' is not supported yet (supported: CPCM, IEFPCM, COSMO, SMD, Solvent=Name, Eps=Value)"
             )));
         }
     }

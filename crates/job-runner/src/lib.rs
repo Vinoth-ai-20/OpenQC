@@ -1629,13 +1629,67 @@ struct SinglePointEval {
     reuse_guess: Option<scf_core::OrbitalReuseGuess>,
 }
 
+fn ensure_scrf_supported(deck: &ParsedJobDeck) -> Result<()> {
+    let Some(ref pcm) = deck.pcm else {
+        return Ok(());
+    };
+    let model = match pcm.kind {
+        PcmKind::Cpcm => "C-PCM",
+        PcmKind::IefPcm => "IEF-PCM",
+        PcmKind::Cosmo => "COSMO",
+        PcmKind::Smd => "SMD (experimental)",
+    };
+    if pcm.kind == PcmKind::Smd && SmdSolventDescriptors::from_name(&pcm.solvent_name).is_none() {
+        return Err(EngineError::UnsupportedFeature(format!(
+            "SCRF=SMD solvent '{}' is not in the SMD descriptor table (supported: water, methanol, ethanol, acetonitrile, dmso, thf, acetone, dichloromethane, chloroform, toluene, benzene, cyclohexane, n-hexane, dmf)",
+            pcm.solvent_name
+        )));
+    }
+    if deck.nmr {
+        return Err(EngineError::UnsupportedFeature(format!(
+            "SCRF ({model}) with NMR shielding is not supported yet (CPHF solvent response not implemented)"
+        )));
+    }
+    match deck.method {
+        CalculationMethod::Rhf
+        | CalculationMethod::Uhf
+        | CalculationMethod::Rohf
+        | CalculationMethod::Dft { .. } => Ok(()),
+        CalculationMethod::Mp2 => Err(EngineError::UnsupportedFeature(format!(
+            "SCRF ({model}) with MP2 is not supported yet (post-SCF solvent response not implemented)"
+        ))),
+        CalculationMethod::Ump2 => Err(EngineError::UnsupportedFeature(format!(
+            "SCRF ({model}) with UMP2 is not supported yet (post-SCF solvent response not implemented)"
+        ))),
+        CalculationMethod::Ccsd { triples, .. } => {
+            let name = if triples { "CCSD(T)" } else { "CCSD" };
+            Err(EngineError::UnsupportedFeature(format!(
+                "SCRF ({model}) with {name} is not supported yet (post-SCF solvent response not implemented)"
+            )))
+        }
+        CalculationMethod::Casscf { .. } => Err(EngineError::UnsupportedFeature(format!(
+            "SCRF ({model}) with CASSCF is not supported yet (post-SCF solvent response not implemented)"
+        ))),
+        CalculationMethod::Cis { .. } => Err(EngineError::UnsupportedFeature(format!(
+            "SCRF ({model}) with CIS is not supported yet (excited-state solvent response not implemented)"
+        ))),
+        CalculationMethod::Tddft { .. } => Err(EngineError::UnsupportedFeature(format!(
+            "SCRF ({model}) with TD-DFT is not supported yet (excited-state solvent response not implemented)"
+        ))),
+    }
+}
+
 fn ensure_gradient_supported(deck: &ParsedJobDeck) -> Result<()> {
-    if let Some(ref pcm) = deck.pcm
-        && pcm.kind != PcmKind::Smd
-    {
-        return Err(EngineError::UnsupportedFeature(
-            "analytical C-PCM/IEF-PCM solvation nuclear gradients are not supported yet; use SCRF=SMD or SinglePoint".into(),
-        ));
+    if let Some(ref pcm) = deck.pcm {
+        let model = match pcm.kind {
+            PcmKind::Cpcm => "C-PCM",
+            PcmKind::IefPcm => "IEF-PCM",
+            PcmKind::Cosmo => "COSMO",
+            PcmKind::Smd => "SMD (experimental)",
+        };
+        return Err(EngineError::UnsupportedFeature(format!(
+            "analytical {model} solvation nuclear gradients are not supported yet (missing electrostatic PCM nuclear derivative); use SinglePoint"
+        )));
     }
     match deck.method {
         CalculationMethod::Ump2 => Err(EngineError::UnsupportedFeature(
@@ -1817,11 +1871,12 @@ fn apply_post_scf_properties(
     if let Some(ref pcm) = deck.pcm
         && pcm.kind == PcmKind::Smd
     {
-        let desc = SmdSolventDescriptors::from_name(&pcm.solvent_name).unwrap_or_else(|| {
-            let mut w = SmdSolventDescriptors::water();
-            w.dielectric_eps = pcm.dielectric_eps;
-            w
-        });
+        let desc = SmdSolventDescriptors::from_name(&pcm.solvent_name).ok_or_else(|| {
+            EngineError::UnsupportedFeature(format!(
+                "SCRF=SMD solvent '{}' is not in the SMD descriptor table",
+                pcm.solvent_name
+            ))
+        })?;
         let smd = evaluate_smd_cds(mol_eff, &desc);
         *energy_ha += smd.cds_energy_ha;
         append_smd_section(log_text, &pcm.solvent_name, &smd);
@@ -1983,6 +2038,10 @@ fn evaluate_single_point_with_options(
         return Err(EngineError::UnsupportedFeature(
             "NMR shielding is only supported for RHF in this release; DFT NMR is not yet implemented".into(),
         ));
+    }
+    ensure_scrf_supported(deck)?;
+    if need_grad {
+        ensure_gradient_supported(deck)?;
     }
     let (basis, mol_eff, basis_name, deck_mol, pcm_solver) = {
         let _setup =
@@ -3626,5 +3685,80 @@ mod acceptance_tests {
         }
         eprintln!("[SCF SPLIT water_b3lyp_force] max |dGrad|={max_dg:.2e}");
         assert!(max_dg <= 1.0e-7, "water Force |dGrad|={max_dg:.3e} > 1e-7");
+    }
+
+    #[test]
+    fn scrf_guards_reject_unsupported_combinations() {
+        let cases = [
+            (
+                "# MP2/STO-3G SCRF=(CPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+                "MP2",
+            ),
+            (
+                "# UMP2/STO-3G SCRF=(IEFPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+                "UMP2",
+            ),
+            (
+                "# CCSD/STO-3G SCRF=(CPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+                "CCSD",
+            ),
+            (
+                "# CASSCF(2,2)/STO-3G SCRF=(CPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+                "CASSCF",
+            ),
+            (
+                "# CIS(NStates=2)/STO-3G SCRF=(CPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+                "CIS",
+            ),
+            (
+                "# TD(NStates=2) B3LYP/STO-3G SCRF=(CPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+                "TD-DFT",
+            ),
+            (
+                "# RHF/STO-3G NMR SCRF=(CPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+                "NMR",
+            ),
+            (
+                "# RHF/STO-3G SCRF=(SMD,Solvent=CCl4)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+                "SMD descriptor table",
+            ),
+        ];
+        for (gjf, needle) in cases {
+            let deck = input_parser::parse_gjf(gjf).expect("deck should parse");
+            let err = ensure_scrf_supported(&deck).expect_err("should reject");
+            let msg = err.to_string();
+            assert!(
+                msg.contains(needle),
+                "expected '{needle}' in error message: {msg}"
+            );
+        }
+
+        let grad_cases = [
+            (
+                "# RHF/STO-3G Force SCRF=(CPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+                "C-PCM",
+            ),
+            (
+                "# RHF/STO-3G Opt SCRF=(IEFPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+                "IEF-PCM",
+            ),
+            (
+                "# RHF/STO-3G Freq SCRF=(COSMO,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+                "COSMO",
+            ),
+            (
+                "# RHF/STO-3G Opt SCRF=(SMD,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+                "SMD (experimental)",
+            ),
+        ];
+        for (gjf, needle) in grad_cases {
+            let deck = input_parser::parse_gjf(gjf).expect("deck should parse");
+            let err = ensure_gradient_supported(&deck).expect_err("should reject");
+            let msg = err.to_string();
+            assert!(
+                msg.contains(needle),
+                "expected '{needle}' in error message: {msg}"
+            );
+        }
     }
 }

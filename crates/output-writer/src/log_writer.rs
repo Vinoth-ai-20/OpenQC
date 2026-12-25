@@ -915,7 +915,7 @@ pub fn append_smd_section(log_text: &mut String, solvent: &str, smd: &SmdNonElec
     let mut s = String::new();
     let _ = writeln!(
         s,
-        "\n ***** SMD Non-Electrostatic Solvation ({solvent}) *****"
+        "\n ***** SMD (experimental) Non-Electrostatic Solvation ({solvent}) *****"
     );
     let _ = writeln!(
         s,

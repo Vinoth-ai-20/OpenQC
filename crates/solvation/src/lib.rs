@@ -40,7 +40,7 @@ pub struct PcmConfig {
     pub solvent_name: String,
     pub dielectric_eps: f64,
     pub vdw_scale: f64,
-    /// Lebedev sphere order per atom (supported: 50, 110, 194, 302). Default 302.
+    /// Lebedev sphere order per atom (supported: 50, 110, 194, 302, 590). Default 302.
     pub lebedev_points: usize,
 }
 
@@ -112,6 +112,21 @@ pub struct PcmSolver {
 impl PcmSolver {
     /// Construct SwiG tessellated cavity, factorize PCM matrix $K$, and precompute AO surface integrals.
     pub fn build(molecule: &Molecule, basis: &BasisSet, config: PcmConfig) -> Result<Self> {
+        if config.dielectric_eps.is_nan()
+            || config.dielectric_eps < 1.0
+            || (config.dielectric_eps.is_infinite() && config.dielectric_eps.is_sign_negative())
+        {
+            return Err(EngineError::UnsupportedFeature(format!(
+                "PCM dielectric constant eps must be >= 1.0 (or +inf), got {}",
+                config.dielectric_eps
+            )));
+        }
+        if !config.vdw_scale.is_finite() || config.vdw_scale <= 0.0 {
+            return Err(EngineError::UnsupportedFeature(format!(
+                "PCM vdw_scale must be finite and > 0.0, got {}",
+                config.vdw_scale
+            )));
+        }
         let ng = config.lebedev_points;
         let xi_ng = xi_for_lebedev(ng)?;
         let unit_sphere = lebedev_sphere(ng).ok_or_else(|| {
@@ -372,6 +387,17 @@ impl PcmSolver {
         &self,
         total_density_row_major: &[f64],
     ) -> Result<(f64, Vec<f64>)> {
+        let (e_pcm, v_pcm, _q_sym) =
+            self.compute_energy_potential_and_charges(total_density_row_major)?;
+        Ok((e_pcm, v_pcm))
+    }
+
+    /// Compute solvation energy $E_{\text{PCM}}$, AO Fock contribution $V_{\text{PCM}}$,
+    /// and apparent surface charges $q_{\text{sym}}$ for a total density matrix $P_{\text{tot}}$.
+    pub fn compute_energy_potential_and_charges(
+        &self,
+        total_density_row_major: &[f64],
+    ) -> Result<(f64, Vec<f64>, Vec<f64>)> {
         let n2 = self.n_basis * self.n_basis;
         if total_density_row_major.len() != n2 {
             return Err(EngineError::LinearAlgebra(format!(
@@ -409,7 +435,7 @@ impl PcmSolver {
                 v_pcm[idx] -= qk * b_k[idx];
             }
         }
-        Ok((e_pcm, v_pcm))
+        Ok((e_pcm, v_pcm, q_sym))
     }
 }
 
