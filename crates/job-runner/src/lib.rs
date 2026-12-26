@@ -723,20 +723,21 @@ pub fn execute_multi_step_deck_with_options(
     let completed_telemetry = {
         let _io =
             quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::IoAndLogging);
-        Some(telemetry::finalize_telemetry_now(
+        let tel = Some(telemetry::finalize_telemetry_now(
             &tel_handle,
             &status_label,
             wall_secs,
             Some(std::process::id()),
-        ))
+        ));
+        if let Some(peak_bytes) = telemetry::current_peak_process_ram_bytes() {
+            quantum_types::stage_timers::record_peak_memory_bytes(peak_bytes);
+        } else if let Some(t) = &tel
+            && let Some(mb) = t.report.peak_process_ram_mb
+        {
+            quantum_types::stage_timers::record_peak_memory_bytes((mb * 1_048_576.0) as u64);
+        }
+        tel
     };
-    if let Some(peak_bytes) = telemetry::current_peak_process_ram_bytes() {
-        quantum_types::stage_timers::record_peak_memory_bytes(peak_bytes);
-    } else if let Some(tel) = &completed_telemetry
-        && let Some(mb) = tel.report.peak_process_ram_mb
-    {
-        quantum_types::stage_timers::record_peak_memory_bytes((mb * 1_048_576.0) as u64);
-    }
     let stage_snap = quantum_types::stage_timers::snapshot(exec_t0.elapsed().as_nanos() as u64);
     let stage_lines = quantum_types::stage_timers::format_stage_timings_lines(&stage_snap);
     set_latest_stage_timings(stage_snap);
@@ -2215,7 +2216,7 @@ fn evaluate_single_point_with_options(
         base.gradient = Some(num_grad);
         return Ok(base);
     }
-    let (basis, mol_eff, basis_name, deck_mol, pcm_solver) = {
+    let (basis, mol_eff, basis_name, deck_mol, pcm_solver, budget) = {
         let _setup =
             quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::SetupAndBasis);
         let basis = load_deck_basis(deck, molecule)?;
@@ -2223,12 +2224,12 @@ fn evaluate_single_point_with_options(
         let basis_name = basis.name.clone();
         let deck_mol = deck_with_molecule(deck, &mol_eff);
         let pcm_solver = build_pcm_solver(&mol_eff, &basis, deck)?;
-        (basis, mol_eff, basis_name, deck_mol, pcm_solver)
+        let budget = RuntimeResourceBudget::from_deck_and_backend(deck, backend);
+        (basis, mol_eff, basis_name, deck_mol, pcm_solver, budget)
     };
     let ext_pot: Option<&dyn ExternalPotential> =
         pcm_solver.as_ref().map(|p| p as &dyn ExternalPotential);
 
-    let budget = RuntimeResourceBudget::from_deck_and_backend(deck, backend);
     let eri_cache_budget_bytes = deck
         .scf_config
         .eri_cache_budget_bytes
