@@ -24,6 +24,12 @@
 - Pure-Rust electronic structure engine: RHF, UHF, ROHF, Kohn-Sham DFT (SVWN5, PBE, BLYP, B3LYP, B3LYP5, PBE0, TPSS, M06-2X, wB97X-D), MP2, UMP2, CCSD, CIS, TD-DFT, C-PCM / IEF-PCM / COSMO, analytical gradients, trust-radius BFGS / ML-Kriging optimization, harmonic frequencies, and optional CUDA FP64 DGEMM acceleration.
 - Streaming `.log` writer, atomic `.fchk` / `.ochk` checkpoints, non-blocking JSON-RPC 2.0 daemon, OS signal cancellation, hardware execution telemetry, and experimental-method containment banners.
 
+## [0.2.43] - 2026-12-26
+
+### Added
+
+- Implement NMR Stage 1A one-electron GIAO integrals (S^B, T^B, V^B, dia_GIAO up to f shells) in crates/molecular-integrals/src/giao.rs with finite-field and invariant tests
+
 ## [0.2.42] - 2026-12-26
 
 ### Fixed

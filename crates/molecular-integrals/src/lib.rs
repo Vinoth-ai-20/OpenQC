@@ -2,6 +2,7 @@
 
 pub mod boys;
 pub mod ecp;
+pub mod giao;
 pub mod gradients;
 pub mod hermite;
 pub mod nmr;
@@ -11,6 +12,9 @@ pub mod two_electron;
 
 pub use boys::boys_array;
 pub use ecp::{compute_ecp_integrals, ecp_gradient_contraction};
+pub use giao::{
+    GiaoOneElectronDerivs, compute_giao_dia_integrals, compute_giao_one_electron_derivs,
+};
 pub use gradients::{
     nuclear_repulsion_gradient, one_electron_gradient_contraction,
     two_electron_gradient_contraction, two_electron_gradient_contraction_rsh,

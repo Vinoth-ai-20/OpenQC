@@ -165,10 +165,21 @@ Compute cost of direct GIAO HF (relative to one SCF energy evaluation):
 | **Stage 3: Chemical Shift Referencing (+ Open-Shell Decision)** | Compute/store TMS reference shieldings ($\delta = \sigma_{\text{TMS}} - \sigma$) per method/basis and print shifts alongside absolute shieldings; keep **ROHF/UHF open-shell NMR out of scope for v1.x** (requires spin-dependent CPHF/CPKS and EPR $g$/hyperfine conventions) | No new 2e integrals for TMS referencing | **1 week** (referencing only) |
 | **Stage 4: Solvent Effects (PCM/SMD)** | Add equilibrium/reaction-field solvent contribution to the CPHF magnetic response operator (for C-PCM/IEF-PCM, antisymmetric $P^B$ produces zero electrostatic charge density perturbation, so solvent enters mainly through polarized ground-state orbitals and MOs; verify rigorously) | Depends on validated solvation module (`docs/SOLVATION_AUDIT.md`) | **1 week** |
 
-### First Integral Task Required
+### First Integral Task Required (Stage 1A — Completed in `v0.2.43`)
 
-Before touching `crates/scf-core/src/nmr.rs`, implement `crates/molecular-integrals/src/giao.rs` with:
+1. `compute_giao_one_electron_derivs(basis, atom_positions, z_charges, gauge_origin)` — **implemented** in `crates/molecular-integrals/src/giao.rs` (stores real antisymmetric $\tilde{O}^B = \mathrm{Im}(\partial O/\partial B|_0)$ for $S^B, T^B, V^B$ up to $f$ shells, Cartesian & spherical).
+2. `compute_giao_dia_integrals(basis, atom_positions, gauge_origin)` — **implemented** in `crates/molecular-integrals/src/giao.rs` (`dia_GIAO` $h_{N,\alpha\beta}^{mB}$ up to $f$ shells).
+3. `compute_giao_fock_deriv_exchange(basis, density_row_major, threshold)` — **remaining** (Stage 1B: Schwarz-screened, `rayon`-parallelized $G^B[P]$ skeleton matrix).
 
-1. `compute_giao_one_electron_derivs(basis, atom_positions, z_charges)` returning antisymmetric `S^B`, `T^B`, `V^B` (`[Matrix64; 3]` each).
-2. `compute_giao_dia_integrals(basis, atom_positions)` returning `dia_giao_per_atom` (`Vec<[Matrix64; 9]>`).
-3. `compute_giao_fock_deriv_exchange(basis, density_row_major, threshold)` returning the skeleton $G^B[P]$ (`[Matrix64; 3]`), Schwarz-screened and `rayon`-parallelized.
+### Stage 1A Verification Results (`crates/molecular-integrals/tests/giao_test.rs`)
+
+- **Antisymmetry & gauge shift (`cc-pVTZ` $\text{H}_2\text{O}$, $n=58$):** `asym(S) = 1.110e-16`, `asym(T) = 1.110e-15`, `asym(V) = 1.332e-15`, `gauge_err(S) = 8.882e-16`, `same_S = 0.000e0`, `same_T = 0.000e0`.
+- **Finite-field complex London-orbital check (`12^3` Gauss–Hermite, $h = 10^{-5}$):**
+  - `L=0` (`s-s`): `max|dS^B| = 4.787e-13`, `max|dT^B| = 1.219e-12`
+  - `L=1` (`p-p`): `max|dS^B| = 2.647e-12`, `max|dT^B| = 2.602e-12`
+  - `L=2` (`d-d`): `max|dS^B| = 5.443e-12`, `max|dT^B| = 1.861e-12`
+  - `L=3` (`f-f`): `max|dS^B| = 8.193e-12`, `max|dT^B| = 6.459e-12`
+- **Single-threaded `def2-TZVP` timings:**
+  - $\text{H}_2\text{O}$ ($n=43$): `1e_derivs = 0.003 s`, `dia_GIAO = 0.010 s`
+  - Glycine ($n=185$): `1e_derivs = 0.083 s`, `dia_GIAO = 0.701 s`
+  - Benzene ($n=222$): `1e_derivs = 0.159 s`, `dia_GIAO = 1.210 s`

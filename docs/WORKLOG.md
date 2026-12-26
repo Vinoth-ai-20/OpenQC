@@ -7,12 +7,13 @@
 - **Continuum solvation (`SCRF`)**: Audit (`docs/SOLVATION_AUDIT.md`), guards blocking unimplemented combinations and silent `SMD` Water fallback, `SMD (experimental)` log label, SwiG physics tests (`crates/solvation/tests/physics_checks.rs`), `openqc run --export-cavity`, `pyscf.solvent.PCM` exporter, and central-difference numerical gradient fallback (`OPENQC_SOLV_GRAD_STEP`, default `0.005` Bohr; `SMD` stays blocked).
 - **NMR audit & GIAO design**: Audited `crates/scf-core/src/nmr.rs` and `crates/molecular-integrals/src/nmr.rs`; authored `docs/NMR_DESIGN.md` and `docs/ROADMAP_COVERAGE.md`.
 - **DFT grid-response convention (`v0.2.42`)**: Aligned D3 gradient rows in `validation/generate_references.py` and `validation/matrix.toml` with PySCF's default `grid_response = False` and documented in `docs/DFT_GRID_RESPONSE.md`.
+- **NMR Stage 1A (`v0.2.43`)**: Implemented one-electron GIAO derivative integrals (`S^B`, `T^B`, `V^B`, `dia_GIAO` up to `f` shells, Cartesian & spherical) in `crates/molecular-integrals/src/giao.rs` with antisymmetry (`1.1e-16`–`1.3e-15`), gauge-origin shift (`8.9e-16`), finite-field complex London-orbital checks (`4.8e-13`–`8.2e-12` for `s`–`f`), and `def2-TZVP` timings (`0.159 s` / `1.210 s` for benzene).
 - **Platform policy**: macOS paused in CI and release workflows until `v1.0.0` (`docs/PLATFORMS.md`).
 
 ## Open
 
 - Regenerate the 2 D3 gradient references (`h2o_b3lyp_d3bj_grad`, `benzene_b3lyp_d3bj_grad`) in GitHub Actions and promote them via `validation-runner --promote` to reach `95/95`.
-- Implement NMR Stage 1A–1D (`docs/NMR_DESIGN.md`): one-electron GIAO integrals (`giao.rs`), two-electron `G^B[P]` skeleton, direct iterative CPHF solver, shielding assembly, and PySCF `pyscf-properties` validation.
+- Implement NMR Stage 1B–1D (`docs/NMR_DESIGN.md`): two-electron `G^B[P]` skeleton, direct iterative CPHF solver, shielding assembly, and PySCF `pyscf-properties` validation.
 - Analytic PCM/SwiG electrostatic nuclear gradients (`docs/SOLVATION_AUDIT.md` section E2) and external `SMD` validation.
 - Confirm Windows `dispersion-tests-windows` CI stability and remove `continue-on-error: true`.
 - Implement Becke-weight grid-response derivatives in `dft-core` (`docs/DFT_GRID_RESPONSE.md`).
