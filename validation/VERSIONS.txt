@@ -7,7 +7,7 @@ python=3.11.18
 host_os=Linux-7.0.0-1024-azure-x86_64-with-glibc2.43
 runner_image_os=ubuntu26
 runner_image_version=20261214.36.1
-script_sha256=3f5ea05a8d37d46edb852de5a465c84295e1ec3839d0fc20f6a326a192117be0
+script_sha256=d2952a495690d7c1bbdaeaa4fee0604bac5465846fd21aa9a9a0e9f8468e1d25
 
 # conda list --export
 # This file may be used to create an environment using:

@@ -6,7 +6,7 @@
   "pyscf_nao": 43,
   "psi4_version": "1.11",
   "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
-  "script_sha256": "3f5ea05a8d37d46edb852de5a465c84295e1ec3839d0fc20f6a326a192117be0",
+  "script_sha256": "d2952a495690d7c1bbdaeaa4fee0604bac5465846fd21aa9a9a0e9f8468e1d25",
   "scf_summary": {
     "e1": -123.09941383864842,
     "coul": 46.79248851409024,
@@ -16,10 +16,10 @@
   },
   "real_density_xc_check": {
     "n_points": 174621,
-    "openqc_xc_energy_ha": -7.558769846747204,
-    "libxc_xc_energy_ha": -7.558769693620934,
-    "abs_diff_ha": 1.531262698861724e-07,
+    "openqc_xc_energy_ha": -7.558769846747197,
+    "libxc_xc_energy_ha": -7.5587696936209365,
+    "abs_diff_ha": 1.5312626011620978e-07,
     "openqc_nuclear_repulsion_ha": 9.189728850227835,
-    "openqc_total_energy_ha": -76.46292730487964
+    "openqc_total_energy_ha": -76.46292730487966
   }
 }

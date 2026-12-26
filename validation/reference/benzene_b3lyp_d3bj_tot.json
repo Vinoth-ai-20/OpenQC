@@ -1,12 +1,12 @@
 {
   "id": "benzene_b3lyp_d3bj_tot",
   "property": "energy_ha",
-  "reference_value": -232.24864346472575,
+  "reference_value": -232.26755084464392,
   "pyscf_version": "2.15.1",
   "pyscf_nao": 102,
   "psi4_version": "1.11",
   "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
-  "script_sha256": "3f5ea05a8d37d46edb852de5a465c84295e1ec3839d0fc20f6a326a192117be0",
+  "script_sha256": "d2952a495690d7c1bbdaeaa4fee0604bac5465846fd21aa9a9a0e9f8468e1d25",
   "scf_summary": {
     "e1": -713.9913547764007,
     "coul": 313.2244730360543,
@@ -16,10 +16,12 @@
   },
   "real_density_xc_check": {
     "n_points": 670298,
-    "openqc_xc_energy_ha": -28.13373948557817,
-    "libxc_xc_energy_ha": -28.1337382520308,
-    "abs_diff_ha": 1.233547372692101e-06,
+    "openqc_xc_energy_ha": -28.133739485578246,
+    "libxc_xc_energy_ha": -28.13373825203077,
+    "abs_diff_ha": 1.2335474757207976e-06,
     "openqc_nuclear_repulsion_ha": 203.29142959714488,
-    "openqc_total_energy_ha": -232.24864346472646
-  }
+    "openqc_total_energy_ha": -232.24864346472702
+  },
+  "dft_energy_ha": -232.24864346472575,
+  "dispersion_energy_ha": -0.01890737991817162
 }

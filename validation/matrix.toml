@@ -1575,8 +1575,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "B3LYP D3(0) dispersion-only energy"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=0.000e0 <= tol=1.0e-9 (2026-12-26)"
 
 [[row]]
 id = "h2o_pbe0_d3zero_disp"
@@ -1595,8 +1595,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "PBE0 D3(0) dispersion-only energy"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=0.000e0 <= tol=1.0e-9 (2026-12-26)"
 
 [[row]]
 id = "benzene_b3lyp_d3bj_atm_disp"
@@ -1635,8 +1635,8 @@ grid_response = "none"
 reference_program = "PySCF+dftd3"
 reference_version = "pending"
 tolerance = 1e-8
-status = "pending_ref"
-notes = "Total B3LYP-D3(BJ) energy on same grid"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=1.236e-12 <= tol=1.0e-8 (2026-12-26)"
 
 [[row]]
 id = "benzene_b3lyp_d3bj_tot"
@@ -1655,8 +1655,8 @@ grid_response = "none"
 reference_program = "PySCF+dftd3"
 reference_version = "pending"
 tolerance = 1e-8
-status = "pending_ref"
-notes = "Total B3LYP-D3(BJ) energy on same grid"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=5.969e-13 <= tol=1.0e-8 (2026-12-26)"
 
 [[row]]
 id = "h2o_b3lyp_d3bj_grad"
