@@ -1,0 +1,82 @@
+{
+  "id": "formamide_rhf_631gd_cpcm_chloroform",
+  "property": "energy_ha",
+  "reference_value": -168.9147469749642,
+  "gas_energy_ha": -168.89809238111752,
+  "polarization_energy_ha": -0.01665459384668111,
+  "dipole_au": 2.3550437170313243,
+  "cavity": {
+    "atoms": [
+      {
+        "atomic_number": 6,
+        "index": 0,
+        "radius_bohr": 3.8550412942365706,
+        "symbol": "C"
+      },
+      {
+        "atomic_number": 8,
+        "index": 1,
+        "radius_bohr": 3.446860451317405,
+        "symbol": "O"
+      },
+      {
+        "atomic_number": 7,
+        "index": 2,
+        "radius_bohr": 3.5148905918039324,
+        "symbol": "N"
+      },
+      {
+        "atomic_number": 1,
+        "index": 3,
+        "radius_bohr": 2.494438484506017,
+        "symbol": "H"
+      },
+      {
+        "atomic_number": 1,
+        "index": 4,
+        "radius_bohr": 2.494438484506017,
+        "symbol": "H"
+      },
+      {
+        "atomic_number": 1,
+        "index": 5,
+        "radius_bohr": 2.494438484506017,
+        "symbol": "H"
+      }
+    ],
+    "epsilon": 4.7113,
+    "kind": "Cpcm",
+    "lebedev_points": 302,
+    "n_tesserae": 939,
+    "solvent": "Chloroform",
+    "surface_area_bohr2": 280.3720927855285,
+    "vdw_scale": 1.2
+  },
+  "grid_study": {
+    "110": {
+      "total_energy_ha": -168.914572945151,
+      "polarization_energy_ha": -0.01648056403348619,
+      "dipole_au": 2.3521425106171563
+    },
+    "194": {
+      "total_energy_ha": -168.91466932795453,
+      "polarization_energy_ha": -0.016576946837005835,
+      "dipole_au": 2.3536713864807606
+    },
+    "302": {
+      "total_energy_ha": -168.91470616379377,
+      "polarization_energy_ha": -0.016613782676245137,
+      "dipole_au": 2.3543637213010826
+    },
+    "590": {
+      "total_energy_ha": -168.9147469749642,
+      "polarization_energy_ha": -0.01665459384668111,
+      "dipole_au": 2.3550437170313243
+    }
+  },
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 51,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "3f5ea05a8d37d46edb852de5a465c84295e1ec3839d0fc20f6a326a192117be0"
+}

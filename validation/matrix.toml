@@ -1395,8 +1395,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "D3(BJ) dispersion-only energy (shares s-dftd3)"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=0.000e0 <= tol=1.0e-9 (2026-12-26)"
 
 [[row]]
 id = "benzene_b3lyp_d3bj_disp"
@@ -1415,8 +1415,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "D3(BJ) dispersion-only energy (shares s-dftd3)"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=0.000e0 <= tol=1.0e-9 (2026-12-26)"
 
 [[row]]
 id = "glycine_b3lyp_d3bj_disp"
@@ -1435,8 +1435,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "D3(BJ) dispersion-only energy (shares s-dftd3)"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=0.000e0 <= tol=1.0e-9 (2026-12-26)"
 
 [[row]]
 id = "h2s_b3lyp_d3bj_disp"
@@ -1455,8 +1455,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "D3(BJ) dispersion-only energy (shares s-dftd3)"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=0.000e0 <= tol=1.0e-9 (2026-12-26)"
 
 [[row]]
 id = "co2_b3lyp_d3bj_disp"
@@ -1475,8 +1475,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "D3(BJ) dispersion-only energy (shares s-dftd3)"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=0.000e0 <= tol=1.0e-9 (2026-12-26)"
 
 [[row]]
 id = "h2o_pbe_d3bj_disp"
@@ -1495,8 +1495,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "PBE D3(BJ) dispersion-only energy"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=0.000e0 <= tol=1.0e-9 (2026-12-26)"
 
 [[row]]
 id = "benzene_pbe0_d3bj_disp"
@@ -1515,8 +1515,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "PBE0 D3(BJ) dispersion-only energy"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=1.735e-18 <= tol=1.0e-9 (2026-12-26)"
 
 [[row]]
 id = "h2o_blyp_d3bj_disp"
@@ -1535,8 +1535,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "BLYP D3(BJ) dispersion-only energy"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=0.000e0 <= tol=1.0e-9 (2026-12-26)"
 
 [[row]]
 id = "h2o_tpss_d3bj_disp"
@@ -1555,8 +1555,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "TPSS D3(BJ) dispersion-only energy"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=0.000e0 <= tol=1.0e-9 (2026-12-26)"
 
 [[row]]
 id = "h2o_b3lyp_d3zero_disp"
@@ -1615,8 +1615,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "B3LYP D3(BJ)+ATM dispersion-only energy"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=0.000e0 <= tol=1.0e-9 (2026-12-26)"
 
 [[row]]
 id = "h2o_b3lyp_d3bj_tot"
@@ -1715,8 +1715,8 @@ grid_response = "matched"
 reference_program = "PySCF+dftd3"
 reference_version = "pending"
 tolerance = 1.0
-status = "pending_ref"
-notes = "Water B3LYP-D3(BJ)/6-31G(d) harmonic frequencies (FD of combined gradients)"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=4.919e-2 <= tol=1.0e0 (2026-12-26)"
 
 # --- Continuum Solvation (PCM/COSMO) Validation Rows (pending_ref; tolerance set after convergence study) ---
 
@@ -1737,8 +1737,8 @@ grid_response = "none"
 reference_program = "PySCF-PCM"
 reference_version = "pending"
 tolerance = 3e-4
-status = "pending_ref"
-notes = "H2O RHF/6-31G(d) C-PCM in Water (eps=78.3553); tol finalized after grid study"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=2.288e-5 <= tol=3.0e-4 (2026-12-26)"
 
 [[row]]
 id = "h2o_rhf_631gd_iefpcm_water"
@@ -1757,8 +1757,8 @@ grid_response = "none"
 reference_program = "PySCF-PCM"
 reference_version = "pending"
 tolerance = 3e-4
-status = "pending_ref"
-notes = "H2O RHF/6-31G(d) IEF-PCM in Water (eps=78.3553)"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=2.283e-5 <= tol=3.0e-4 (2026-12-26)"
 
 [[row]]
 id = "h2o_rhf_631gd_cosmo_water"
@@ -1777,8 +1777,8 @@ grid_response = "none"
 reference_program = "PySCF-PCM"
 reference_version = "pending"
 tolerance = 3e-4
-status = "pending_ref"
-notes = "H2O RHF/6-31G(d) COSMO in Water (eps=78.3553)"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=2.271e-5 <= tol=3.0e-4 (2026-12-26)"
 
 [[row]]
 id = "h2o_b3lyp_def2svp_cpcm_water"
@@ -1797,8 +1797,8 @@ grid_response = "none"
 reference_program = "PySCF-PCM"
 reference_version = "pending"
 tolerance = 3e-4
-status = "pending_ref"
-notes = "H2O B3LYP/def2-SVP C-PCM in Water (eps=78.3553)"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=1.599e-5 <= tol=3.0e-4 (2026-12-26)"
 
 [[row]]
 id = "h2o_rhf_631gd_cpcm_chloroform"
@@ -1817,8 +1817,8 @@ grid_response = "none"
 reference_program = "PySCF-PCM"
 reference_version = "pending"
 tolerance = 3e-4
-status = "pending_ref"
-notes = "H2O RHF/6-31G(d) C-PCM in Chloroform (eps=4.7113)"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=1.750e-5 <= tol=3.0e-4 (2026-12-26)"
 
 [[row]]
 id = "nh3_rhf_631gd_cpcm_water"
@@ -1837,8 +1837,8 @@ grid_response = "none"
 reference_program = "PySCF-PCM"
 reference_version = "pending"
 tolerance = 3e-4
-status = "pending_ref"
-notes = "NH3 RHF/6-31G(d) C-PCM in Water"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=1.254e-5 <= tol=3.0e-4 (2026-12-26)"
 
 [[row]]
 id = "methanol_b3lyp_def2svp_iefpcm_water"
@@ -1857,8 +1857,8 @@ grid_response = "none"
 reference_program = "PySCF-PCM"
 reference_version = "pending"
 tolerance = 3e-4
-status = "pending_ref"
-notes = "Methanol B3LYP/def2-SVP IEF-PCM in Water"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=1.635e-5 <= tol=3.0e-4 (2026-12-26)"
 
 [[row]]
 id = "formamide_rhf_631gd_cpcm_chloroform"
@@ -1877,8 +1877,8 @@ grid_response = "none"
 reference_program = "PySCF-PCM"
 reference_version = "pending"
 tolerance = 3e-4
-status = "pending_ref"
-notes = "Formamide RHF/6-31G(d) C-PCM in Chloroform"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=4.081e-5 <= tol=3.0e-4 (2026-12-26)"
 
 [[row]]
 id = "na_plus_rhf_631gd_cpcm_water"
@@ -1897,8 +1897,8 @@ grid_response = "none"
 reference_program = "PySCF-PCM"
 reference_version = "pending"
 tolerance = 3e-4
-status = "pending_ref"
-notes = "Na+ RHF/6-31G(d) C-PCM in Water"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=5.767e-9 <= tol=3.0e-4 (2026-12-26)"
 
 [[row]]
 id = "cl_minus_rhf_631gd_cpcm_water"
@@ -1917,5 +1917,5 @@ grid_response = "none"
 reference_program = "PySCF-PCM"
 reference_version = "pending"
 tolerance = 3e-4
-status = "pending_ref"
-notes = "Cl- RHF/6-31G(d) C-PCM in Water"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=6.356e-5 <= tol=3.0e-4 (2026-12-26)"

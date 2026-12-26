@@ -1,0 +1,29 @@
+{
+  "id": "h2o_tpss_d3bj_disp",
+  "property": "dispersion_ha",
+  "reference_value": -0.0004204431426414387,
+  "dispersion_gradient_ha_bohr": [
+    [
+      0.0,
+      2.117582368135751e-22,
+      -1.7767117737329341e-06
+    ],
+    [
+      0.0,
+      4.673650318696545e-07,
+      8.883558868664671e-07
+    ],
+    [
+      0.0,
+      -4.673650318696547e-07,
+      8.883558868664671e-07
+    ]
+  ],
+  "damping": "D3BJ",
+  "atm": false,
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 19,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "3f5ea05a8d37d46edb852de5a465c84295e1ec3839d0fc20f6a326a192117be0"
+}

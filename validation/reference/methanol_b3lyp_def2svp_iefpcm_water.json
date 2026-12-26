@@ -1,0 +1,82 @@
+{
+  "id": "methanol_b3lyp_def2svp_iefpcm_water",
+  "property": "energy_ha",
+  "reference_value": -115.63415661969162,
+  "gas_energy_ha": -115.62790332968149,
+  "polarization_energy_ha": -0.00625329001013597,
+  "dipole_au": 0.7143633455969137,
+  "cavity": {
+    "atoms": [
+      {
+        "atomic_number": 6,
+        "index": 0,
+        "radius_bohr": 3.8550412942365706,
+        "symbol": "C"
+      },
+      {
+        "atomic_number": 8,
+        "index": 1,
+        "radius_bohr": 3.446860451317405,
+        "symbol": "O"
+      },
+      {
+        "atomic_number": 1,
+        "index": 2,
+        "radius_bohr": 2.494438484506017,
+        "symbol": "H"
+      },
+      {
+        "atomic_number": 1,
+        "index": 3,
+        "radius_bohr": 2.494438484506017,
+        "symbol": "H"
+      },
+      {
+        "atomic_number": 1,
+        "index": 4,
+        "radius_bohr": 2.494438484506017,
+        "symbol": "H"
+      },
+      {
+        "atomic_number": 1,
+        "index": 5,
+        "radius_bohr": 2.494438484506017,
+        "symbol": "H"
+      }
+    ],
+    "epsilon": 78.3553,
+    "kind": "IefPcm",
+    "lebedev_points": 302,
+    "n_tesserae": 902,
+    "solvent": "Water",
+    "surface_area_bohr2": 249.842478657123,
+    "vdw_scale": 1.2
+  },
+  "grid_study": {
+    "110": {
+      "total_energy_ha": -115.63408511495228,
+      "polarization_energy_ha": -0.006181785270797491,
+      "dipole_au": 0.7132672650606235
+    },
+    "194": {
+      "total_energy_ha": -115.63412671566905,
+      "polarization_energy_ha": -0.0062233859875675535,
+      "dipole_au": 0.7138114189536781
+    },
+    "302": {
+      "total_energy_ha": -115.63414027118583,
+      "polarization_energy_ha": -0.006236941504340621,
+      "dipole_au": 0.7140969281619883
+    },
+    "590": {
+      "total_energy_ha": -115.63415661969162,
+      "polarization_energy_ha": -0.00625329001013597,
+      "dipole_au": 0.7143633455969137
+    }
+  },
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 48,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "3f5ea05a8d37d46edb852de5a465c84295e1ec3839d0fc20f6a326a192117be0"
+}

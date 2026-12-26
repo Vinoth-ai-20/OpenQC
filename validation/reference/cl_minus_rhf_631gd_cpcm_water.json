@@ -1,0 +1,52 @@
+{
+  "id": "cl_minus_rhf_631gd_cpcm_water",
+  "property": "energy_ha",
+  "reference_value": -459.6460067112315,
+  "gas_energy_ha": -459.5259971460441,
+  "polarization_energy_ha": -0.12000956518738803,
+  "dipole_au": 1.6927467646502381e-15,
+  "cavity": {
+    "atoms": [
+      {
+        "atomic_number": 17,
+        "index": 0,
+        "radius_bohr": 3.968424861714117,
+        "symbol": "Cl"
+      }
+    ],
+    "epsilon": 78.3553,
+    "kind": "Cpcm",
+    "lebedev_points": 302,
+    "n_tesserae": 302,
+    "solvent": "Water",
+    "surface_area_bohr2": 197.90017924831514,
+    "vdw_scale": 1.2
+  },
+  "grid_study": {
+    "110": {
+      "total_energy_ha": -459.645710163438,
+      "polarization_energy_ha": -0.11971301739390583,
+      "dipole_au": 2.7472636418387137e-14
+    },
+    "194": {
+      "total_energy_ha": -459.64586995275585,
+      "polarization_energy_ha": -0.11987280671172584,
+      "dipole_au": 1.0693235468468454e-15
+    },
+    "302": {
+      "total_energy_ha": -459.645943150865,
+      "polarization_energy_ha": -0.11994600482086071,
+      "dipole_au": 2.819895584790783e-15
+    },
+    "590": {
+      "total_energy_ha": -459.6460067112315,
+      "polarization_energy_ha": -0.12000956518738803,
+      "dipole_au": 1.6927467646502381e-15
+    }
+  },
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 19,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "3f5ea05a8d37d46edb852de5a465c84295e1ec3839d0fc20f6a326a192117be0"
+}

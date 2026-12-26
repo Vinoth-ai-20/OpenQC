@@ -1,0 +1,42 @@
+{
+  "id": "h2o_b3lyp_d3bj_grad",
+  "property": "gradient_max_ha_bohr",
+  "reference_value": 0.013958569210563265,
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 19,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "3f5ea05a8d37d46edb852de5a465c84295e1ec3839d0fc20f6a326a192117be0",
+  "scf_summary": {
+    "e1": -123.12040481008127,
+    "coul": 46.875826159511774,
+    "exc": -9.353880077651196,
+    "nuc": 9.18972885052306,
+    "e_disp": 0.0
+  },
+  "real_density_xc_check": {
+    "n_points": 173017,
+    "openqc_xc_energy_ha": -7.563459676696599,
+    "libxc_xc_energy_ha": -7.5634594011717935,
+    "abs_diff_ha": 2.755248056374171e-07,
+    "openqc_nuclear_repulsion_ha": 9.189728850227835,
+    "openqc_total_energy_ha": -76.4087298776987
+  },
+  "gradient_ha_bohr": [
+    [
+      1.708730947405045e-17,
+      5.50917005157775e-16,
+      -0.013958569210563265
+    ],
+    [
+      2.545998274111334e-17,
+      -0.007858631426993057,
+      0.006979284605280522
+    ],
+    [
+      -4.2481921785717846e-17,
+      0.007858631426993501,
+      0.006979284605282077
+    ]
+  ]
+}

@@ -7,7 +7,7 @@ python=3.11.18
 host_os=Linux-7.0.0-1024-azure-x86_64-with-glibc2.43
 runner_image_os=ubuntu26
 runner_image_version=20261214.36.1
-script_sha256=ce6b3031bd86c814e50fab57514cc24bb0cf162bbcb8f8d991cc13de0be5cff9
+script_sha256=3f5ea05a8d37d46edb852de5a465c84295e1ec3839d0fc20f6a326a192117be0
 
 # conda list --export
 # This file may be used to create an environment using:
@@ -15,7 +15,7 @@ script_sha256=ce6b3031bd86c814e50fab57514cc24bb0cf162bbcb8f8d991cc13de0be5cff9
 # platform: linux-64
 # created-by: conda 26.11.0
 _openmp_mutex=4.5=8_kmp_llvm
-_x86_64-microarch-level=4=3_x86_64_v4
+_x86_64-microarch-level=3=3_x86_64_v3
 annotated-types=0.8.0=pyhd8ed1ab_0
 armadillo=15.8.1=h67ef746_0
 arpack=3.9.1=nompi_hf03ea27_102
@@ -105,7 +105,8 @@ pycparser=3.12=pyh5ded981_1
 pydantic=2.14.4=pyh5ded981_0
 pydantic-core=2.50.5=py311ha6e1976_0
 pydantic-settings=2.16.4=pyh5ded981_0
-pyscf=2.15.1=py311h72c578a_1401
+pyscf=2.15.1=py311hbddad35_1301
+pyscf-dispersion=1.7.0=pypi_0
 python=3.11.18=h5f976f7_0_cpython
 python-dotenv=1.2.4=pyh5ded981_0
 python_abi=3.11=9_cp311

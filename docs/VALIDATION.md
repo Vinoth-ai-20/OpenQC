@@ -2,7 +2,7 @@
 
 ## Validation Matrix
 
-All 68 rows are defined in `validation/matrix.toml` and compared against external reference JSONs in `validation/reference/*.json` by `crates/validation-runner` (`68/68` validated against PySCF `2.15.1`, including `pyscf_nao` basis-function count checks, all 11 MolSSI BSE basis sets added for `H–Kr`, and `f`-function energies/gradients on `H2O`, `H2S`, `CH3`, `CO2`, and `O2-`).
+All 95 rows are defined in `validation/matrix.toml` and compared against external reference JSONs in `validation/reference/*.json` by `crates/validation-runner` (`89/95` validated against PySCF `2.15.1` / `dftd3-python` `1.7.0`, including all `10/10` solvation rows, `11/17` D3 rows, and all `68/68` prior rows; `6` D3 rows fail due to reference-generator bugs triaged below).
 
 ```bash
 cargo test --release --locked -p validation-runner

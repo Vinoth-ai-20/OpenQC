@@ -259,7 +259,7 @@ fn build_gjf(row: &MatrixRow, mol: &MoleculeDef) -> String {
     } else if row.feature == "D3ZERO" {
         " EmpiricalDispersion=GD3"
     } else if row.feature == "D3BJ_ATM" {
-        " EmpiricalDispersion=GD3BJATM"
+        " EmpiricalDispersion=GD3BJ-ATM"
     } else {
         ""
     };

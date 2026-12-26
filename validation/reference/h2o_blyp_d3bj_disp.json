@@ -1,0 +1,29 @@
+{
+  "id": "h2o_blyp_d3bj_disp",
+  "property": "dispersion_ha",
+  "reference_value": -0.000719221000454415,
+  "dispersion_gradient_ha_bohr": [
+    [
+      0.0,
+      0.0,
+      -2.9592489840535115e-06
+    ],
+    [
+      0.0,
+      1.5908043876161157e-06,
+      1.4796244920267558e-06
+    ],
+    [
+      0.0,
+      -1.5908043876161157e-06,
+      1.4796244920267558e-06
+    ]
+  ],
+  "damping": "D3BJ",
+  "atm": false,
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 19,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "3f5ea05a8d37d46edb852de5a465c84295e1ec3839d0fc20f6a326a192117be0"
+}

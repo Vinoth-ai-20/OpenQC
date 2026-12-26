@@ -1,0 +1,29 @@
+{
+  "id": "h2o_pbe0_d3zero_disp",
+  "property": "dispersion_ha",
+  "reference_value": -0.0003564536139173095,
+  "dispersion_gradient_ha_bohr": [
+    [
+      0.0,
+      0.0,
+      0.00017269300392505548
+    ],
+    [
+      0.0,
+      0.00011820982857843994,
+      -8.634650196252774e-05
+    ],
+    [
+      0.0,
+      -0.00011820982857843994,
+      -8.634650196252774e-05
+    ]
+  ],
+  "damping": "D3ZERO",
+  "atm": false,
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 19,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "3f5ea05a8d37d46edb852de5a465c84295e1ec3839d0fc20f6a326a192117be0"
+}
