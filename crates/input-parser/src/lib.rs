@@ -1392,7 +1392,8 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
             "tda" => td_request = Some(parse_td_options(opt.as_deref(), true)?),
             "empiricaldispersion" => {
                 if let Some(o) = opt.as_deref() {
-                    match o {
+                    let norm = o.to_ascii_lowercase().replace(' ', "");
+                    match norm.as_str() {
                         "gd3bj" | "d3bj" => {
                             empirical_dispersion_d3bj = true;
                             dispersion_scheme = Some("d3bj".to_string());
@@ -1925,10 +1926,13 @@ fn split_keyword_option(token: &str) -> (String, Option<String>) {
     match (eq_idx, paren_idx) {
         (Some(eq), Some(par)) if eq < par => {
             let (k, v) = token.split_at(eq);
-            let stripped = v[1..]
-                .trim_start_matches('(')
-                .trim_end_matches(')')
-                .to_string();
+            let raw_v = v[1..].trim();
+            let stripped =
+                if let Some(inner) = raw_v.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
+                    inner.trim().to_string()
+                } else {
+                    raw_v.to_string()
+                };
             (k.trim().to_string(), Some(stripped))
         }
         (Some(eq), None) => {
@@ -2364,5 +2368,21 @@ Step 2 Freq
         assert_eq!(steps[0].opt_algorithm, OptAlgorithm::MlKrigingBfgs);
         assert!(steps[1].geom_from_checkpoint);
         assert_eq!(steps[1].molecule.atoms.len(), 2);
+    }
+
+    #[test]
+    fn empirical_dispersion_nested_parens_parse() {
+        let cases = [
+            "#P B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ(ATM)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+            "#P B3LYP/6-31G(d) empiricaldispersion=gd3bj(atm)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+            "#P Opt Freq B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ(ATM) SCRF=(CPCM,Solvent=Water) Pop=(CHELPG,NBO)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+            "#P B3LYP/6-31G(d) EmpiricalDispersion=GD3(ATM)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+        ];
+        for (i, gjf) in cases.iter().enumerate() {
+            let d = parse_gjf(gjf).unwrap_or_else(|e| panic!("case {i} failed: {e}"));
+            assert!(d.empirical_dispersion_d3bj);
+            let expected = if i == 3 { "d3zero-atm" } else { "d3bj-atm" };
+            assert_eq!(d.dispersion_scheme.as_deref(), Some(expected));
+        }
     }
 }

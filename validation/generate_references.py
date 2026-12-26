@@ -900,8 +900,8 @@ def main(argv: list[str] | None = None) -> int:
                 assert abs(float(ref_val) - psi4_e) <= 1e-8, f"PySCF vs Psi4 mismatch on {rid}: {abs(float(ref_val) - psi4_e)}"
         elif prop == "gradient_max_ha_bohr":
             g_mod = mf.nuc_grad_method()
-            if row["grid_response"] == "matched" and hasattr(g_mod, "grid_response"):
-                g_mod.grid_response = True
+            if hasattr(g_mod, "grid_response"):
+                g_mod.grid_response = row["grid_response"] == "matched"
             grad = g_mod.kernel()
             if row["feature"] in ("D3BJ", "D3ZERO", "D3BJ_ATM"):
                 from dftd3.interface import (
