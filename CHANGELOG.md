@@ -24,6 +24,12 @@
 - Pure-Rust electronic structure engine: RHF, UHF, ROHF, Kohn-Sham DFT (SVWN5, PBE, BLYP, B3LYP, B3LYP5, PBE0, TPSS, M06-2X, wB97X-D), MP2, UMP2, CCSD, CIS, TD-DFT, C-PCM / IEF-PCM / COSMO, analytical gradients, trust-radius BFGS / ML-Kriging optimization, harmonic frequencies, and optional CUDA FP64 DGEMM acceleration.
 - Streaming `.log` writer, atomic `.fchk` / `.ochk` checkpoints, non-blocking JSON-RPC 2.0 daemon, OS signal cancellation, hardware execution telemetry, and experimental-method containment banners.
 
+## [0.2.44] - 2026-12-26
+
+### Changed
+
+- Commit regenerated PySCF/dftd3-python reference JSONs and promote benzene_b3lyp_d3bj_grad (4.737e-8 Eh/bohr; 94/95 pass, only h2o_b3lyp_d3bj_grad at 6.854e-7)
+
 ## [0.2.43] - 2026-12-26
 
 ### Added

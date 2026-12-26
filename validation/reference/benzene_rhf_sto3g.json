@@ -6,7 +6,7 @@
   "pyscf_nao": 36,
   "psi4_version": "1.11",
   "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
-  "script_sha256": "d2952a495690d7c1bbdaeaa4fee0604bac5465846fd21aa9a9a0e9f8468e1d25",
-  "psi4_energy_ha": -227.89069244339288,
-  "pyscf_psi4_diff_ha": 1.042224084812915e-10
+  "script_sha256": "c2f2de2438ad5aab2435bd3eb75db060070020fcab3c2128aef156b17c1e4ac3",
+  "psi4_energy_ha": -227.89069244339225,
+  "pyscf_psi4_diff_ha": 1.0484768608876038e-10
 }

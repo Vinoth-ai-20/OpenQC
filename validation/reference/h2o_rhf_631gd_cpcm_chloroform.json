@@ -1,10 +1,10 @@
 {
   "id": "h2o_rhf_631gd_cpcm_chloroform",
   "property": "energy_ha",
-  "reference_value": -76.01959113798344,
-  "gas_energy_ha": -76.01050599776315,
-  "polarization_energy_ha": -0.009085140220292942,
-  "dipole_au": 0.9579337575316784,
+  "reference_value": -76.01959113798341,
+  "gas_energy_ha": -76.0105059977632,
+  "polarization_energy_ha": -0.009085140220207677,
+  "dipole_au": 0.9579337575322832,
   "cavity": {
     "atoms": [
       {
@@ -36,29 +36,29 @@
   },
   "grid_study": {
     "110": {
-      "total_energy_ha": -76.0195149950967,
-      "polarization_energy_ha": -0.009008997333552315,
-      "dipole_au": 0.9571744152880866
+      "total_energy_ha": -76.01951499509653,
+      "polarization_energy_ha": -0.009008997333324942,
+      "dipole_au": 0.9571744152909669
     },
     "194": {
-      "total_energy_ha": -76.01955747777879,
+      "total_energy_ha": -76.01955747777885,
       "polarization_energy_ha": -0.00905148001564271,
-      "dipole_au": 0.9576229597711177
+      "dipole_au": 0.957622959768057
     },
     "302": {
-      "total_energy_ha": -76.01957363942367,
-      "polarization_energy_ha": -0.009067641660521986,
-      "dipole_au": 0.9577665093343054
+      "total_energy_ha": -76.0195736394237,
+      "polarization_energy_ha": -0.009067641660493564,
+      "dipole_au": 0.9577665093361394
     },
     "590": {
-      "total_energy_ha": -76.01959113798344,
-      "polarization_energy_ha": -0.009085140220292942,
-      "dipole_au": 0.9579337575316784
+      "total_energy_ha": -76.01959113798341,
+      "polarization_energy_ha": -0.009085140220207677,
+      "dipole_au": 0.9579337575322832
     }
   },
   "pyscf_version": "2.15.1",
   "pyscf_nao": 19,
   "psi4_version": "1.11",
   "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
-  "script_sha256": "d2952a495690d7c1bbdaeaa4fee0604bac5465846fd21aa9a9a0e9f8468e1d25"
+  "script_sha256": "c2f2de2438ad5aab2435bd3eb75db060070020fcab3c2128aef156b17c1e4ac3"
 }

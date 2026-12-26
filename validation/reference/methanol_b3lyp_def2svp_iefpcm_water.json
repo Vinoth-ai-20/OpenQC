@@ -1,10 +1,10 @@
 {
   "id": "methanol_b3lyp_def2svp_iefpcm_water",
   "property": "energy_ha",
-  "reference_value": -115.63415661969162,
-  "gas_energy_ha": -115.62790332968149,
-  "polarization_energy_ha": -0.00625329001013597,
-  "dipole_au": 0.7143633455969137,
+  "reference_value": -115.63415661969151,
+  "gas_energy_ha": -115.62790332968152,
+  "polarization_energy_ha": -0.0062532900099938615,
+  "dipole_au": 0.7143633455968164,
   "cavity": {
     "atoms": [
       {
@@ -54,29 +54,29 @@
   },
   "grid_study": {
     "110": {
-      "total_energy_ha": -115.63408511495228,
-      "polarization_energy_ha": -0.006181785270797491,
-      "dipole_au": 0.7132672650606235
+      "total_energy_ha": -115.6340851149524,
+      "polarization_energy_ha": -0.006181785270882756,
+      "dipole_au": 0.7132672650606022
     },
     "194": {
-      "total_energy_ha": -115.63412671566905,
-      "polarization_energy_ha": -0.0062233859875675535,
-      "dipole_au": 0.7138114189536781
+      "total_energy_ha": -115.63412671566886,
+      "polarization_energy_ha": -0.00622338598734018,
+      "dipole_au": 0.7138114189536829
     },
     "302": {
-      "total_energy_ha": -115.63414027118583,
-      "polarization_energy_ha": -0.006236941504340621,
-      "dipole_au": 0.7140969281619883
+      "total_energy_ha": -115.63414027118606,
+      "polarization_energy_ha": -0.006236941504539573,
+      "dipole_au": 0.7140969281620635
     },
     "590": {
-      "total_energy_ha": -115.63415661969162,
-      "polarization_energy_ha": -0.00625329001013597,
-      "dipole_au": 0.7143633455969137
+      "total_energy_ha": -115.63415661969151,
+      "polarization_energy_ha": -0.0062532900099938615,
+      "dipole_au": 0.7143633455968164
     }
   },
   "pyscf_version": "2.15.1",
   "pyscf_nao": 48,
   "psi4_version": "1.11",
   "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
-  "script_sha256": "d2952a495690d7c1bbdaeaa4fee0604bac5465846fd21aa9a9a0e9f8468e1d25"
+  "script_sha256": "c2f2de2438ad5aab2435bd3eb75db060070020fcab3c2128aef156b17c1e4ac3"
 }

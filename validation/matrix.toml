@@ -1695,8 +1695,8 @@ grid_response = "none"
 reference_program = "PySCF+dftd3"
 reference_version = "pending"
 tolerance = 1e-7
-status = "pending_ref"
-notes = "Combined B3LYP-D3(BJ) nuclear gradient"
+status = "validated"
+notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=4.737e-8 <= tol=1.0e-7 (2026-12-26)"
 
 [[row]]
 id = "h2o_b3lyp_d3bj_631gd_freq"

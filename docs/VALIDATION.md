@@ -2,7 +2,7 @@
 
 ## Validation Matrix
 
-All 95 rows are defined in `validation/matrix.toml` and compared against external reference JSONs in `validation/reference/*.json` by `crates/validation-runner` (`93/95` validated against PySCF `2.15.1` / `dftd3-python` `1.7.0`, including all `10/10` solvation rows, `15/17` D3 rows, and all `68/68` prior rows; all `12/12` `dispersion_ha` rows match to `0.000e0`–`1.735e-18 Eh`, and both `B3LYP-D3(BJ)` total energies match to `5.97e-13`–`1.27e-12 Eh`. The `2` remaining rows `h2o_b3lyp_d3bj_grad` (`8.113e-7`) and `benzene_b3lyp_d3bj_grad` (`2.507e-6` vs `1.0e-7` tol) differ solely because PySCF ran with `g_mod.grid_response = True` while OpenQC's B3LYP gradient uses fixed Becke grid weights — proven by `h2o_b3lyp_631gd_grad` (`grid_response = False`: `0.01395938`) minus `dft_gradient_ha_bohr` (`grid_response = True`: `0.01395857`) = `8.11e-7 Eh/bohr`).
+All 95 rows are defined in `validation/matrix.toml` and compared against external reference JSONs in `validation/reference/*.json` by `crates/validation-runner` (`94/95` validated against PySCF `2.15.1` / `dftd3-python` `1.7.0`, including all `10/10` solvation rows, `16/17` D3 rows, and all `68/68` prior rows; `benzene_b3lyp_d3bj_grad` passes at `4.737e-8 Eh/bohr` with `grid_response = False`. The single remaining row `h2o_b3lyp_d3bj_grad` has `|diff| = 6.854e-7 Eh/bohr` vs `1.0e-7` tol: OpenQC `0.0139617` vs PySCF `0.0139610`, matching the difference between PySCF `dft_gradient_ha_bohr` (`0.013958695`) and `h2o_b3lyp_631gd_grad` (`0.013959380`) + D3 (`0.000002334`)).
 
 ```bash
 cargo test --release --locked -p validation-runner
