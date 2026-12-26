@@ -31,6 +31,6 @@ Because both OpenQC's optional runtime dispersion backend and `dftd3-python` cal
 
 ## Continuum Solvation Reference Setup and Tolerance Rule
 
-- **Cavity matching:** `validation/generate_references.py` invokes `openqc --export-cavity <out.json> <input.gjf>` so PySCF uses identical per-atom radii (in Ångström, converted from Bohr).
-- **PySCF attributes (`pyscf.solvent.PCM`):** `method` (`"C-PCM"`, `"IEF-PCM"`, `"COSMO"`), `eps` (dielectric constant), `lebedev_order` (`110`, `194`, `302`, `590`), and `radii_table` (per-atomic-number array copied from `pyscf.solvent.pcm.RADII`).
+- **Cavity matching:** `validation/generate_references.py` invokes `openqc run --export-cavity <out.json> <input.gjf>` so PySCF uses identical per-atom radii (in **Bohr**).
+- **PySCF attributes (`pyscf.solvent.PCM`):** `method` (`"C-PCM"`, `"IEF-PCM"`, `"COSMO"`), `eps` (dielectric constant), `lebedev_order` (angular degree: `17→110`, `23→194`, `29→302`, `41→590` points), and `radii_table` (per-atomic-number array in Bohr, initialized from `pyscf.solvent.pcm.modified_Bondi` or `1.2 * pyscf.data.radii.VDW`).
 - **Tolerance rule:** After running the Lebedev convergence study (`110, 194, 302, 590`) in both programs, each row's tolerance is set to `3x` the difference at the finest common level, capped at `3e-4 Eh`. Any row exceeding `3e-4 Eh` requires a written explanation and the label `validated within cavity discretization error`.

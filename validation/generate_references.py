@@ -748,11 +748,22 @@ def main(argv: list[str] | None = None) -> int:
             mf_gas.chkfile = None
             mf_gas.conv_tol = float(row["scf_tol"])
             e_gas = float(mf_gas.kernel())
-            # Convergence study over Lebedev orders matching OpenQC (110, 194, 302, 590)
+            # Convergence study over Lebedev orders matching OpenQC point counts (110, 194, 302, 590)
+            # PySCF lebedev_order takes the angular degree, not the number of points.
+            lebedev_degree_for_pts = {110: 17, 194: 23, 302: 29, 590: 41}
             orders = [110, 194, 302, 590]
             grid_study: dict[str, object] = {}
             e_finest = e_gas
             dip_finest = None
+            base_radii = getattr(
+                pyscf_solvent.pcm,
+                "modified_Bondi",
+                None,
+            )
+            if base_radii is None:
+                from pyscf.data import radii as pyscf_radii
+
+                base_radii = 1.2 * pyscf_radii.VDW
             for ng in orders:
                 mf_s = (dft.RKS(pmol) if is_dft else scf.RHF(pmol)).PCM()
                 if is_dft:
@@ -761,13 +772,11 @@ def main(argv: list[str] | None = None) -> int:
                     mf_s.grids.prune = None
                 mf_s.with_solvent.method = pcm_method
                 mf_s.with_solvent.eps = eps
-                mf_s.with_solvent.lebedev_order = ng
-                # Build radii_table in Angstrom indexed by atomic number where present
-                import copy
-
-                r_tab = copy.copy(pyscf_solvent.pcm.RADII)
+                mf_s.with_solvent.lebedev_order = lebedev_degree_for_pts[ng]
+                # PySCF radii_table is in Bohr (matching OpenQC's radius_bohr directly)
+                r_tab = np.array(base_radii, dtype=float, copy=True)
                 for a in cav["atoms"]:
-                    r_tab[int(a["atomic_number"])] = float(a["radius_bohr"]) * BOHR_TO_ANGSTROM
+                    r_tab[int(a["atomic_number"])] = float(a["radius_bohr"])
                 mf_s.with_solvent.radii_table = r_tab
                 mf_s.chkfile = None
                 mf_s.conv_tol = float(row["scf_tol"])
