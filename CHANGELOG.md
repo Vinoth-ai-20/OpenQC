@@ -24,6 +24,12 @@
 - Pure-Rust electronic structure engine: RHF, UHF, ROHF, Kohn-Sham DFT (SVWN5, PBE, BLYP, B3LYP, B3LYP5, PBE0, TPSS, M06-2X, wB97X-D), MP2, UMP2, CCSD, CIS, TD-DFT, C-PCM / IEF-PCM / COSMO, analytical gradients, trust-radius BFGS / ML-Kriging optimization, harmonic frequencies, and optional CUDA FP64 DGEMM acceleration.
 - Streaming `.log` writer, atomic `.fchk` / `.ochk` checkpoints, non-blocking JSON-RPC 2.0 daemon, OS signal cancellation, hardware execution telemetry, and experimental-method containment banners.
 
+## [0.2.36] - 2026-12-26
+
+### Added
+
+- Add D3 validation rows and live job-level tests, --export-cavity and PySCF PCM exporter with pending_ref rows, and numerical central-difference solvation gradient fallback (OPENQC_SOLV_GRAD_STEP)
+
 ## [0.2.35] - 2026-12-25
 
 ### Added

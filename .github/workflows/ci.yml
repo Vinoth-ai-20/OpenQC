@@ -168,6 +168,7 @@ jobs:
         run: |
           export OPENQC_DFTD3_LIB="$CONDA_PREFIX/lib/libs-dftd3.so.1"
           cargo test --release --locked -p dispersion -- --nocapture
+          cargo test --release --locked -p job-runner --test d3_integration -- --nocapture
           cargo run --release --locked --bin openqc -- dispersion-info --functionals
 
   dispersion-tests-windows:

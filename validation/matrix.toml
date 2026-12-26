@@ -1375,3 +1375,547 @@ reference_version = "pending"
 tolerance = 1e-6
 status = "validated"
 notes = "validated against PySCF 2.15.1; measured diff=1.627e-9 <= tol=1.0e-6 (2026-12-24)"
+
+# --- Empirical Dispersion (D3) Validation Rows (pending_ref; share s-dftd3 library) ---
+
+[[row]]
+id = "h2o_b3lyp_d3bj_disp"
+feature = "D3BJ"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd3-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "D3(BJ) dispersion-only energy (shares s-dftd3)"
+
+[[row]]
+id = "benzene_b3lyp_d3bj_disp"
+feature = "D3BJ"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "benzene"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd3-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "D3(BJ) dispersion-only energy (shares s-dftd3)"
+
+[[row]]
+id = "glycine_b3lyp_d3bj_disp"
+feature = "D3BJ"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "glycine"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd3-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "D3(BJ) dispersion-only energy (shares s-dftd3)"
+
+[[row]]
+id = "h2s_b3lyp_d3bj_disp"
+feature = "D3BJ"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2s"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd3-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "D3(BJ) dispersion-only energy (shares s-dftd3)"
+
+[[row]]
+id = "co2_b3lyp_d3bj_disp"
+feature = "D3BJ"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "co2"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd3-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "D3(BJ) dispersion-only energy (shares s-dftd3)"
+
+[[row]]
+id = "h2o_pbe_d3bj_disp"
+feature = "D3BJ"
+method = "PBE"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd3-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "PBE D3(BJ) dispersion-only energy"
+
+[[row]]
+id = "benzene_pbe0_d3bj_disp"
+feature = "D3BJ"
+method = "PBE0"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "benzene"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd3-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "PBE0 D3(BJ) dispersion-only energy"
+
+[[row]]
+id = "h2o_blyp_d3bj_disp"
+feature = "D3BJ"
+method = "BLYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd3-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "BLYP D3(BJ) dispersion-only energy"
+
+[[row]]
+id = "h2o_tpss_d3bj_disp"
+feature = "D3BJ"
+method = "TPSS"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd3-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "TPSS D3(BJ) dispersion-only energy"
+
+[[row]]
+id = "h2o_b3lyp_d3zero_disp"
+feature = "D3ZERO"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D3ZERO"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd3-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "B3LYP D3(0) dispersion-only energy"
+
+[[row]]
+id = "h2o_pbe0_d3zero_disp"
+feature = "D3ZERO"
+method = "PBE0"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D3ZERO"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd3-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "PBE0 D3(0) dispersion-only energy"
+
+[[row]]
+id = "benzene_b3lyp_d3bj_atm_disp"
+feature = "D3BJ_ATM"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "benzene"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd3-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "B3LYP D3(BJ)+ATM dispersion-only energy"
+
+[[row]]
+id = "h2o_b3lyp_d3bj_tot"
+feature = "D3BJ"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF+dftd3"
+reference_version = "pending"
+tolerance = 1e-8
+status = "pending_ref"
+notes = "Total B3LYP-D3(BJ) energy on same grid"
+
+[[row]]
+id = "benzene_b3lyp_d3bj_tot"
+feature = "D3BJ"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "benzene"
+property = "energy_ha"
+speed = "slow"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF+dftd3"
+reference_version = "pending"
+tolerance = 1e-8
+status = "pending_ref"
+notes = "Total B3LYP-D3(BJ) energy on same grid"
+
+[[row]]
+id = "h2o_b3lyp_d3bj_grad"
+feature = "D3BJ"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "gradient_max_ha_bohr"
+speed = "fast"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "matched"
+reference_program = "PySCF+dftd3"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "Combined B3LYP-D3(BJ) nuclear gradient"
+
+[[row]]
+id = "benzene_b3lyp_d3bj_grad"
+feature = "D3BJ"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "benzene"
+property = "gradient_max_ha_bohr"
+speed = "slow"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "matched"
+reference_program = "PySCF+dftd3"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "Combined B3LYP-D3(BJ) nuclear gradient"
+
+[[row]]
+id = "h2o_b3lyp_d3bj_631gd_freq"
+feature = "D3BJ"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "freq_cm1"
+speed = "slow"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "matched"
+reference_program = "PySCF+dftd3"
+reference_version = "pending"
+tolerance = 1.0
+status = "pending_ref"
+notes = "Water B3LYP-D3(BJ)/6-31G(d) harmonic frequencies (FD of combined gradients)"
+
+# --- Continuum Solvation (PCM/COSMO) Validation Rows (pending_ref; tolerance set after convergence study) ---
+
+[[row]]
+id = "h2o_rhf_631gd_cpcm_water"
+feature = "CPCM"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "CPCM"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-PCM"
+reference_version = "pending"
+tolerance = 3e-4
+status = "pending_ref"
+notes = "H2O RHF/6-31G(d) C-PCM in Water (eps=78.3553); tol finalized after grid study"
+
+[[row]]
+id = "h2o_rhf_631gd_iefpcm_water"
+feature = "IEFPCM"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "IEFPCM"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-PCM"
+reference_version = "pending"
+tolerance = 3e-4
+status = "pending_ref"
+notes = "H2O RHF/6-31G(d) IEF-PCM in Water (eps=78.3553)"
+
+[[row]]
+id = "h2o_rhf_631gd_cosmo_water"
+feature = "COSMO"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "COSMO"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-PCM"
+reference_version = "pending"
+tolerance = 3e-4
+status = "pending_ref"
+notes = "H2O RHF/6-31G(d) COSMO in Water (eps=78.3553)"
+
+[[row]]
+id = "h2o_b3lyp_def2svp_cpcm_water"
+feature = "CPCM"
+method = "B3LYP"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "CPCM"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-PCM"
+reference_version = "pending"
+tolerance = 3e-4
+status = "pending_ref"
+notes = "H2O B3LYP/def2-SVP C-PCM in Water (eps=78.3553)"
+
+[[row]]
+id = "h2o_rhf_631gd_cpcm_chloroform"
+feature = "CPCM"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "CPCM"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-PCM"
+reference_version = "pending"
+tolerance = 3e-4
+status = "pending_ref"
+notes = "H2O RHF/6-31G(d) C-PCM in Chloroform (eps=4.7113)"
+
+[[row]]
+id = "nh3_rhf_631gd_cpcm_water"
+feature = "CPCM"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "nh3"
+property = "energy_ha"
+speed = "fast"
+registry_key = "CPCM"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-PCM"
+reference_version = "pending"
+tolerance = 3e-4
+status = "pending_ref"
+notes = "NH3 RHF/6-31G(d) C-PCM in Water"
+
+[[row]]
+id = "methanol_b3lyp_def2svp_iefpcm_water"
+feature = "IEFPCM"
+method = "B3LYP"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "methanol"
+property = "energy_ha"
+speed = "fast"
+registry_key = "IEFPCM"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-PCM"
+reference_version = "pending"
+tolerance = 3e-4
+status = "pending_ref"
+notes = "Methanol B3LYP/def2-SVP IEF-PCM in Water"
+
+[[row]]
+id = "formamide_rhf_631gd_cpcm_chloroform"
+feature = "CPCM"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "formamide"
+property = "energy_ha"
+speed = "fast"
+registry_key = "CPCM"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-PCM"
+reference_version = "pending"
+tolerance = 3e-4
+status = "pending_ref"
+notes = "Formamide RHF/6-31G(d) C-PCM in Chloroform"
+
+[[row]]
+id = "na_plus_rhf_631gd_cpcm_water"
+feature = "CPCM"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "na_plus"
+property = "energy_ha"
+speed = "fast"
+registry_key = "CPCM"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-PCM"
+reference_version = "pending"
+tolerance = 3e-4
+status = "pending_ref"
+notes = "Na+ RHF/6-31G(d) C-PCM in Water"
+
+[[row]]
+id = "cl_minus_rhf_631gd_cpcm_water"
+feature = "CPCM"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "cl_minus"
+property = "energy_ha"
+speed = "fast"
+registry_key = "CPCM"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-PCM"
+reference_version = "pending"
+tolerance = 3e-4
+status = "pending_ref"
+notes = "Cl- RHF/6-31G(d) C-PCM in Water"

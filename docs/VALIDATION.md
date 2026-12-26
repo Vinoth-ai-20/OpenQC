@@ -27,4 +27,10 @@ Reference files are generated exclusively by `.github/workflows/regenerate-valid
 
 ## Empirical Dispersion Validation Scope
 
-Because both OpenQC's optional runtime dispersion backend and `dftd3-python` call the same `s-dftd3` library, D3 validation comparisons verify OpenQC's FFI wiring, unit conversion, functional name mapping, energy/gradient additivity, and ghost-atom exclusion rather than independently validating the D3 physics itself.
+Because both OpenQC's optional runtime dispersion backend and `dftd3-python` call the same `s-dftd3` library, D3 validation comparisons verify OpenQC's FFI wiring (units, atom ordering, functional name mapping, damping scheme, ATM flag, energy/gradient additivity, and ghost-atom exclusion) rather than independently validating the D3 physics itself.
+
+## Continuum Solvation Reference Setup and Tolerance Rule
+
+- **Cavity matching:** `validation/generate_references.py` invokes `openqc --export-cavity <out.json> <input.gjf>` so PySCF uses identical per-atom radii (in Ångström, converted from Bohr).
+- **PySCF attributes (`pyscf.solvent.PCM`):** `method` (`"C-PCM"`, `"IEF-PCM"`, `"COSMO"`), `eps` (dielectric constant), `lebedev_order` (`110`, `194`, `302`, `590`), and `radii_table` (per-atomic-number array copied from `pyscf.solvent.pcm.RADII`).
+- **Tolerance rule:** After running the Lebedev convergence study (`110, 194, 302, 590`) in both programs, each row's tolerance is set to `3x` the difference at the finest common level, capped at `3e-4 Eh`. Any row exceeding `3e-4 Eh` requires a written explanation and the label `validated within cavity discretization error`.

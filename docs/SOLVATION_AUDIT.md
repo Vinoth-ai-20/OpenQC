@@ -87,7 +87,10 @@ Required derivative terms:
    - Derivative of the off-diagonal erf-screened Coulomb matrix $S_{kl}$ and normal-derivative matrix $D_{kl}$ with respect to tessera displacements $\partial s_k/\partial x_A$.
    - For IEF-PCM/SMD, product-rule derivatives of $K = S - \frac{f(\varepsilon)}{2\pi} D A S$ and $R = -f(\varepsilon)(I - \frac{1}{2\pi} D A)$.
 
-## E2. Analytic Gradient Implementation Plan
+## E2. Gradient Status and Analytic Implementation Plan
+
+- **E1 (Implemented in `v0.2.36`):** Central-difference numerical solvation gradient fallback for `C-PCM`, `IEF-PCM`, and `COSMO` (`2×3N` solvated SCF evaluations with orbital reuse; step controlled by `OPENQC_SOLV_GRAD_STEP`, default `0.005` Bohr). `SMD` remains blocked until its electrostatic derivative is implemented and validated.
+- **E2 (Analytic Plan):**
 
 1. Store tessera metadata (`atom_index`, `grid_coords`, `norm_vecs`, `weights`, `switch_funs`, `charge_exps`, `areas`, `r_in`, `r_sw`) on `PcmSolver`.
 2. Add 3-center Gaussian-charge AO derivative integrals in `crates/molecular-integrals` (both bra/ket basis-center derivatives and tessera-center derivatives using Boys $F_1$).

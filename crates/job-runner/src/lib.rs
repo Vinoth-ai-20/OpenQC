@@ -1679,17 +1679,143 @@ fn ensure_scrf_supported(deck: &ParsedJobDeck) -> Result<()> {
     }
 }
 
+/// Export PCM cavity radii, dielectric, Lebedev order, and tessera count as JSON.
+pub fn export_cavity_json(deck: &ParsedJobDeck) -> Result<String> {
+    let pcm = deck.pcm.as_ref().ok_or_else(|| {
+        EngineError::UnsupportedFeature("--export-cavity requires an SCRF keyword".into())
+    })?;
+    let basis = load_deck_basis(deck, &deck.molecule)?;
+    let mol_eff = molecule_with_ecps(&basis, &deck.molecule)?;
+    let solver = PcmSolver::build(&mol_eff, &basis, pcm.clone())?;
+    let atoms: Vec<Value> = mol_eff
+        .atoms
+        .iter()
+        .zip(solver.atom_radii_bohr.iter())
+        .enumerate()
+        .map(|(i, (a, &r))| {
+            json!({
+                "index": i,
+                "symbol": a.element.symbol,
+                "atomic_number": a.element.atomic_number,
+                "radius_bohr": r,
+            })
+        })
+        .collect();
+    let payload = json!({
+        "kind": format!("{:?}", solver.config.kind),
+        "solvent": solver.config.solvent_name,
+        "epsilon": solver.config.dielectric_eps,
+        "vdw_scale": solver.config.vdw_scale,
+        "lebedev_points": solver.config.lebedev_points,
+        "n_tesserae": solver.n_tesserae,
+        "surface_area_bohr2": solver.surface_area_bohr2,
+        "atoms": atoms,
+    });
+    serde_json::to_string_pretty(&payload).map_err(|e| EngineError::Io(e.to_string()))
+}
+
+fn solvation_grad_step_bohr() -> Result<f64> {
+    match std::env::var("OPENQC_SOLV_GRAD_STEP") {
+        Ok(s) if !s.trim().is_empty() => {
+            let v = s.trim().parse::<f64>().map_err(|_| {
+                EngineError::UnsupportedFeature(format!(
+                    "invalid OPENQC_SOLV_GRAD_STEP='{s}' (expected positive float in Bohr)"
+                ))
+            })?;
+            if !v.is_finite() || v <= 0.0 {
+                return Err(EngineError::UnsupportedFeature(format!(
+                    "OPENQC_SOLV_GRAD_STEP must be finite and > 0.0 Bohr, got {v}"
+                )));
+            }
+            Ok(v)
+        }
+        _ => Ok(0.005_f64),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn numerical_solvation_gradient(
+    molecule: &Molecule,
+    deck: &ParsedJobDeck,
+    backend: &dyn ComputeBackend,
+    cancel: Option<&AtomicBool>,
+    ctrl: Option<&ExecutionControl>,
+    reuse_guess: Option<&scf_core::OrbitalReuseGuess>,
+    on_progress: &mut dyn FnMut(ProgressEvent<'_>),
+) -> Result<NuclearGradient> {
+    let h = solvation_grad_step_bohr()?;
+    let n_atoms = molecule.atoms.len();
+    let total_evals = 2 * 3 * n_atoms;
+    let msg = format!(
+        "numerical solvation gradient (2x3N SCF evaluations): {total_evals} evaluations, step={h:.4} Bohr"
+    );
+    on_progress(ProgressEvent::Stage(&msg));
+    let mut grad = vec![[0.0_f64; 3]; n_atoms];
+    for a in 0..n_atoms {
+        for q in 0..3 {
+            let mut ap = molecule.atoms.clone();
+            let mut am = molecule.atoms.clone();
+            let mut pp = ap[a].position_bohr.0;
+            let mut pm = am[a].position_bohr.0;
+            pp[q] += h;
+            pm[q] -= h;
+            ap[a] = molecule_model::Atom {
+                position_bohr: quantum_types::Bohr3(pp),
+                ..ap[a].clone()
+            };
+            am[a] = molecule_model::Atom {
+                position_bohr: quantum_types::Bohr3(pm),
+                ..am[a].clone()
+            };
+            let mp = Molecule::new(
+                molecule.name.clone(),
+                ap,
+                molecule.charge,
+                molecule.multiplicity,
+            )?;
+            let mm = Molecule::new(
+                molecule.name.clone(),
+                am,
+                molecule.charge,
+                molecule.multiplicity,
+            )?;
+            let ep = evaluate_single_point_with_options(
+                &mp,
+                deck,
+                backend,
+                false,
+                false,
+                cancel,
+                ctrl,
+                on_progress,
+                reuse_guess,
+            )?
+            .energy_ha;
+            let em = evaluate_single_point_with_options(
+                &mm,
+                deck,
+                backend,
+                false,
+                false,
+                cancel,
+                ctrl,
+                on_progress,
+                reuse_guess,
+            )?
+            .energy_ha;
+            grad[a][q] = (ep - em) / (2.0 * h);
+        }
+    }
+    Ok(NuclearGradient::from_atom_grads(grad))
+}
+
 fn ensure_gradient_supported(deck: &ParsedJobDeck) -> Result<()> {
-    if let Some(ref pcm) = deck.pcm {
-        let model = match pcm.kind {
-            PcmKind::Cpcm => "C-PCM",
-            PcmKind::IefPcm => "IEF-PCM",
-            PcmKind::Cosmo => "COSMO",
-            PcmKind::Smd => "SMD (experimental)",
-        };
-        return Err(EngineError::UnsupportedFeature(format!(
-            "analytical {model} solvation nuclear gradients are not supported yet (missing electrostatic PCM nuclear derivative); use SinglePoint"
-        )));
+    if let Some(ref pcm) = deck.pcm
+        && pcm.kind == PcmKind::Smd
+    {
+        return Err(EngineError::UnsupportedFeature(
+            "analytical SMD (experimental) solvation nuclear gradients are not supported yet (missing electrostatic PCM nuclear derivative); use SinglePoint".into(),
+        ));
     }
     match deck.method {
         CalculationMethod::Ump2 => Err(EngineError::UnsupportedFeature(
@@ -2042,6 +2168,52 @@ fn evaluate_single_point_with_options(
     ensure_scrf_supported(deck)?;
     if need_grad {
         ensure_gradient_supported(deck)?;
+    }
+    // For C-PCM / IEF-PCM / COSMO, analytic gradients are not implemented yet;
+    // compute the unperturbed solvated SCF + outputs and obtain forces via central differences.
+    if need_grad
+        && let Some(ref pcm) = deck.pcm
+        && matches!(pcm.kind, PcmKind::Cpcm | PcmKind::IefPcm | PcmKind::Cosmo)
+    {
+        let mut base = evaluate_single_point_with_options(
+            molecule,
+            deck,
+            backend,
+            false,
+            need_outputs,
+            cancel,
+            ctrl,
+            on_progress,
+            reuse_guess,
+        )?;
+        let t_start = std::time::Instant::now();
+        let n_atoms = molecule.atoms.len();
+        let num_grad = numerical_solvation_gradient(
+            molecule,
+            deck,
+            backend,
+            cancel,
+            ctrl,
+            base.reuse_guess.as_ref(),
+            on_progress,
+        )?;
+        let elapsed = t_start.elapsed().as_secs_f64();
+        if need_outputs {
+            let step = solvation_grad_step_bohr().unwrap_or(0.005);
+            let header = format!(
+                "\n Note: numerical solvation gradient (2x3N SCF evaluations, {} evals, step={step:.4} Bohr, {:.3} s)\n",
+                2 * 3 * n_atoms,
+                elapsed
+            );
+            base.log_text.push_str(&header);
+            append_gradient_section(&mut base.log_text, molecule, &num_grad);
+            base.json_payload["gradient"] =
+                serde_json::to_value(&num_grad).map_err(|e| EngineError::Io(e.to_string()))?;
+            base.json_payload["solvation_gradient_mode"] = json!("numerical_central_difference");
+            base.json_payload["solvation_gradient_step_bohr"] = json!(step);
+        }
+        base.gradient = Some(num_grad);
+        return Ok(base);
     }
     let (basis, mol_eff, basis_name, deck_mol, pcm_solver) = {
         let _setup =
@@ -3733,25 +3905,21 @@ mod acceptance_tests {
             );
         }
 
-        let grad_cases = [
-            (
-                "# RHF/STO-3G Force SCRF=(CPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
-                "C-PCM",
-            ),
-            (
-                "# RHF/STO-3G Opt SCRF=(IEFPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
-                "IEF-PCM",
-            ),
-            (
-                "# RHF/STO-3G Freq SCRF=(COSMO,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
-                "COSMO",
-            ),
-            (
-                "# RHF/STO-3G Opt SCRF=(SMD,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
-                "SMD (experimental)",
-            ),
+        let grad_allowed_cases = [
+            "# RHF/STO-3G Force SCRF=(CPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+            "# RHF/STO-3G Opt SCRF=(IEFPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+            "# RHF/STO-3G Freq SCRF=(COSMO,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
         ];
-        for (gjf, needle) in grad_cases {
+        for gjf in grad_allowed_cases {
+            let deck = input_parser::parse_gjf(gjf).expect("deck should parse");
+            ensure_gradient_supported(&deck).expect("PCM numerical fallback should be allowed");
+        }
+
+        let grad_blocked_cases = [(
+            "# RHF/STO-3G Opt SCRF=(SMD,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+            "SMD (experimental)",
+        )];
+        for (gjf, needle) in grad_blocked_cases {
             let deck = input_parser::parse_gjf(gjf).expect("deck should parse");
             let err = ensure_gradient_supported(&deck).expect_err("should reject");
             let msg = err.to_string();

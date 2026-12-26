@@ -254,8 +254,32 @@ fn build_gjf(row: &MatrixRow, mol: &MoleculeDef) -> String {
         "coarse_same_grid" => " Int=Grid=Coarse",
         _ => " Int=Grid=UltraFine",
     };
+    let disp_kw = if row.feature == "D3BJ" {
+        " EmpiricalDispersion=GD3BJ"
+    } else if row.feature == "D3ZERO" {
+        " EmpiricalDispersion=GD3"
+    } else if row.feature == "D3BJ_ATM" {
+        " EmpiricalDispersion=GD3BJATM"
+    } else {
+        ""
+    };
+    let scrf_kw = if row.reference_program == "PySCF-PCM" {
+        let solvent = if row.id.ends_with("_chloroform") {
+            "Chloroform"
+        } else {
+            "Water"
+        };
+        let model = match row.feature.as_str() {
+            "IEFPCM" => "IEFPCM",
+            "COSMO" => "COSMO",
+            _ => "CPCM",
+        };
+        format!(" SCRF=({model},Solvent={solvent})")
+    } else {
+        String::new()
+    };
     let mut gjf = format!(
-        "#P {}/{}{job_kw}{grid_kw} {conv}\n\n{}\n\n{} {}\n",
+        "#P {}/{}{job_kw}{grid_kw}{disp_kw}{scrf_kw} {conv}\n\n{}\n\n{} {}\n",
         row.method, row.basis, row.id, mol.charge, mol.multiplicity
     );
     for (sym, x, y, z) in &mol.atoms {
@@ -272,6 +296,22 @@ pub fn compare_property(
     json_payload: &serde_json::Value,
 ) -> Result<(f64, String, String), String> {
     match property {
+        "dispersion_ha" => {
+            let r = ref_val
+                .as_f64()
+                .ok_or_else(|| "missing or non-numeric reference dispersion_ha".to_string())?;
+            if !r.is_finite() {
+                return Err("non-finite reference dispersion_ha".to_string());
+            }
+            let a = json_payload
+                .get("dispersion_energy_ha")
+                .and_then(serde_json::Value::as_f64)
+                .ok_or_else(|| "missing or non-numeric OpenQC dispersion_energy_ha".to_string())?;
+            if !a.is_finite() {
+                return Err("non-finite OpenQC dispersion_energy_ha".to_string());
+            }
+            Ok(((a - r).abs(), format!("{r:.10}"), format!("{a:.10}")))
+        }
         "energy_ha" => {
             let r = ref_val
                 .as_f64()

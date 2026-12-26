@@ -672,6 +672,133 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Generated ECP diag reference: {rid} (nelec={pmol.nelectron}, nbas={pmol.nao_nr()})")
             continue
 
+        if prop == "dispersion_ha":
+            from dftd3.interface import (
+                DispersionModel,
+                ModifiedZeroDampingParam,
+                RationalDampingParam,
+            )
+
+            z_map = {"H": 1, "C": 6, "N": 7, "O": 8, "S": 16, "F": 9, "Cl": 17, "Na": 11}
+            numbers = np.asarray([z_map[a[0]] for a in mol_spec["atoms"]], dtype=np.int32)
+            positions_bohr = np.asarray([a[1:] for a in mol_spec["atoms"]], dtype=float) / BOHR_TO_ANGSTROM
+            method_l = method.lower()
+            use_atm = row["feature"] == "D3BJ_ATM"
+            if row["feature"] == "D3ZERO":
+                param = ModifiedZeroDampingParam(method=method_l, atm=use_atm)
+            else:
+                param = RationalDampingParam(method=method_l, atm=use_atm)
+            model = DispersionModel(numbers, positions_bohr)
+            res = model.get_dispersion(param, grad=True)
+            ref_val = float(res["energy"])
+            payload = {
+                "id": rid,
+                "property": prop,
+                "reference_value": ref_val,
+                "dispersion_gradient_ha_bohr": res["gradient"].tolist(),
+                "damping": row["feature"],
+                "atm": use_atm,
+                "pyscf_version": pyscf.__version__,
+                "pyscf_nao": int(pmol.nao),
+                "psi4_version": psi4_ver,
+                "host_os": platform.platform(),
+                "script_sha256": script_sha256,
+            }
+            (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            print(f"Generated D3 reference: {rid} -> {ref_val}")
+            continue
+
+        if row.get("reference_program") == "PySCF-PCM":
+            from pyscf import solvent as pyscf_solvent
+
+            solvent_name = "Chloroform" if rid.endswith("_chloroform") else "Water"
+            eps = 4.7113 if solvent_name == "Chloroform" else 78.3553
+            pcm_method_map = {"CPCM": "C-PCM", "IEFPCM": "IEF-PCM", "COSMO": "COSMO"}
+            pcm_method = pcm_method_map[row["feature"]]
+            # Query OpenQC's exact cavity radii so PySCF uses identical radii
+            with tempfile.TemporaryDirectory() as td:
+                gjf_p = Path(td) / "cav.gjf"
+                out_p = Path(td) / "cav.json"
+                conv_kw = "5D 7F" if row["convention"] == "spherical" else "6D 10F"
+                lines = [
+                    f"#P {method}/{row['basis']} SCRF=({row['feature']},Solvent={solvent_name}) {conv_kw}",
+                    "",
+                    rid,
+                    "",
+                    f"{mol_spec['charge']} {mol_spec['multiplicity']}",
+                ]
+                for sym, x, y, z in mol_spec["atoms"]:
+                    lines.append(f"{sym} {x:.12f} {y:.12f} {z:.12f}")
+                lines.append("")
+                gjf_p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                subprocess.run(
+                    [str(OPENQC_BIN), "run", "--export-cavity", str(out_p), str(gjf_p)],
+                    check=True,
+                )
+                cav = json.loads(out_p.read_text(encoding="utf-8"))
+            radii_by_sym = {
+                a["symbol"]: float(a["radius_bohr"]) * BOHR_TO_ANGSTROM for a in cav["atoms"]
+            }
+            # Gas-phase baseline energy
+            mf_gas = dft.RKS(pmol) if is_dft else scf.RHF(pmol)
+            if is_dft:
+                mf_gas.xc = PYSCF_XC_MAP[method]
+                mf_gas.grids.atom_grid = (99, 590)
+                mf_gas.grids.prune = None
+            mf_gas.chkfile = None
+            mf_gas.conv_tol = float(row["scf_tol"])
+            e_gas = float(mf_gas.kernel())
+            # Convergence study over Lebedev orders matching OpenQC (110, 194, 302, 590)
+            orders = [110, 194, 302, 590]
+            grid_study: dict[str, object] = {}
+            e_finest = e_gas
+            dip_finest = None
+            for ng in orders:
+                mf_s = (dft.RKS(pmol) if is_dft else scf.RHF(pmol)).PCM()
+                if is_dft:
+                    mf_s.xc = PYSCF_XC_MAP[method]
+                    mf_s.grids.atom_grid = (99, 590)
+                    mf_s.grids.prune = None
+                mf_s.with_solvent.method = pcm_method
+                mf_s.with_solvent.eps = eps
+                mf_s.with_solvent.lebedev_order = ng
+                # Build radii_table in Angstrom indexed by atomic number where present
+                import copy
+
+                r_tab = copy.copy(pyscf_solvent.pcm.RADII)
+                for a in cav["atoms"]:
+                    r_tab[int(a["atomic_number"])] = float(a["radius_bohr"]) * BOHR_TO_ANGSTROM
+                mf_s.with_solvent.radii_table = r_tab
+                mf_s.chkfile = None
+                mf_s.conv_tol = float(row["scf_tol"])
+                e_solv = float(mf_s.kernel())
+                dip_au = float(np.linalg.norm(mf_s.dip_moment(unit="Debye", verbose=0))) * DEBYE_TO_AU
+                grid_study[str(ng)] = {
+                    "total_energy_ha": e_solv,
+                    "polarization_energy_ha": e_solv - e_gas,
+                    "dipole_au": dip_au,
+                }
+                e_finest = e_solv
+                dip_finest = dip_au
+            payload = {
+                "id": rid,
+                "property": prop,
+                "reference_value": e_finest,
+                "gas_energy_ha": e_gas,
+                "polarization_energy_ha": e_finest - e_gas,
+                "dipole_au": dip_finest,
+                "cavity": cav,
+                "grid_study": grid_study,
+                "pyscf_version": pyscf.__version__,
+                "pyscf_nao": int(pmol.nao),
+                "psi4_version": psi4_ver,
+                "host_os": platform.platform(),
+                "script_sha256": script_sha256,
+            }
+            (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            print(f"Generated PCM reference: {rid} -> {e_finest} (E_pol={e_finest - e_gas:.8f})")
+            continue
+
         mf.chkfile = None
         mf.conv_tol = float(row["scf_tol"])
         mf.conv_tol_grad = 1e-9

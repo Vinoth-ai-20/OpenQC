@@ -8,9 +8,11 @@
 - **Windows `s-dftd3` local setup (`v0.2.32`–`v0.2.33`)**: Miniforge3 installed in `D:\Tools\miniforge3` (`openqc-dftd3` env), `LoadLibraryExW` + `LOAD_WITH_ALTERED_SEARCH_PATH` fix, case-insensitive `-D3BJ` fix.
 - **Solvation audit & guards (`v0.2.34`)**: Audited `crates/solvation` (`docs/SOLVATION_AUDIT.md`). Fixed silent `SMD` Water fallback, blocked `SCRF` (including `SMD`) nuclear gradients until electrostatic PCM derivatives exist, blocked `SCRF` with `MP2`/`UMP2`/`CCSD`/`CASSCF`/`CIS`/`TD-DFT`/`NMR`, rejected unimplemented `SCRF` keywords (`read`, `dipole`, `onsager`, `scipcm`, `externaliteration`, `nonequilibrium`, `radii=`, `surface=`, `a0=`), labeled SMD log output `SMD (experimental)`, validated `eps >= 1.0` and `vdw_scale > 0.0`, and added self-contained physics tests (`crates/solvation/tests/physics_checks.rs`).
 - **NMR audit & GIAO design (`v0.2.35`)**: Audited `crates/scf-core/src/nmr.rs` and `crates/molecular-integrals/src/nmr.rs`, authored `docs/NMR_DESIGN.md` (equations, citations, angular-momentum analysis, memory/cost estimates, invariant/finite-field test plan, PySCF `pyscf-properties` validation matrix at `0.05 ppm`), and added staged roadmap in `docs/ROADMAP_COVERAGE.md`.
+- **D3 rows, solvation exporter & numerical PCM gradient (`v0.2.36`)**: Added `dftd3-python` and `pyscf.solvent.PCM` exporters to `validation/generate_references.py`, `openqc --export-cavity <path>`, 17 D3 + 10 solvation `pending_ref` rows in `validation/matrix.toml` (with `glycine`, `nh3`, `methanol`, `formamide`, `na_plus`, `cl_minus` in `validation/molecules.toml`), live job-level D3 tests (`crates/job-runner/tests/d3_integration.rs`), `numerical_solvation_gradient` fallback (`OPENQC_SOLV_GRAD_STEP`, default `0.005` Bohr; `SMD` remains blocked), and solvation gradient integration tests (`crates/job-runner/tests/solvation_grad.rs`).
 
 ## Open
 
+- Run `.github/workflows/regenerate-validation.yml` to generate the new D3 and solvation reference JSONs, then finalize solvation tolerances per the `3x` / `3e-4 Eh` cap rule in `docs/VALIDATION.md`.
 - Implement Stage 1 HF GIAO starting with `crates/molecular-integrals/src/giao.rs` (`docs/NMR_DESIGN.md`).
 
 - Analytic PCM/SwiG electrostatic nuclear gradients (`docs/SOLVATION_AUDIT.md` section E2) and/or numerical gradient fallback for `SCRF` `Force`/`Opt`/`Freq`/`IRC`.

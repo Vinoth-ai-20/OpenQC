@@ -368,6 +368,7 @@ fn cmd_run(args: &[String]) -> Result<()> {
     let mut export_grid_path: Option<PathBuf> = None;
     let mut export_xc_grid_path: Option<PathBuf> = None;
     let mut export_ecp_diag_path: Option<PathBuf> = None;
+    let mut export_cavity_path: Option<PathBuf> = None;
     let mut ecp_channels_mode: Option<String> = None;
     let mut timings_json_path: Option<PathBuf> = None;
     let mut json_out = false;
@@ -395,6 +396,10 @@ fn cmd_run(args: &[String]) -> Result<()> {
             "--export-grid" => {
                 i += 1;
                 export_grid_path = Some(PathBuf::from(require_arg(args, i, "--export-grid")?));
+            }
+            "--export-cavity" => {
+                i += 1;
+                export_cavity_path = Some(PathBuf::from(require_arg(args, i, "--export-cavity")?));
             }
             "--export-xc-grid" => {
                 i += 1;
@@ -442,6 +447,16 @@ fn cmd_run(args: &[String]) -> Result<()> {
         let json = job_runner::export_dft_grid_json(&steps[0]);
         fs::write(&grid_path, json).map_err(|e| {
             EngineError::Io(format!("failed to write grid {}: {e}", grid_path.display()))
+        })?;
+        return Ok(());
+    }
+    if let Some(cav_path) = export_cavity_path {
+        let json = job_runner::export_cavity_json(&steps[0])?;
+        fs::write(&cav_path, json).map_err(|e| {
+            EngineError::Io(format!(
+                "failed to write cavity {}: {e}",
+                cav_path.display()
+            ))
         })?;
         return Ok(());
     }
