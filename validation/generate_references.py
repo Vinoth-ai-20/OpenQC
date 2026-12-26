@@ -675,8 +675,8 @@ def main(argv: list[str] | None = None) -> int:
         if prop == "dispersion_ha":
             from dftd3.interface import (
                 DispersionModel,
-                ModifiedZeroDampingParam,
                 RationalDampingParam,
+                ZeroDampingParam,
             )
 
             z_map = {"H": 1, "C": 6, "N": 7, "O": 8, "S": 16, "F": 9, "Cl": 17, "Na": 11}
@@ -685,7 +685,7 @@ def main(argv: list[str] | None = None) -> int:
             method_l = method.lower()
             use_atm = row["feature"] == "D3BJ_ATM"
             if row["feature"] == "D3ZERO":
-                param = ModifiedZeroDampingParam(method=method_l, atm=use_atm)
+                param = ZeroDampingParam(method=method_l, atm=use_atm)
             else:
                 param = RationalDampingParam(method=method_l, atm=use_atm)
             model = DispersionModel(numbers, positions_bohr)
@@ -871,6 +871,28 @@ def main(argv: list[str] | None = None) -> int:
                 ref_val = float(cc_res.e_tot)
             else:
                 ref_val = e_scf
+            if row["feature"] in ("D3BJ", "D3ZERO", "D3BJ_ATM"):
+                from dftd3.interface import (
+                    DispersionModel,
+                    RationalDampingParam,
+                    ZeroDampingParam,
+                )
+
+                z_map = {"H": 1, "C": 6, "N": 7, "O": 8, "S": 16, "F": 9, "Cl": 17, "Na": 11}
+                numbers = np.asarray([z_map[a[0]] for a in mol_spec["atoms"]], dtype=np.int32)
+                positions_bohr = (
+                    np.asarray([a[1:] for a in mol_spec["atoms"]], dtype=float) / BOHR_TO_ANGSTROM
+                )
+                use_atm = row["feature"] == "D3BJ_ATM"
+                param = (
+                    ZeroDampingParam(method=method.lower(), atm=use_atm)
+                    if row["feature"] == "D3ZERO"
+                    else RationalDampingParam(method=method.lower(), atm=use_atm)
+                )
+                d3_e = float(DispersionModel(numbers, positions_bohr).get_dispersion(param, grad=False)["energy"])
+                extra["dft_energy_ha"] = float(ref_val)
+                extra["dispersion_energy_ha"] = d3_e
+                ref_val = float(ref_val) + d3_e
             psi4_e = run_psi4_energy(mol_spec, row["basis"], method, row["convention"])
             if psi4_e is not None:
                 extra["psi4_energy_ha"] = psi4_e
@@ -881,6 +903,28 @@ def main(argv: list[str] | None = None) -> int:
             if row["grid_response"] == "matched" and hasattr(g_mod, "grid_response"):
                 g_mod.grid_response = True
             grad = g_mod.kernel()
+            if row["feature"] in ("D3BJ", "D3ZERO", "D3BJ_ATM"):
+                from dftd3.interface import (
+                    DispersionModel,
+                    RationalDampingParam,
+                    ZeroDampingParam,
+                )
+
+                z_map = {"H": 1, "C": 6, "N": 7, "O": 8, "S": 16, "F": 9, "Cl": 17, "Na": 11}
+                numbers = np.asarray([z_map[a[0]] for a in mol_spec["atoms"]], dtype=np.int32)
+                positions_bohr = (
+                    np.asarray([a[1:] for a in mol_spec["atoms"]], dtype=float) / BOHR_TO_ANGSTROM
+                )
+                use_atm = row["feature"] == "D3BJ_ATM"
+                param = (
+                    ZeroDampingParam(method=method.lower(), atm=use_atm)
+                    if row["feature"] == "D3ZERO"
+                    else RationalDampingParam(method=method.lower(), atm=use_atm)
+                )
+                d3_res = DispersionModel(numbers, positions_bohr).get_dispersion(param, grad=True)
+                extra["dft_gradient_ha_bohr"] = grad.tolist()
+                extra["dispersion_gradient_ha_bohr"] = d3_res["gradient"].tolist()
+                grad = grad + d3_res["gradient"]
             ref_val = float(np.max(np.abs(grad)))
             extra["gradient_ha_bohr"] = grad.tolist()
         elif prop == "dipole_au":

@@ -713,6 +713,19 @@ pub fn evaluate_row(
             let backend = CpuReferenceBackend::detect();
             match execute_deck(&deck, &backend, None, &mut |_| {}) {
                 Ok(r) => (r.total_energy_ha, r.json_payload),
+                Err(quantum_types::EngineError::UnsupportedFeature(msg))
+                    if deck.empirical_dispersion_d3bj
+                        && msg.contains("s-dftd3 shared library not found") =>
+                {
+                    return RowResult {
+                        row: row.clone(),
+                        outcome: RowOutcome::PendingReference,
+                        reference_summary: "-".into(),
+                        actual_summary: "SKIPPED: s-dftd3 not installed".into(),
+                        abs_diff: None,
+                        ref_version: ref_data.pyscf_version,
+                    };
+                }
                 Err(e) => {
                     return RowResult {
                         row: row.clone(),
