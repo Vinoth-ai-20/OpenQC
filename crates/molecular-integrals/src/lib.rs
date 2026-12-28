@@ -13,7 +13,8 @@ pub mod two_electron;
 pub use boys::boys_array;
 pub use ecp::{compute_ecp_integrals, ecp_gradient_contraction};
 pub use giao::{
-    GiaoOneElectronDerivs, compute_giao_dia_integrals, compute_giao_one_electron_derivs,
+    GiaoOneElectronDerivs, compute_giao_dia_integrals, compute_giao_fock_deriv_exchange,
+    compute_giao_one_electron_derivs,
 };
 pub use gradients::{
     nuclear_repulsion_gradient, one_electron_gradient_contraction,

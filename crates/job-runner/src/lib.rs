@@ -2163,7 +2163,7 @@ fn evaluate_single_point_with_options(
     };
     if deck.nmr && !matches!(deck.method, CalculationMethod::Rhf) {
         return Err(EngineError::UnsupportedFeature(
-            "NMR shielding is only supported for RHF in this release; DFT NMR is not yet implemented".into(),
+            "NMR shielding is currently implemented only for closed-shell RHF GIAO (DFT NMR: Stage 2; UHF/ROHF NMR: Stage 3)".into(),
         ));
     }
     ensure_scrf_supported(deck)?;

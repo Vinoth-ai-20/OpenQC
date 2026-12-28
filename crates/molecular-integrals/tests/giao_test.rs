@@ -14,9 +14,10 @@ use basis_sets::{
     AngularMomentum, BasisConvention, BasisSet, ContractedShell, PrimitiveGaussian,
     cartesian_normalization, cartesian_tuples, load_builtin_basis,
 };
+use linear_algebra::Matrix64;
 use molecular_integrals::{
-    compute_giao_dia_integrals, compute_giao_one_electron_derivs, compute_nmr_integrals,
-    compute_one_electron_integrals,
+    SchwarzMatrix, build_jk_direct, compute_giao_dia_integrals, compute_giao_fock_deriv_exchange,
+    compute_giao_one_electron_derivs, compute_nmr_integrals, compute_one_electron_integrals,
 };
 use molecule_model::{Atom, Molecule};
 use quantum_types::{ANGSTROM_TO_BOHR, Bohr3, Charge, Element, SpinMultiplicity};
@@ -420,5 +421,79 @@ fn giao_timing_report_def2_tzvp() {
             dia.len()
         );
         assert_eq!(g1e.overlap_b[0].nrows(), basis.n_basis());
+    }
+}
+
+#[test]
+fn giao_gb_antisymmetry_and_gauge_origin_shift() {
+    for (basis_name, mol) in [("6-31G(d)", water_mol()), ("def2-SVP", water_mol())] {
+        let basis = load_builtin_basis(basis_name, &mol, None).unwrap();
+        let n = basis.n_basis();
+        // Deterministic symmetric test density matrix P
+        let mut p = vec![0.0_f64; n * n];
+        for i in 0..n {
+            p[i * n + i] = 0.5;
+            for j in 0..i {
+                let v = 0.05 / ((i + j + 1) as f64);
+                p[i * n + j] = v;
+                p[j * n + i] = v;
+            }
+        }
+        let o1 = [0.0, 0.0, 0.0];
+        let shift = [1.7, -2.3, 0.9];
+        let o2 = [o1[0] + shift[0], o1[1] + shift[1], o1[2] + shift[2]];
+
+        let t0 = Instant::now();
+        let g1 = compute_giao_fock_deriv_exchange(&basis, &p, o1, 1.0e-12, 1.0).unwrap();
+        let dt = t0.elapsed().as_secs_f64();
+
+        let mut max_asym = 0.0_f64;
+        for g1_b in &g1 {
+            for i in 0..n {
+                for j in 0..n {
+                    max_asym = max_asym.max((g1_b.get(i, j) + g1_b.get(j, i)).abs());
+                }
+            }
+        }
+
+        // Exact gauge-origin shift check on Coulomb-only J^B (exchange_scale = 0.0)
+        let j1 = compute_giao_fock_deriv_exchange(&basis, &p, o1, 1.0e-12, 0.0).unwrap();
+        let j2 = compute_giao_fock_deriv_exchange(&basis, &p, o2, 1.0e-12, 0.0).unwrap();
+        let schwarz = SchwarzMatrix::compute(&basis).unwrap();
+        let p_mat = Matrix64::from_row_major(n, n, &p).unwrap();
+        let (j_unp, _k_unp) = build_jk_direct(&basis, &schwarz, &p_mat, 1.0e-12).unwrap();
+        let mut max_j_gauge = 0.0_f64;
+        for si in 0..basis.shells.len() {
+            let ra = basis.shells[si].center_bohr.0;
+            let oi = basis.shell_ao_offsets[si];
+            let ni = basis.shells[si].n_functions();
+            for sj in 0..basis.shells.len() {
+                let rb = basis.shells[sj].center_bohr.0;
+                let oj = basis.shell_ao_offsets[sj];
+                let nj = basis.shells[sj].n_functions();
+                let rab = [ra[0] - rb[0], ra[1] - rb[1], ra[2] - rb[2]];
+                let rab_x_d = cross(rab, shift);
+                for a in 0..ni {
+                    for b in 0..nj {
+                        let i = oi + a;
+                        let j = oj + b;
+                        let j_ij = j_unp.get(i, j);
+                        for beta in 0..3 {
+                            let expected = j1[beta].get(i, j) - 0.5 * rab_x_d[beta] * j_ij;
+                            max_j_gauge = max_j_gauge.max((j2[beta].get(i, j) - expected).abs());
+                        }
+                    }
+                }
+            }
+        }
+
+        println!(
+            "G^B[P] {basis_name:8} H2O (n={n}): asym={max_asym:.3e}, J^B_gauge_err={max_j_gauge:.3e}, time={dt:.3} s"
+        );
+        assert!(max_asym < 1.0e-12, "G^B antisymmetry failed: {max_asym}");
+        assert!(
+            max_j_gauge < 1.0e-11,
+            "J^B gauge shift failed: {max_j_gauge}"
+        );
     }
 }

@@ -183,3 +183,13 @@ Compute cost of direct GIAO HF (relative to one SCF energy evaluation):
   - $\text{H}_2\text{O}$ ($n=43$): `1e_derivs = 0.003 s`, `dia_GIAO = 0.010 s`
   - Glycine ($n=185$): `1e_derivs = 0.083 s`, `dia_GIAO = 0.701 s`
   - Benzene ($n=222$): `1e_derivs = 0.159 s`, `dia_GIAO = 1.210 s`
+
+### Stage 1B–1D Implementation & Verification (`v0.2.45`)
+
+- **Stage 1B (`compute_giao_fock_deriv_exchange`):** Implemented direct, Schwarz-screened, `rayon`-parallelized $G^B[P]$ skeleton in `crates/molecular-integrals/src/giao.rs` (Cartesian & spherical up to $f$, configurable `exchange_scale` ready for Stage 2 DFT). `H2O`: `6-31G(d)` `asym = 6.661e-16`, `J^B_gauge_err = 5.329e-15`, `0.030 s`; `def2-SVP` `asym = 6.661e-16`, `J^B_gauge_err = 7.994e-15`, `0.043 s`.
+- **Stage 1C (Direct iterative PCG CPHF):** Replaced the $O(N^4)$ dense MO-ERI + LU solve in `crates/scf-core/src/nmr.rs` with a direct PCG solver (`DEFAULT_CPHF_MAG_TOL = 1e-8`, orbital-energy-difference preconditioner, antisymmetric exchange contraction).
+- **Stage 1D (HF GIAO shieldings):** Wired `compute_nmr_shielding` to **HF GIAO** (keeps `EXPERIMENTAL` banner until PySCF validation rows pass). Prints isotropic, anisotropy, eigenvalues, and full `3x3` tensor in `.log` and `results.json`.
+  - **Gauge-origin independence (`H2O/6-31G(d)`, `(0,0,0)` → `(10, -25, 50) Bohr`):** `max tensor diff = 9.390e-7 ppm` (`O = 328.9389 ppm`, `H = 31.8250 ppm`).
+  - **Symmetry:** `CH4/6-31G(d)` (`C = 199.8245`, `H = 32.1779 ppm`), `NH3/6-31G(d)` (`N = 261.7524`, `H = 32.7092 ppm`), both `< 1e-4 ppm`.
+  - **Lamb limit:** `He/cc-pVTZ`: `iso = 59.8919 ppm`, `dia = 59.8919 ppm`, `para = -0.000e0 ppm`.
+  - **Water basis convergence:** `STO-3G` `O=365.692, H=33.674` (`0.125 s`); `6-31G(d)` `O=328.939, H=31.825` (`1.075 s`); `def2-SVP` `O=347.696, H=31.181` (`2.180 s`); `def2-TZVP` `O=332.127, H=31.224` (`15.625 s`).

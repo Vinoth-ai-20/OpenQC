@@ -14,7 +14,15 @@ From the committed `validation/reference/` JSONs (B3LYP/6-31G(d), UltraFine `(99
 | Molecule | `grid_response = False` (`Eh/bohr`) | `grid_response = True` (`Eh/bohr`) | Difference (`Eh/bohr`) |
 | :--- | :---: | :---: | :---: |
 | $\text{H}_2\text{O}$ (`h2o_b3lyp_631gd_grad` vs `dft_gradient_ha_bohr`) | `0.01395938` | `0.01395857` | `8.11e-7` |
-| $\text{C}_6\text{H}_6$ (`benzene_b3lyp_d3bj_grad` validation diff) | — | — | `2.51e-6` |
+| $\text{C}_6\text{H}_6$ (`benzene_b3lyp_d3bj_grad` validation diff) | `4.737e-8` (passes `1e-7`) | — | `2.51e-6` |
+
+## Component-Wise Triage of `h2o_b3lyp_d3bj_grad` (`v0.2.45`)
+
+- **D3 part (OpenQC D3BJ − OpenQC plain vs `dftd3-python`):** Exact to 10+ digits on all 9 components (atom 0 `z`: `-0.0000023345`; atom 1 `y`: `+0.0000012654`; atom 1 `z`: `+0.0000011672`).
+- **DFT part (`O` `z`-component, which `max|grad|` picks in both programs):**
+  - OpenQC plain: `-0.0139593805 Eh/bohr` (matches PySCF `h2o_b3lyp_631gd_grad` `-0.0139593802` to `3.4e-10 Eh/bohr`).
+  - PySCF `h2o_b3lyp_d3bj_grad` DFT part (unpruned `(99,590)`, `grid_response = False`): `-0.0139586952 Eh/bohr`.
+  - Translational sum of PySCF `h2o_b3lyp_d3bj_grad` DFT part: `-0.0139586952 + 2 × 0.0069797061 = +7.170e-7 Eh/bohr` (non-zero residual explaining the `6.85e-7` difference on atom 0 `z`).
 
 ## Validation Matrix Alignment
 

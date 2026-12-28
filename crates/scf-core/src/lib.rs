@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 
 pub use nbo::{LewisBondRecord, NboAnalysisResult, NpaAtomPopulation, compute_nbo_analysis};
 pub use nmr::{
-    AtomShieldingTensor, NmrResult, PolarizabilityResult, compute_nmr_shielding,
-    compute_static_polarizability,
+    AtomShieldingTensor, DEFAULT_CPHF_MAG_TOL, NmrResult, PolarizabilityResult,
+    compute_nmr_shielding, compute_nmr_shielding_giao, compute_static_polarizability,
 };
 pub use rohf::{RohfConfig, RohfResult, run_rohf, run_rohf_with_ext};
 pub use uhf::{UhfConfig, UhfResult, run_uhf, run_uhf_with_ext};

@@ -717,11 +717,15 @@ pub fn append_casscf_section(log_text: &mut String, cas: &CasscfResult) {
 
 pub fn append_nmr_section(log_text: &mut String, nmr: &NmrResult) {
     let mut s = String::new();
+    let mode = if nmr.is_giao {
+        "HF GIAO (pending external PySCF validation)"
+    } else {
+        "common gauge origin, not GIAO"
+    };
     let _ = writeln!(
         s,
-        "\n ***** EXPERIMENTAL: SCF Magnetic Shielding Tensor (common gauge origin, not GIAO) (ppm) *****"
+        "\n ***** EXPERIMENTAL: SCF Magnetic Shielding Tensor ({mode}) (ppm) *****"
     );
-    let _ = writeln!(s, "  Note: Computed at common gauge origin, not GIAO.");
     for sh in &nmr.atom_shieldings {
         let _ = writeln!(
             s,
@@ -737,6 +741,19 @@ pub fn append_nmr_section(log_text: &mut String, nmr: &NmrResult) {
             s,
             "          Eigenvalues: {:10.4} {:10.4} {:10.4}",
             sh.eigenvalues_ppm[0], sh.eigenvalues_ppm[1], sh.eigenvalues_ppm[2]
+        );
+        let _ = writeln!(
+            s,
+            "          Tensor: [{:9.4} {:9.4} {:9.4}; {:9.4} {:9.4} {:9.4}; {:9.4} {:9.4} {:9.4}]",
+            sh.tensor_ppm[0],
+            sh.tensor_ppm[1],
+            sh.tensor_ppm[2],
+            sh.tensor_ppm[3],
+            sh.tensor_ppm[4],
+            sh.tensor_ppm[5],
+            sh.tensor_ppm[6],
+            sh.tensor_ppm[7],
+            sh.tensor_ppm[8]
         );
     }
     splice_before_termination(log_text, &s);
