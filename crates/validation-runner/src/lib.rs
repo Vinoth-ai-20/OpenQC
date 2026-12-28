@@ -247,6 +247,7 @@ fn build_gjf(row: &MatrixRow, mol: &MoleculeDef) -> String {
     let job_kw = match row.property.as_str() {
         "gradient_max_ha_bohr" => " Force",
         "freq_cm1" => " Freq",
+        "nmr_iso_ppm" => " NMR",
         _ => "",
     };
     let grid_kw = match row.grid_kind.as_str() {
@@ -425,6 +426,60 @@ pub fn compare_property(
             if a_vec.len() != r_vec.len() {
                 return Err(format!(
                     "frequency count mismatch: OpenQC {} vs reference {}",
+                    a_vec.len(),
+                    r_vec.len()
+                ));
+            }
+            let max_d = r_vec
+                .iter()
+                .zip(a_vec.iter())
+                .map(|(r, a)| (r - a).abs())
+                .fold(0.0_f64, f64::max);
+            Ok((max_d, format!("{r_vec:.2?}"), format!("{a_vec:.2?}")))
+        }
+        "nmr_iso_ppm" => {
+            let r_arr = ref_val
+                .as_array()
+                .ok_or_else(|| "missing or non-array reference nmr_iso_ppm".to_string())?;
+            if r_arr.is_empty() {
+                return Err("empty reference nmr_iso_ppm array".to_string());
+            }
+            let mut r_vec = Vec::with_capacity(r_arr.len());
+            for (i, v) in r_arr.iter().enumerate() {
+                let f = v
+                    .as_f64()
+                    .ok_or_else(|| format!("non-numeric reference nmr_iso_ppm[{i}]"))?;
+                if !f.is_finite() {
+                    return Err(format!("non-finite reference nmr_iso_ppm[{i}]"));
+                }
+                r_vec.push(f);
+            }
+            let a_arr = json_payload
+                .get("nmr")
+                .and_then(|n| n.get("atom_shieldings"))
+                .and_then(serde_json::Value::as_array)
+                .ok_or_else(|| "missing OpenQC nmr.atom_shieldings array".to_string())?;
+            if a_arr.is_empty() {
+                return Err("empty OpenQC nmr.atom_shieldings array".to_string());
+            }
+            let mut a_vec = Vec::with_capacity(a_arr.len());
+            for (i, a) in a_arr.iter().enumerate() {
+                let f = a
+                    .get("isotropic_ppm")
+                    .and_then(serde_json::Value::as_f64)
+                    .ok_or_else(|| {
+                        format!("missing/non-numeric OpenQC nmr.atom_shieldings[{i}].isotropic_ppm")
+                    })?;
+                if !f.is_finite() {
+                    return Err(format!(
+                        "non-finite OpenQC nmr.atom_shieldings[{i}].isotropic_ppm"
+                    ));
+                }
+                a_vec.push(f);
+            }
+            if a_vec.len() != r_vec.len() {
+                return Err(format!(
+                    "NMR atom count mismatch: OpenQC {} vs reference {}",
                     a_vec.len(),
                     r_vec.len()
                 ));
@@ -1373,5 +1428,51 @@ mod tests {
                 expected = Some(cols);
             }
         }
+    }
+
+    #[test]
+    fn compare_property_nmr_iso_ppm_rejects_bad_inputs_and_computes_max_diff() {
+        let ref_ok = serde_json::json!([330.0, 31.0, 31.0]);
+        let good = serde_json::json!({
+            "nmr": {
+                "is_giao": true,
+                "atom_shieldings": [
+                    { "isotropic_ppm": 330.02 },
+                    { "isotropic_ppm": 30.99 },
+                    { "isotropic_ppm": 31.04 }
+                ]
+            }
+        });
+        let (diff, _, _) = compare_property("nmr_iso_ppm", &ref_ok, 0.0, &good).unwrap();
+        assert!((diff - 0.04).abs() < 1e-12);
+
+        // Missing nmr object
+        assert!(compare_property("nmr_iso_ppm", &ref_ok, 0.0, &serde_json::json!({})).is_err());
+        // Empty actual array
+        let empty = serde_json::json!({ "nmr": { "atom_shieldings": [] } });
+        assert!(compare_property("nmr_iso_ppm", &ref_ok, 0.0, &empty).is_err());
+        // Empty reference array
+        assert!(compare_property("nmr_iso_ppm", &serde_json::json!([]), 0.0, &good).is_err());
+        // Length mismatch
+        let short = serde_json::json!({
+            "nmr": {
+                "atom_shieldings": [
+                    { "isotropic_ppm": 330.0 },
+                    { "isotropic_ppm": 31.0 }
+                ]
+            }
+        });
+        assert!(compare_property("nmr_iso_ppm", &ref_ok, 0.0, &short).is_err());
+        // Missing/non-numeric isotropic_ppm (NaN/null)
+        let null_val = serde_json::json!({
+            "nmr": {
+                "atom_shieldings": [
+                    { "isotropic_ppm": null },
+                    { "isotropic_ppm": 31.0 },
+                    { "isotropic_ppm": 31.0 }
+                ]
+            }
+        });
+        assert!(compare_property("nmr_iso_ppm", &ref_ok, 0.0, &null_val).is_err());
     }
 }

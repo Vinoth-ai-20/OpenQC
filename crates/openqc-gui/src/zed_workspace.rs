@@ -1375,7 +1375,7 @@ impl OpenQcGuiApp {
                                             let r_nmr = ui
                                                 .add_enabled(nmr_allowed, egui::Checkbox::new(&mut self.route_builder.nmr, "NMR"))
                                                 .on_hover_text(if nmr_allowed {
-                                                    "HF NMR uses common gauge origin, not GIAO (EXPERIMENTAL)"
+                                                    "HF GIAO NMR (pending external PySCF validation)"
                                                 } else {
                                                     "NMR is only supported for RHF in this release; DFT NMR is not yet implemented"
                                                 });

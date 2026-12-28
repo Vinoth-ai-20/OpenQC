@@ -1919,3 +1919,565 @@ reference_version = "pending"
 tolerance = 3e-4
 status = "validated"
 notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=6.356e-5 <= tol=3.0e-4 (2026-12-26)"
+
+# --- HF GIAO NMR Shielding Validation Rows (pending_ref; pyscf-properties) ---
+
+[[row]]
+id = "h2o_rhf_631gd_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "h2o_rhf_def2svp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "h2o_rhf_def2tzvp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "h2o"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "h2o_rhf_ccpvtz_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "cc-pVTZ"
+convention = "spherical"
+molecule = "h2o"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "ch4_rhf_631gd_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "ch4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "ch4_rhf_def2svp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "ch4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "ch4_rhf_def2tzvp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "ch4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "ch4_rhf_ccpvtz_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "cc-pVTZ"
+convention = "spherical"
+molecule = "ch4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "nh3_rhf_631gd_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "nh3"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "nh3_rhf_def2svp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "nh3"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "nh3_rhf_def2tzvp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "nh3"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "nh3_rhf_ccpvtz_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "cc-pVTZ"
+convention = "spherical"
+molecule = "nh3"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "hf_rhf_631gd_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "hf"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "hf_rhf_def2svp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "hf"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "hf_rhf_def2tzvp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "hf"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "hf_rhf_ccpvtz_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "cc-pVTZ"
+convention = "spherical"
+molecule = "hf"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "co_rhf_631gd_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "co"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "co_rhf_def2svp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "co"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "co_rhf_def2tzvp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "co"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "co_rhf_ccpvtz_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "cc-pVTZ"
+convention = "spherical"
+molecule = "co"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "c2h4_rhf_631gd_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "c2h4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "c2h4_rhf_def2svp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "c2h4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "c2h4_rhf_def2tzvp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "c2h4"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "c2h4_rhf_ccpvtz_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "cc-pVTZ"
+convention = "spherical"
+molecule = "c2h4"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "benzene_rhf_631gd_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "benzene"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "benzene_rhf_def2svp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "benzene"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "benzene_rhf_def2tzvp_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "benzene"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+[[row]]
+id = "benzene_rhf_ccpvtz_nmr"
+feature = "HF GIAO NMR"
+method = "RHF"
+basis = "cc-pVTZ"
+convention = "spherical"
+molecule = "benzene"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "HF GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"

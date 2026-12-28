@@ -937,6 +937,16 @@ def main(argv: list[str] | None = None) -> int:
             freq_info = pyscf_thermo.harmonic_analysis(pmol, hess)
             ref_val = [float(f) for f in freq_info["freq_wavenumber"]]
             extra["optimized_molecule"] = mol_spec
+        elif prop == "nmr_iso_ppm":
+            from pyscf.prop import nmr as pyscf_nmr
+
+            nmr_obj = pyscf_nmr.RHF(mf)
+            nmr_obj.verbose = 0
+            tensors = np.asarray(nmr_obj.kernel(), dtype=float)
+            iso = np.einsum("aii->a", tensors) / 3.0
+            ref_val = [float(v) for v in iso]
+            extra["tensors_ppm"] = tensors.tolist()
+            extra["is_giao"] = True
         else:
             raise ValueError(f"Unsupported property: {prop}")
 

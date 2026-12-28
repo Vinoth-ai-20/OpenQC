@@ -145,7 +145,7 @@ pub const EXPERIMENTAL_METHODS: &[&str] = &[
     "QST2/QST3",
     "ECP/GenECP",
     "Excited states (CIS/TD-DFT)",
-    "HF NMR (common gauge origin, not GIAO)",
+    "HF GIAO NMR",
     "NBO-style population analysis",
 ];
 
@@ -196,7 +196,7 @@ pub fn detect_experimental_features(deck: &ParsedJobDeck) -> Vec<&'static str> {
         out.push("ECP/GenECP");
     }
     if deck.nmr && matches!(deck.method, CalculationMethod::Rhf) {
-        out.push("HF NMR (common gauge origin, not GIAO)");
+        out.push("HF GIAO NMR");
     }
     if deck.nbo {
         out.push("NBO-style population analysis");

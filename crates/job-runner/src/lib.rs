@@ -493,11 +493,13 @@ pub fn execute_multi_step_deck_with_options(
                     );
                 }
                 if steps[start_step].nmr {
-                    lw.write_line(" Note: NMR shielding uses a common gauge origin, not GIAO.");
+                    lw.write_line(
+                        " Note: NMR shielding uses HF GIAO (pending external PySCF validation).",
+                    );
                     if steps[start_step].nmr_giao_requested {
                         lw.write_line(
-                        " Note: NMR=GIAO was requested, but GIAO is not implemented; using common gauge origin.",
-                    );
+                            " Note: NMR=GIAO selected (pending external PySCF validation).",
+                        );
                     }
                 }
                 lw.flush();
@@ -2064,6 +2066,8 @@ fn apply_post_scf_properties(
             ));
         }
         if let Some(rhf) = rhf_for_nmr {
+            let _post_scf_guard =
+                quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::PostScf);
             let nmr = compute_nmr_shielding(mol_eff, basis, rhf)?;
             append_nmr_section(log_text, &nmr);
             json_payload["nmr"] =

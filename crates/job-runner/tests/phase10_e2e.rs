@@ -68,8 +68,8 @@ H    0.000000   -0.757200   -0.469200
     let backend = CpuReferenceBackend::detect();
     let res = execute_deck(&deck, &backend, None, &mut |_| {}).expect("HF NMR execution");
     assert!(res.log_text.contains("EXPERIMENTAL:"));
-    assert!(res.log_text.contains("common gauge origin, not GIAO"));
-    assert!(res.log_text.contains("GIAO is not implemented"));
+    assert!(res.log_text.contains("HF GIAO"));
+    assert!(res.log_text.contains("pending external PySCF validation"));
     assert!(!res.log_text.contains("SCF GIAO/Gauge-Invariant"));
 }
 

@@ -2,6 +2,16 @@
 
 This document defines the standing engineering rules (`S1`–`S4`) that govern all OpenQC commits, builds, tests, and documentation.
 
+## Program Rules
+
+- Follow the staged plans in `docs/ROADMAP_COVERAGE.md` and `docs/NMR_DESIGN.md` in order; record progress and remaining items in `docs/WORKLOG.md` at the end of every milestone.
+- Stop cleanly at the end of a milestone (or when budget runs out) with `docs/WORKLOG.md` updated so the next session can continue without guesswork.
+- Never loosen a tolerance or edit a committed reference JSON to make a row pass.
+- Never make unrequested numerical changes during validation or triage steps.
+- Never label an approximation or unvalidated method as validated; keep unvalidated features in `EXPERIMENTAL_METHODS` until external reference rows pass and are promoted through `validation-runner --promote`.
+- All new validation properties must reject missing, empty, non-finite, or length-mismatched values as errors (never fold to zero) and include unit tests using fabricated inputs.
+- Commit locally with `[v0.2.N]` after bumping the version via `scripts/bump_version.py`; never push or tag automatically.
+
 ## Standing Rules
 
 ### S1. Version Per Commit (`0.2.N`)

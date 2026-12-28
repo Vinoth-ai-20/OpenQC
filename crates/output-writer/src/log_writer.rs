@@ -46,12 +46,12 @@ fn write_banner(out: &mut String, deck: &ParsedJobDeck, caps: &DeviceCapabilitie
     if deck.nmr {
         let _ = writeln!(
             out,
-            " Note: NMR shielding uses a common gauge origin, not GIAO."
+            " Note: NMR shielding uses HF GIAO (pending external PySCF validation)."
         );
         if deck.nmr_giao_requested {
             let _ = writeln!(
                 out,
-                " Note: NMR=GIAO was requested, but GIAO is not implemented; using common gauge origin."
+                " Note: NMR=GIAO selected (pending external PySCF validation)."
             );
         }
     }
