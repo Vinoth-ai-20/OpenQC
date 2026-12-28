@@ -6,6 +6,7 @@ pub mod fxc;
 pub mod grad;
 pub mod grid;
 pub mod ks;
+pub mod nmr_giao;
 pub mod xc;
 pub mod xc_meta;
 
@@ -17,4 +18,5 @@ pub use ks::{
     DftConfig, DftResult, DftScfArtifacts, DftXcGridExport, export_dft_xc_grid_samples, run_rks,
     run_rks_with_artifacts, run_rks_with_ext, run_uks, run_uks_with_artifacts, run_uks_with_ext,
 };
+pub use nmr_giao::{compute_rks_nmr_shielding_giao, compute_vxc_giao_b};
 pub use xc::{XcFunctional, XcPointOutput, evaluate_xc_point, evaluate_xc_point_meta};

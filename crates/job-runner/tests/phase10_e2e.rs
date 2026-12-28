@@ -28,11 +28,11 @@ H    0.000000000000   -0.757199671081   -0.469168514187
 }
 
 #[test]
-fn water_b3lyp_nmr_returns_unsupported_feature() {
+fn water_b3lyp_nmr_runs_giao_and_meta_gga_returns_unsupported() {
     let gjf = "\
-#P B3LYP/6-31G(d) NMR
+#P B3LYP/6-31G(d) NMR Int=Grid=UltraFine
 
-H2O B3LYP NMR regression
+H2O B3LYP GIAO NMR E2E
 
 0 1
 O    0.000000    0.000000    0.117300
@@ -42,13 +42,23 @@ H    0.000000   -0.757200   -0.469200
 ";
     let deck = parse_gjf(gjf).expect("B3LYP NMR deck parse");
     let backend = CpuReferenceBackend::detect();
-    let Err(err) = execute_deck(&deck, &backend, None, &mut |_| {}) else {
-        panic!("B3LYP NMR must return UnsupportedFeature");
-    };
-    assert!(matches!(
-        err,
-        quantum_types::EngineError::UnsupportedFeature(_)
-    ));
+    let res = execute_deck(&deck, &backend, None, &mut |_| {}).expect("B3LYP GIAO NMR execution");
+    assert_eq!(res.json_payload["nmr"]["is_giao"], serde_json::json!(true));
+    assert!(res.log_text.contains("HF GIAO"));
+
+    for method in ["TPSS", "M06-2X", "wB97X-D"] {
+        let g = format!(
+            "#P {method}/STO-3G NMR\n\nguard\n\n0 1\nO 0 0 0.1173\nH 0 0.7572 -0.4692\nH 0 -0.7572 -0.4692\n\n"
+        );
+        let d = parse_gjf(&g).expect("meta-GGA/RSH NMR parse");
+        let Err(err) = execute_deck(&d, &backend, None, &mut |_| {}) else {
+            panic!("{method} NMR must return UnsupportedFeature");
+        };
+        assert!(matches!(
+            err,
+            quantum_types::EngineError::UnsupportedFeature(_)
+        ));
+    }
 }
 
 #[test]

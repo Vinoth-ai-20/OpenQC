@@ -2407,9 +2407,8 @@ fn eval_shell_and_grad_fast(
     }
 }
 
-#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-fn eval_active_ao_and_grad(
+pub(crate) fn eval_active_ao_and_grad(
     r: [f64; 3],
     basis: &BasisSet,
     sph_mats: &[Option<(usize, usize, Vec<f64>)>],
@@ -2450,9 +2449,8 @@ fn eval_active_ao_and_grad(
     }
 }
 
-#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-fn eval_shell_and_grad(
+pub(crate) fn eval_shell_and_grad(
     r: [f64; 3],
     shell: &ContractedShell,
     sph: Option<&(usize, usize, Vec<f64>)>,
@@ -2562,7 +2560,7 @@ fn eval_shell_and_grad(
     }
 }
 
-fn precompute_sph_mats(basis: &BasisSet) -> Vec<Option<(usize, usize, Vec<f64>)>> {
+pub(crate) fn precompute_sph_mats(basis: &BasisSet) -> Vec<Option<(usize, usize, Vec<f64>)>> {
     basis
         .shells
         .iter()

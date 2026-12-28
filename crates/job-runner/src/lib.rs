@@ -244,7 +244,8 @@ use correlation_methods::{
     TddftMode, run_casscf, run_cis, run_rhf_ccsd, run_rmp2, run_tddft, run_uhf_ccsd, run_ump2,
 };
 use dft_core::{
-    DftConfig, run_rks_with_artifacts, run_rks_with_ext, run_uks_with_artifacts, run_uks_with_ext,
+    DftConfig, DftResult, compute_rks_nmr_shielding_giao, run_rks_with_artifacts, run_rks_with_ext,
+    run_uks_with_artifacts, run_uks_with_ext,
 };
 use geometry_optimizer::{
     OptConfig, OptStepRecord, optimize_geometry, optimize_mod_redundant, optimize_ts,
@@ -270,8 +271,9 @@ use output_writer::{
 };
 use quantum_types::{EngineError, ExternalPotential, Result};
 use scf_core::{
-    RhfResult, RohfConfig, ScfCycleRecord, UhfConfig, compute_nbo_analysis, compute_nmr_shielding,
-    compute_static_polarizability, run_rhf_with_ext, run_rohf_with_ext, run_uhf_with_ext,
+    DEFAULT_CPHF_MAG_TOL, RhfResult, RohfConfig, ScfCycleRecord, UhfConfig, compute_nbo_analysis,
+    compute_nmr_shielding, compute_static_polarizability, run_rhf_with_ext, run_rohf_with_ext,
+    run_uhf_with_ext,
 };
 use serde_json::{Value, json};
 use solvation::{PcmKind, PcmSolver, SmdSolventDescriptors, evaluate_smd_cds, smd_cds_gradient};
@@ -1991,6 +1993,7 @@ fn apply_post_scf_properties(
     density_tot: &[f64],
     alpha_beta_density: Option<(&[f64], &[f64])>,
     rhf_for_nmr: Option<&RhfResult>,
+    dft_for_nmr: Option<&DftResult>,
     need_grad: bool,
     gradient: &mut Option<NuclearGradient>,
     energy_ha: &mut f64,
@@ -2060,22 +2063,76 @@ fn apply_post_scf_properties(
     }
 
     if deck.nmr {
-        if !matches!(deck.method, CalculationMethod::Rhf) {
+        if deck.pcm.is_some() {
             return Err(EngineError::UnsupportedFeature(
-                "NMR shielding is only supported for RHF in this release; DFT NMR is not yet implemented".into(),
+                "NMR shielding with SCRF continuum solvation is not yet implemented".into(),
             ));
         }
-        if let Some(rhf) = rhf_for_nmr {
-            let _post_scf_guard =
-                quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::PostScf);
-            let nmr = compute_nmr_shielding(mol_eff, basis, rhf)?;
-            append_nmr_section(log_text, &nmr);
-            json_payload["nmr"] =
-                serde_json::to_value(&nmr).map_err(|e| EngineError::Io(e.to_string()))?;
-        } else {
-            return Err(EngineError::UnsupportedFeature(
-                "NMR shielding requires a closed-shell RHF reference wavefunction".into(),
-            ));
+        match deck.method {
+            CalculationMethod::Rhf => {
+                if let Some(rhf) = rhf_for_nmr {
+                    let _post_scf_guard = quantum_types::stage_timers::scope(
+                        quantum_types::stage_timers::Stage::PostScf,
+                    );
+                    let nmr = compute_nmr_shielding(mol_eff, basis, rhf)?;
+                    append_nmr_section(log_text, &nmr);
+                    json_payload["nmr"] =
+                        serde_json::to_value(&nmr).map_err(|e| EngineError::Io(e.to_string()))?;
+                } else {
+                    return Err(EngineError::UnsupportedFeature(
+                        "NMR shielding requires a closed-shell RHF reference wavefunction".into(),
+                    ));
+                }
+            }
+            CalculationMethod::Dft {
+                unrestricted: false,
+                functional,
+            } => {
+                if let Some(dft) = dft_for_nmr {
+                    let _post_scf_guard = quantum_types::stage_timers::scope(
+                        quantum_types::stage_timers::Stage::PostScf,
+                    );
+                    let mut num = 0.0_f64;
+                    let mut den = 0.0_f64;
+                    let mut cx = 0.0_f64;
+                    let mut cy = 0.0_f64;
+                    let mut cz = 0.0_f64;
+                    for a in &mol_eff.atoms {
+                        let z = a.nuclear_charge;
+                        cx += z * a.position_bohr.0[0];
+                        cy += z * a.position_bohr.0[1];
+                        cz += z * a.position_bohr.0[2];
+                        num += 1.0;
+                        den += z;
+                    }
+                    let gauge_origin = if den > 1.0e-12 && num > 0.0 {
+                        [cx / den, cy / den, cz / den]
+                    } else {
+                        [0.0, 0.0, 0.0]
+                    };
+                    let nmr = compute_rks_nmr_shielding_giao(
+                        mol_eff,
+                        basis,
+                        dft,
+                        deck.dft_grid,
+                        gauge_origin,
+                        DEFAULT_CPHF_MAG_TOL,
+                    )?;
+                    append_nmr_section(log_text, &nmr);
+                    json_payload["nmr"] =
+                        serde_json::to_value(&nmr).map_err(|e| EngineError::Io(e.to_string()))?;
+                } else {
+                    return Err(EngineError::UnsupportedFeature(format!(
+                        "DFT GIAO NMR requires a closed-shell RKS reference wavefunction ({})",
+                        functional.name()
+                    )));
+                }
+            }
+            _ => {
+                return Err(EngineError::UnsupportedFeature(
+                    "NMR shielding is only supported for closed-shell RHF and RKS (LDA/GGA/global hybrid) in this release".into(),
+                ));
+            }
         }
     }
 
@@ -2165,10 +2222,28 @@ fn evaluate_single_point_with_options(
     } else {
         None
     };
-    if deck.nmr && !matches!(deck.method, CalculationMethod::Rhf) {
-        return Err(EngineError::UnsupportedFeature(
-            "NMR shielding is currently implemented only for closed-shell RHF GIAO (DFT NMR: Stage 2; UHF/ROHF NMR: Stage 3)".into(),
-        ));
+    if deck.nmr {
+        match deck.method {
+            CalculationMethod::Rhf => {}
+            CalculationMethod::Dft {
+                unrestricted: false,
+                functional,
+            } if !functional.is_meta_gga() && functional.rsh_params().is_none() => {}
+            CalculationMethod::Dft {
+                unrestricted: false,
+                functional,
+            } => {
+                return Err(EngineError::UnsupportedFeature(format!(
+                    "DFT GIAO NMR is not yet supported for {} (meta-GGA / range-separated hybrid)",
+                    functional.name()
+                )));
+            }
+            _ => {
+                return Err(EngineError::UnsupportedFeature(
+                    "NMR shielding is currently implemented only for closed-shell RHF and RKS (LDA/GGA/global hybrid) GIAO (UHF/ROHF/UKS NMR: Stage 3)".into(),
+                ));
+            }
+        }
     }
     ensure_scrf_supported(deck)?;
     if need_grad {
@@ -2284,6 +2359,7 @@ fn evaluate_single_point_with_options(
                     &rhf.density_matrix,
                     None,
                     Some(&rhf),
+                    None,
                     need_grad,
                     &mut gradient,
                     &mut energy_ha,
@@ -2385,6 +2461,7 @@ fn evaluate_single_point_with_options(
                 deck,
                 &p_tot,
                 Some((&uhf.alpha_density_matrix, &uhf.beta_density_matrix)),
+                None,
                 None,
                 need_grad,
                 &mut gradient,
@@ -2488,6 +2565,7 @@ fn evaluate_single_point_with_options(
                 deck,
                 &p_tot,
                 Some((&rohf.alpha_density_matrix, &rohf.beta_density_matrix)),
+                None,
                 None,
                 false,
                 &mut gradient,
@@ -2667,6 +2745,7 @@ fn evaluate_single_point_with_options(
                     &total_dens,
                     ab_opt,
                     rhf_equiv.as_ref(),
+                    if unrestricted { None } else { Some(&dft) },
                     need_grad,
                     &mut gradient,
                     &mut energy_ha,
@@ -2786,6 +2865,7 @@ fn evaluate_single_point_with_options(
                 &rhf.density_matrix,
                 None,
                 Some(&rhf),
+                None,
                 need_grad,
                 &mut gradient,
                 &mut energy_ha,
@@ -2876,6 +2956,7 @@ fn evaluate_single_point_with_options(
                 deck,
                 &p_tot,
                 Some((&uhf.alpha_density_matrix, &uhf.beta_density_matrix)),
+                None,
                 None,
                 false,
                 &mut dummy_grad,
