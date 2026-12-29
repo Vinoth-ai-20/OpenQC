@@ -2021,6 +2021,241 @@ impl InCoreEriCache {
             Matrix64::from_row_major(n, n, &symmetrize_half(&kb_h, n))?,
         ))
     }
+
+    /// Contract exchange-like matrices $K_{\mu\nu}[D] = -\frac{c_x}{2} \sum_{\lambda\sigma} (\mu\lambda|\nu\sigma) D_{\lambda\sigma}$
+    /// for one or more real **antisymmetric** density matrices $D^T = -D$ (used by magnetic GIAO CPHF)
+    /// in a single parallel pass over cached 8-fold unique shell-quartet blocks.
+    pub fn contract_k_antisym_batch(
+        &self,
+        basis: &BasisSet,
+        d_aos: &[&[f64]],
+        exchange_scale: f64,
+    ) -> Result<Vec<Matrix64>> {
+        let n = basis.n_basis();
+        let m = d_aos.len();
+        if m == 0 || exchange_scale.abs() < 1.0e-15 {
+            return Ok(vec![Matrix64::zeros(n, n); m]);
+        }
+        let n2 = n * n;
+        let chunks = self.balance_chunks();
+
+        let accum = chunks
+            .into_par_iter()
+            .try_fold(
+                || vec![0.0_f64; m * n2],
+                |mut acc, chunk| -> Result<Vec<f64>> {
+                    for blk in chunk {
+                        let same_ij = blk.i == blk.j;
+                        let same_kl = blk.k == blk.l;
+                        let same_ijkl = blk.i == blk.k && blk.j == blk.l;
+                        let w_sym = (if same_ij { 0.5 } else { 1.0 })
+                            * (if same_kl { 0.5 } else { 1.0 })
+                            * (if same_ijkl { 0.5 } else { 1.0 });
+                        let oi = basis.shell_ao_offsets[blk.i];
+                        let oj = basis.shell_ao_offsets[blk.j];
+                        let ok = basis.shell_ao_offsets[blk.k];
+                        let ol = basis.shell_ao_offsets[blk.l];
+                        let ni = basis.shells[blk.i].n_functions();
+                        let nj = basis.shells[blk.j].n_functions();
+                        let nk = basis.shells[blk.k].n_functions();
+                        let nl = basis.shells[blk.l].n_functions();
+                        let block = &self.data[blk.data_offset..blk.data_offset + blk.data_len];
+
+                        let mut off = 0usize;
+                        for a in 0..ni {
+                            let ia = oi + a;
+                            for b in 0..nj {
+                                let jb = oj + b;
+                                for c in 0..nk {
+                                    let kc = ok + c;
+                                    let g_row = &block[off..off + nl];
+                                    off += nl;
+                                    for (d, &g_raw) in g_row.iter().enumerate() {
+                                        let g = g_raw * w_sym;
+                                        if g.abs() < 1.0e-18 {
+                                            continue;
+                                        }
+                                        let ld = ol + d;
+                                        for (comp, d_ao) in d_aos.iter().enumerate() {
+                                            let base = comp * n2;
+                                            let d_bd = d_ao[jb * n + ld];
+                                            let d_bc = d_ao[jb * n + kc];
+                                            let d_ad = d_ao[ia * n + ld];
+                                            let d_ac = d_ao[ia * n + kc];
+                                            acc[base + ia * n + kc] += g * d_bd;
+                                            acc[base + ia * n + ld] += g * d_bc;
+                                            acc[base + jb * n + kc] += g * d_ad;
+                                            acc[base + jb * n + ld] += g * d_ac;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Ok(acc)
+                },
+            )
+            .try_reduce(
+                || vec![0.0_f64; m * n2],
+                |mut a, b| {
+                    for (x, y) in a.iter_mut().zip(b.iter()) {
+                        *x += *y;
+                    }
+                    Ok(a)
+                },
+            )?;
+
+        let factor = -0.5 * exchange_scale;
+        let mut outs = Vec::with_capacity(m);
+        for comp in 0..m {
+            let base = comp * n2;
+            let mut mat = Matrix64::zeros(n, n);
+            for i in 0..n {
+                for j in 0..n {
+                    mat.set(
+                        i,
+                        j,
+                        factor * (accum[base + i * n + j] - accum[base + j * n + i]),
+                    );
+                }
+            }
+            outs.push(mat);
+        }
+        Ok(outs)
+    }
+}
+
+/// Parallel direct fallback for antisymmetric exchange contraction when `EriCache` is unavailable.
+pub fn build_k_antisym_direct_batch(
+    basis: &BasisSet,
+    schwarz: &SchwarzMatrix,
+    d_aos: &[&[f64]],
+    threshold: f64,
+    exchange_scale: f64,
+) -> Result<Vec<Matrix64>> {
+    let n = basis.n_basis();
+    let m = d_aos.len();
+    if m == 0 || exchange_scale.abs() < 1.0e-15 {
+        return Ok(vec![Matrix64::zeros(n, n); m]);
+    }
+    let ns = basis.shells.len();
+    let n2 = n * n;
+
+    let mut d_shell_max = vec![0.0_f64; ns * ns];
+    for si in 0..ns {
+        let oi = basis.shell_ao_offsets[si];
+        let ni = basis.shells[si].n_functions();
+        for sj in 0..ns {
+            let oj = basis.shell_ao_offsets[sj];
+            let nj = basis.shells[sj].n_functions();
+            let mut mx = 0.0_f64;
+            for d_ao in d_aos {
+                for a in 0..ni {
+                    for b in 0..nj {
+                        mx = mx.max(d_ao[(oi + a) * n + (oj + b)].abs());
+                    }
+                }
+            }
+            d_shell_max[si * ns + sj] = mx;
+        }
+    }
+
+    let pairs: Vec<(usize, usize)> = (0..ns).flat_map(|i| (0..=i).map(move |j| (i, j))).collect();
+    let accum = pairs
+        .into_par_iter()
+        .try_fold(
+            || vec![0.0_f64; m * n2],
+            |mut acc, (si, sj)| -> Result<Vec<f64>> {
+                let sa = &basis.shells[si];
+                let sb = &basis.shells[sj];
+                let oi = basis.shell_ao_offsets[si];
+                let oj = basis.shell_ao_offsets[sj];
+                let ni = sa.n_functions();
+                let nj = sb.n_functions();
+                let q_ij = schwarz.get(si, sj);
+                let w_ij = if si == sj { 0.5 } else { 1.0 };
+
+                for sk in 0..ns {
+                    let ok = basis.shell_ao_offsets[sk];
+                    let sc = &basis.shells[sk];
+                    let nk = sc.n_functions();
+                    for sl in 0..=sk {
+                        let q_kl = schwarz.get(sk, sl);
+                        let d_max = d_shell_max[sj * ns + sl]
+                            .max(d_shell_max[si * ns + sl])
+                            .max(d_shell_max[sj * ns + sk])
+                            .max(d_shell_max[si * ns + sk]);
+                        if q_ij * q_kl * d_max < threshold * 1.0e-2 {
+                            continue;
+                        }
+                        let ol = basis.shell_ao_offsets[sl];
+                        let sd = &basis.shells[sl];
+                        let nl = sd.n_functions();
+                        let w_sym = w_ij * (if sk == sl { 0.5 } else { 1.0 });
+                        let eri = shell_quartet_eri(sa, sb, sc, sd)?;
+                        let stride_c = nl;
+                        let stride_b = nk * nl;
+                        let stride_a = nj * nk * nl;
+                        for a in 0..ni {
+                            let ia = oi + a;
+                            for b in 0..nj {
+                                let jb = oj + b;
+                                for c in 0..nk {
+                                    let kc = ok + c;
+                                    for d in 0..nl {
+                                        let g = eri[a * stride_a + b * stride_b + c * stride_c + d]
+                                            * w_sym;
+                                        if g.abs() < 1.0e-18 {
+                                            continue;
+                                        }
+                                        let ld = ol + d;
+                                        for (comp, d_ao) in d_aos.iter().enumerate() {
+                                            let base = comp * n2;
+                                            let d_bd = d_ao[jb * n + ld];
+                                            let d_bc = d_ao[jb * n + kc];
+                                            let d_ad = d_ao[ia * n + ld];
+                                            let d_ac = d_ao[ia * n + kc];
+                                            acc[base + ia * n + kc] += g * d_bd;
+                                            acc[base + ia * n + ld] += g * d_bc;
+                                            acc[base + jb * n + kc] += g * d_ad;
+                                            acc[base + jb * n + ld] += g * d_ac;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok(acc)
+            },
+        )
+        .try_reduce(
+            || vec![0.0_f64; m * n2],
+            |mut a, b| {
+                for (x, y) in a.iter_mut().zip(b.iter()) {
+                    *x += *y;
+                }
+                Ok(a)
+            },
+        )?;
+
+    let factor = -0.5 * exchange_scale;
+    let mut outs = Vec::with_capacity(m);
+    for comp in 0..m {
+        let base = comp * n2;
+        let mut mat = Matrix64::zeros(n, n);
+        for i in 0..n {
+            for j in 0..n {
+                mat.set(
+                    i,
+                    j,
+                    factor * (accum[base + i * n + j] - accum[base + j * n + i]),
+                );
+            }
+        }
+        outs.push(mat);
+    }
+    Ok(outs)
 }
 
 #[inline(always)]

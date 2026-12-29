@@ -11,3 +11,5 @@ Setup.exe
 tests/local-fixtures/
 
 __pycache__/
+desktop.ini
+Thumbs.db

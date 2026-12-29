@@ -940,13 +940,18 @@ def main(argv: list[str] | None = None) -> int:
         elif prop == "nmr_iso_ppm":
             from pyscf.prop import nmr as pyscf_nmr
             from pyscf.prop.nmr import rhf as pyscf_nmr_rhf
+            from pyscf.prop.nmr import rks as pyscf_nmr_rks
 
-            # Work around PySCF #3077 in pyscf-properties 0.1.0: `vind` hardcodes
-            # `mo1.reshape(3, nmo, nocc)` even when `lib.krylov` passes fewer than 3
-            # vectors (e.g. 2 * 19 * 5 = 190 for H2O/6-31G(d)). Since the magnetic
-            # CPHF operator is linear and decoupled across the 3 field components,
-            # padding any smaller batch with zeros to 3 vectors and slicing back is exact.
-            nmr_obj = pyscf_nmr.RHF(mf)
+            is_dft = method in PYSCF_XC_MAP
+            if is_dft:
+                # Match OpenQC DFT GIAO validation settings: unpruned (99,590), original Becke weights.
+                mf.grids.atom_grid = (99, 590)
+                mf.grids.prune = None
+                mf.grids.becke_scheme = dft.gen_grid.original_becke
+                mf.grids.build()
+                nmr_obj = pyscf_nmr_rks.NMR(mf)
+            else:
+                nmr_obj = pyscf_nmr.RHF(mf)
             nmr_obj.verbose = 0
             orig_cphf_solve = pyscf_nmr_rhf.cphf.solve
 
@@ -978,10 +983,12 @@ def main(argv: list[str] | None = None) -> int:
             ref_val = [float(v) for v in iso]
             extra["tensors_ppm"] = tensors.tolist()
             extra["is_giao"] = True
-            # Export separate diamagnetic and paramagnetic contributions for diagnostics
-            if hasattr(nmr_obj, "diamagnetic") and hasattr(nmr_obj, "paramagnetic"):
-                dia_t = np.asarray(nmr_obj.diamagnetic(), dtype=float)
-                para_t = np.asarray(nmr_obj.paramagnetic(), dtype=float)
+            # Export separate diamagnetic and paramagnetic contributions for diagnostics.
+            # In pyscf-properties, the methods on `pyscf.prop.nmr.rhf.NMR` are `dia()` and `para()`.
+            # Note: the GIAO dia/para split is convention-dependent; only total tensors are validated.
+            if hasattr(nmr_obj, "dia") and hasattr(nmr_obj, "para"):
+                dia_t = np.asarray(nmr_obj.dia(), dtype=float)
+                para_t = np.asarray(nmr_obj.para(nmr_obj.mo10, nmr_obj.mo_e10), dtype=float)
                 extra["diamagnetic_tensors_ppm"] = dia_t.tolist()
                 extra["paramagnetic_tensors_ppm"] = para_t.tolist()
                 extra["diamagnetic_ppm"] = [float(v) for v in np.einsum("aii->a", dia_t) / 3.0]

@@ -12,9 +12,9 @@
 use basis_sets::BasisSet;
 use linear_algebra::Matrix64;
 use molecular_integrals::{
-    SchwarzMatrix, compute_eri_tensor, compute_giao_dia_integrals,
-    compute_giao_fock_deriv_exchange, compute_giao_one_electron_derivs, compute_nmr_integrals,
-    compute_one_electron_integrals, shell_quartet_eri,
+    InCoreEriCache, SchwarzMatrix, build_k_antisym_direct_batch, compute_eri_tensor,
+    compute_giao_dia_integrals, compute_giao_fock_deriv_exchange, compute_giao_one_electron_derivs,
+    compute_nmr_integrals, compute_one_electron_integrals, try_build_eri_cache,
 };
 use molecule_model::Molecule;
 use quantum_types::{EngineError, Result};
@@ -155,98 +155,27 @@ fn build_antisym_ao_density(
 /// $$G_{\mu\nu}[D] = -\frac{1}{2}\sum_{\lambda\sigma} (\mu\lambda|\nu\sigma)\,D_{\lambda\sigma}.$$
 ///
 /// The Coulomb term vanishes identically by antisymmetry of $D$.
-fn contract_exchange_antisym(
+/// Contract real antisymmetric density matrix(es) with exact exchange using `EriCache` when
+/// available, or the `rayon`-parallelized direct fallback otherwise.
+fn contract_exchange_antisym_batch(
     basis: &BasisSet,
     schwarz: &SchwarzMatrix,
-    d_ao: &[f64],
+    eri_cache: Option<&InCoreEriCache>,
+    d_aos: &[&[f64]],
     threshold: f64,
     exchange_scale: f64,
-) -> Result<Matrix64> {
-    let n = basis.n_basis();
-    if exchange_scale.abs() < 1.0e-15 {
-        return Ok(Matrix64::zeros(n, n));
+) -> Result<Vec<Matrix64>> {
+    if d_aos.is_empty() || exchange_scale.abs() < 1.0e-15 {
+        return Ok(vec![
+            Matrix64::zeros(basis.n_basis(), basis.n_basis());
+            d_aos.len()
+        ]);
     }
-    let ns = basis.shells.len();
-    let mut d_shell_max = vec![0.0_f64; ns * ns];
-    for si in 0..ns {
-        let oi = basis.shell_ao_offsets[si];
-        let ni = basis.shells[si].n_functions();
-        for sj in 0..ns {
-            let oj = basis.shell_ao_offsets[sj];
-            let nj = basis.shells[sj].n_functions();
-            let mut m = 0.0_f64;
-            for a in 0..ni {
-                for b in 0..nj {
-                    m = m.max(d_ao[(oi + a) * n + (oj + b)].abs());
-                }
-            }
-            d_shell_max[si * ns + sj] = m;
-        }
+    if let Some(cache) = eri_cache {
+        cache.contract_k_antisym_batch(basis, d_aos, exchange_scale)
+    } else {
+        build_k_antisym_direct_batch(basis, schwarz, d_aos, threshold, exchange_scale)
     }
-
-    let n2 = n * n;
-    let pairs: Vec<(usize, usize)> = (0..ns).flat_map(|i| (0..=i).map(move |j| (i, j))).collect();
-
-    let mut g_flat = vec![0.0_f64; n2];
-    for &(si, sj) in &pairs {
-        let sa = &basis.shells[si];
-        let sb = &basis.shells[sj];
-        let oi = basis.shell_ao_offsets[si];
-        let oj = basis.shell_ao_offsets[sj];
-        let ni = sa.n_functions();
-        let nj = sb.n_functions();
-        let q_ij = schwarz.get(si, sj);
-
-        for sk in 0..ns {
-            let ok = basis.shell_ao_offsets[sk];
-            let sc = &basis.shells[sk];
-            let nk = sc.n_functions();
-            for sl in 0..ns {
-                let ol = basis.shell_ao_offsets[sl];
-                let sd = &basis.shells[sl];
-                let nl = sd.n_functions();
-                let q_kl = schwarz.get(sk, sl);
-                let d_max = d_shell_max[sj * ns + sl].max(d_shell_max[si * ns + sl]);
-                if q_ij * q_kl * d_max < threshold * 1.0e-2 {
-                    continue;
-                }
-                let eri = shell_quartet_eri(sa, sb, sc, sd)?;
-                let stride_c = nl;
-                let stride_b = nk * nl;
-                let stride_a = nj * nk * nl;
-                for a in 0..ni {
-                    let mu = oi + a;
-                    for b in 0..nj {
-                        let lam = oj + b;
-                        for c in 0..nk {
-                            let nu = ok + c;
-                            for d in 0..nl {
-                                let sig = ol + d;
-                                let v = eri[a * stride_a + b * stride_b + c * stride_c + d];
-                                g_flat[mu * n + nu] -= 0.5 * v * d_ao[lam * n + sig];
-                                if si != sj {
-                                    g_flat[lam * n + nu] -= 0.5 * v * d_ao[mu * n + sig];
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Explicitly antisymmetrize and scale by exact-exchange fraction (c_x)
-    let mut out = Matrix64::zeros(n, n);
-    for i in 0..n {
-        for j in 0..n {
-            out.set(
-                i,
-                j,
-                0.5 * exchange_scale * (g_flat[i * n + j] - g_flat[j * n + i]),
-            );
-        }
-    }
-    Ok(out)
 }
 
 /// Apply the direct magnetic CPHF Hessian operator $A_{\text{mag}} u$ (no $O(N^4)$ storage):
@@ -256,6 +185,7 @@ fn contract_exchange_antisym(
 fn apply_a_mag_direct(
     basis: &BasisSet,
     schwarz: &SchwarzMatrix,
+    eri_cache: Option<&InCoreEriCache>,
     mo: &[f64],
     eps: &[f64],
     n: usize,
@@ -267,7 +197,16 @@ fn apply_a_mag_direct(
 ) -> Result<Vec<f64>> {
     let nv = n_indep.saturating_sub(n_occ);
     let d_ao = build_antisym_ao_density(u, mo, n, n_indep, n_occ);
-    let g_ao = contract_exchange_antisym(basis, schwarz, &d_ao, threshold, exchange_scale)?;
+    let g_ao = contract_exchange_antisym_batch(
+        basis,
+        schwarz,
+        eri_cache,
+        &[d_ao.as_slice()],
+        threshold,
+        exchange_scale,
+    )?
+    .pop()
+    .ok_or_else(|| EngineError::Numerical("missing exchange contraction output".into()))?;
     let mut out = transform_vo_block(&g_ao, mo, n, n_indep, n_occ);
     for a in 0..nv {
         for i in 0..n_occ {
@@ -284,6 +223,7 @@ fn apply_a_mag_direct(
 fn solve_magnetic_cphf_pcg(
     basis: &BasisSet,
     schwarz: &SchwarzMatrix,
+    eri_cache: Option<&InCoreEriCache>,
     mo: &[f64],
     eps: &[f64],
     n: usize,
@@ -294,15 +234,15 @@ fn solve_magnetic_cphf_pcg(
     max_iter: usize,
     threshold: f64,
     exchange_scale: f64,
-) -> Result<Vec<f64>> {
+) -> Result<(Vec<f64>, usize)> {
     let nv = n_indep.saturating_sub(n_occ);
     let n_ov = nv * n_occ;
     if n_ov == 0 {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), 0));
     }
     let rhs_norm = rhs.iter().map(|v| v * v).sum::<f64>().sqrt();
     if rhs_norm < 1.0e-15 {
-        return Ok(vec![0.0_f64; n_ov]);
+        return Ok((vec![0.0_f64; n_ov], 0));
     }
 
     let inv_diag: Vec<f64> = (0..nv)
@@ -316,7 +256,7 @@ fn solve_magnetic_cphf_pcg(
 
     // Pure DFT (c_x == 0): A_mag is strictly diagonal; exact solution in one step.
     if exchange_scale.abs() < 1.0e-15 {
-        return Ok(rhs.iter().zip(&inv_diag).map(|(b, m)| b * m).collect());
+        return Ok((rhs.iter().zip(&inv_diag).map(|(b, m)| b * m).collect(), 1));
     }
 
     // Initial guess x = M^{-1} b
@@ -324,6 +264,7 @@ fn solve_magnetic_cphf_pcg(
     let ax = apply_a_mag_direct(
         basis,
         schwarz,
+        eri_cache,
         mo,
         eps,
         n,
@@ -338,14 +279,15 @@ fn solve_magnetic_cphf_pcg(
     let mut p_vec = z.clone();
     let mut rz: f64 = r.iter().zip(&z).map(|(a, b)| a * b).sum();
 
-    for _iter in 0..max_iter {
+    for iter in 0..max_iter {
         let r_norm = r.iter().map(|v| v * v).sum::<f64>().sqrt();
         if r_norm <= tol * rhs_norm.max(1.0) {
-            return Ok(x);
+            return Ok((x, iter + 1));
         }
         let ap = apply_a_mag_direct(
             basis,
             schwarz,
+            eri_cache,
             mo,
             eps,
             n,
@@ -357,7 +299,7 @@ fn solve_magnetic_cphf_pcg(
         )?;
         let pap: f64 = p_vec.iter().zip(&ap).map(|(a, b)| a * b).sum();
         if pap.abs() < 1.0e-30 {
-            break;
+            return Ok((x, iter + 1));
         }
         let alpha = rz / pap;
         for k in 0..n_ov {
@@ -366,7 +308,7 @@ fn solve_magnetic_cphf_pcg(
         }
         let r_norm_new = r.iter().map(|v| v * v).sum::<f64>().sqrt();
         if r_norm_new <= tol * rhs_norm.max(1.0) {
-            return Ok(x);
+            return Ok((x, iter + 1));
         }
         for k in 0..n_ov {
             z[k] = r[k] * inv_diag[k];
@@ -379,7 +321,7 @@ fn solve_magnetic_cphf_pcg(
         rz = rz_new;
     }
 
-    Ok(x)
+    Ok((x, max_iter))
 }
 
 /// Compute closed-shell **HF GIAO** NMR chemical shielding tensors (ppm) at the specified
@@ -432,9 +374,17 @@ pub fn compute_nmr_shielding_giao_with_xc(
     let charges: Vec<f64> = molecule.atoms.iter().map(|a| a.nuclear_charge).collect();
     let threshold = 1.0e-12_f64;
 
+    let profile = std::env::var_os("OPENQC_NMR_PROFILE").is_some_and(|v| v != "0");
+    let t0 = std::time::Instant::now();
     let g1e = compute_giao_one_electron_derivs(basis, &positions, &charges, gauge_origin_bohr)?;
+    let t_1e = t0.elapsed().as_secs_f64();
+
+    let t1 = std::time::Instant::now();
     let g_dia = compute_giao_dia_integrals(basis, &positions, gauge_origin_bohr)?;
     let nmr_ints = compute_nmr_integrals(basis, &positions, gauge_origin_bohr)?;
+    let t_dia_pso = t1.elapsed().as_secs_f64();
+
+    let t2 = std::time::Instant::now();
     let g_2e_b = compute_giao_fock_deriv_exchange(
         basis,
         density_matrix,
@@ -442,33 +392,60 @@ pub fn compute_nmr_shielding_giao_with_xc(
         threshold,
         exchange_scale,
     )?;
+    let t_gb = t2.elapsed().as_secs_f64();
+
+    let t3 = std::time::Instant::now();
     let schwarz = SchwarzMatrix::compute(basis)?;
+    let eri_cache = if exchange_scale.abs() >= 1.0e-15 {
+        let budget = std::env::var("OPENQC_NMR_ERI_CACHE_BUDGET_BYTES")
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok())
+            .or(Some(2_u64 * 1024 * 1024 * 1024));
+        try_build_eri_cache(basis, &schwarz, threshold, None, budget)?
+    } else {
+        None
+    };
+    let t_cache = t3.elapsed().as_secs_f64();
 
     let p_hf = Matrix64::from_row_major(n, n, density_matrix)?;
     let ppm_scale = FINE_STRUCTURE_ALPHA * FINE_STRUCTURE_ALPHA * 1.0e6;
     let eps = orbital_energies_ha;
 
-    // Build total perturbed AO density matrices P^{B_beta} = P_occ^{B_beta} + P_ov^{B_beta}
-    let mut p_b: [Vec<f64>; 3] = std::array::from_fn(|_| vec![0.0_f64; n * n]);
+    // P_occ^B = -0.5 * P * S^B * P (real antisymmetric) for all 3 components in one batch
+    let t4 = std::time::Instant::now();
+    let mut p_occ_b: [Vec<f64>; 3] = std::array::from_fn(|_| vec![0.0_f64; n * n]);
     for beta in 0..3 {
-        // P_occ^B = -0.5 * P * S^B * P (real antisymmetric)
         let ps = p_hf.matmul(&g1e.overlap_b[beta])?;
         let psp = ps.matmul(&p_hf)?;
-        let mut p_occ_b = vec![0.0_f64; n * n];
         for i in 0..n {
             for j in 0..n {
-                p_occ_b[i * n + j] = -0.5 * psp.get(i, j);
+                p_occ_b[beta][i * n + j] = -0.5 * psp.get(i, j);
             }
         }
-        let g_occ =
-            contract_exchange_antisym(basis, &schwarz, &p_occ_b, threshold, exchange_scale)?;
+    }
+    let g_occ_batch = contract_exchange_antisym_batch(
+        basis,
+        &schwarz,
+        eri_cache.as_ref(),
+        &[
+            p_occ_b[0].as_slice(),
+            p_occ_b[1].as_slice(),
+            p_occ_b[2].as_slice(),
+        ],
+        threshold,
+        exchange_scale,
+    )?;
 
+    // Build total perturbed AO density matrices P^{B_beta} = P_occ^{B_beta} + P_ov^{B_beta}
+    let mut p_b: [Vec<f64>; 3] = std::array::from_fn(|_| vec![0.0_f64; n * n]);
+    let mut iters = [0_usize; 3];
+    for beta in 0..3 {
         // Skeleton Fock derivative in (virt x occ) MO block:
         // F_ai^B = T_ai^B + V_ai^B + G_ai^B[P] + Vxc_ai^B + G_ai[P_occ^B] - S_ai^B * eps_i
         let t_vo = transform_vo_block(&g1e.kinetic_b[beta], mo_coefficients, n, n_indep, n_occ);
         let v_vo = transform_vo_block(&g1e.nuclear_b[beta], mo_coefficients, n, n_indep, n_occ);
         let gb_vo = transform_vo_block(&g_2e_b[beta], mo_coefficients, n, n_indep, n_occ);
-        let gocc_vo = transform_vo_block(&g_occ, mo_coefficients, n, n_indep, n_occ);
+        let gocc_vo = transform_vo_block(&g_occ_batch[beta], mo_coefficients, n, n_indep, n_occ);
         let s_vo = transform_vo_block(&g1e.overlap_b[beta], mo_coefficients, n, n_indep, n_occ);
         let vxc_vo =
             vxc_b.map(|arr| transform_vo_block(&arr[beta], mo_coefficients, n, n_indep, n_occ));
@@ -483,9 +460,10 @@ pub fn compute_nmr_shielding_giao_with_xc(
             }
         }
 
-        let u_b = solve_magnetic_cphf_pcg(
+        let (u_b, n_it) = solve_magnetic_cphf_pcg(
             basis,
             &schwarz,
+            eri_cache.as_ref(),
             mo_coefficients,
             eps,
             n,
@@ -497,11 +475,14 @@ pub fn compute_nmr_shielding_giao_with_xc(
             threshold,
             exchange_scale,
         )?;
+        iters[beta] = n_it;
         let p_ov_b = build_antisym_ao_density(&u_b, mo_coefficients, n, n_indep, n_occ);
         for k in 0..(n * n) {
-            p_b[beta][k] = p_occ_b[k] + p_ov_b[k];
+            p_b[beta][k] = p_occ_b[beta][k] + p_ov_b[k];
         }
     }
+    let t_cphf = t4.elapsed().as_secs_f64();
+    let t5 = std::time::Instant::now();
 
     let mut atom_shieldings = Vec::with_capacity(n_atoms);
     for a_idx in 0..n_atoms {
@@ -552,6 +533,15 @@ pub fn compute_nmr_shielding_giao_with_xc(
             eigenvalues_ppm: ev,
             tensor_ppm: tensor,
         });
+    }
+
+    let t_asm = t5.elapsed().as_secs_f64();
+    if profile {
+        let cached = eri_cache.is_some();
+        eprintln!(
+            "NMR profile (n={n}, cache={cached}, iters={iters:?}): 1e={t_1e:.3}s dia_pso={t_dia_pso:.3}s gb={t_gb:.3}s cache_build={t_cache:.3}s cphf={t_cphf:.3}s asm={t_asm:.3}s total={:.3}s",
+            t_1e + t_dia_pso + t_gb + t_cache + t_cphf + t_asm
+        );
     }
 
     Ok(NmrResult {

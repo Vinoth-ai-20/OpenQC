@@ -686,11 +686,12 @@ pub fn compute_giao_fock_deriv_exchange(
     let ns = basis.shells.len();
     let schwarz = SchwarzMatrix::compute(basis)?;
 
-    // Collect distinct-center bra shell pairs (i, j) since R_i == R_j yields W = 0 identically.
+    // Collect distinct-center unique bra shell pairs (si > sj) using exact 4-fold symmetry:
+    // W(j,i|k,l) = -W(i,j|k,l) and W(i,j|l,k) = +W(i,j|k,l).
     let mut bra_pairs = Vec::new();
     for (i, si) in basis.shells.iter().enumerate() {
         let ra = si.center_bohr.0;
-        for (j, sj) in basis.shells.iter().enumerate() {
+        for (j, sj) in basis.shells.iter().enumerate().take(i) {
             let rb = sj.center_bohr.0;
             let dx = ra[0] - rb[0];
             let dy = ra[1] - rb[1];
@@ -755,12 +756,16 @@ pub fn compute_giao_fock_deriv_exchange(
                     let ok = basis.shell_ao_offsets[sk];
                     let sc = &basis.shells[sk];
                     let nk = sc.n_functions();
-                    for sl in 0..ns {
+                    for sl in 0..=sk {
                         let ol = basis.shell_ao_offsets[sl];
                         let sd = &basis.shells[sl];
                         let nl = sd.n_functions();
                         let q_kl = schwarz.get(sk, sl);
-                        let p_max = p_shell_max[sk * ns + sl].max(p_shell_max[sj * ns + sl]);
+                        let p_max = p_shell_max[sk * ns + sl]
+                            .max(p_shell_max[sj * ns + sl])
+                            .max(p_shell_max[si * ns + sl])
+                            .max(p_shell_max[sj * ns + sk])
+                            .max(p_shell_max[si * ns + sk]);
                         // Conservative bound keeping significant moment-ERI contributions
                         if q_ij * q_kl * p_max * rab_norm < threshold * 1.0e-3 {
                             continue;
@@ -780,6 +785,8 @@ pub fn compute_giao_fock_deriv_exchange(
                         let stride_c = nl;
                         let stride_b = nk * nl;
                         let stride_a = nj * nk * nl;
+                        let diff_kl = sk != sl;
+                        let j_fac = if diff_kl { 2.0 } else { 1.0 };
                         for a in 0..ni {
                             let mu = oi + a;
                             for b in 0..nj {
@@ -791,10 +798,22 @@ pub fn compute_giao_fock_deriv_exchange(
                                         let idx = a * stride_a + b * stride_b + c * stride_c + d;
                                         let p_ls = density_row_major[lam * n + sig];
                                         let p_ns = density_row_major[nu * n + sig];
+                                        let p_ms = density_row_major[mu * n + sig];
+                                        let p_nl = density_row_major[nu * n + lam];
+                                        let p_ml = density_row_major[mu * n + lam];
+                                        let p_j = j_fac * p_ls;
                                         for beta in 0..3 {
                                             let w = w_blk[beta][idx];
-                                            j_acc[beta * n2 + mu * n + nu] += p_ls * w;
-                                            a_acc[beta * n2 + mu * n + lam] += p_ns * w;
+                                            let base = beta * n2;
+                                            let j_val = p_j * w;
+                                            j_acc[base + mu * n + nu] += j_val;
+                                            j_acc[base + nu * n + mu] -= j_val;
+                                            a_acc[base + mu * n + lam] += p_ns * w;
+                                            a_acc[base + nu * n + lam] -= p_ms * w;
+                                            if diff_kl {
+                                                a_acc[base + mu * n + sig] += p_nl * w;
+                                                a_acc[base + nu * n + sig] -= p_ml * w;
+                                            }
                                         }
                                     }
                                 }

@@ -852,12 +852,29 @@ pub fn run_matrix(include_slow: bool) -> Result<Vec<RowResult>, String> {
     let root = workspace_root();
     let rows = load_matrix(&root.join("validation/matrix.toml"))?;
     let molecules = load_molecules(&root.join("validation/molecules.toml"))?;
+    let progress = std::env::var_os("OPENQC_VALIDATION_PROGRESS").is_some_and(|v| v != "0");
     let mut results = Vec::new();
+    let total = rows
+        .iter()
+        .filter(|r| include_slow || r.speed != "slow")
+        .count();
+    let mut idx = 0usize;
     for row in rows {
         if !include_slow && row.speed == "slow" {
             continue;
         }
-        results.push(evaluate_row(&root, &row, &molecules));
+        idx += 1;
+        let t0 = std::time::Instant::now();
+        let res = evaluate_row(&root, &row, &molecules);
+        if progress {
+            eprintln!(
+                "[{idx}/{total}] {:?} {} ({:.2}s)",
+                res.outcome,
+                res.row.id,
+                t0.elapsed().as_secs_f64()
+            );
+        }
+        results.push(res);
     }
     Ok(results)
 }

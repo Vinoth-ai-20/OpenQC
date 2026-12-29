@@ -56,6 +56,16 @@ This document defines the standing engineering rules (`S1`–`S4`) that govern a
 - One logical change per commit. Never push or tag automatically. Report anything not run.
 - Benchmark comparisons require passing the calibration guard in `benchmarks/generate_report.py`.
 
+## Copying Reference Artifacts
+
+Use `scripts/copy_references.ps1` to safely unpack GitHub Actions validation artifacts:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/copy_references.ps1 -Zip path\to\artifact.zip
+```
+
+By default, it extracts to a temporary folder, skips non-`.json` files, scans logs for `Traceback` or `Error:`, and copies **only** new reference files without overwriting existing ones. Do not overwrite existing references with re-runs: runner microarchitecture changes (`x86_64_v3` vs `x86_64_v4`) cause ULP-level noise up to `2e-8`. Pass `-Overwrite` only when intentionally regenerating references after a script or dependency fix.
+
 ## Verification Commands
 
 ```bash

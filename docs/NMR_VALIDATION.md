@@ -8,7 +8,20 @@ This report documents the validation of OpenQC's closed-shell **HF GIAO** NMR ch
 - **Properties package:** `pyscf-properties 0.1.0` (with PySCF #3077 `vind` zero-padding shim in `validation/generate_references.py`)
 - **Method:** GIAO (`is_giao = true`), closed-shell RHF, molecular center of nuclear charge gauge origin (OpenQC verified gauge-origin independent to `9.390e-7 ppm` under `(0,0,0)` → `(10,-25,50)` Bohr shift)
 - **Atom ordering:** identical (`validation/molecules.toml`)
-- **Dia/Para split:** not included in the current PySCF JSONs (`tensors_ppm` and isotropic `reference_value` only); `validation/generate_references.py` is extended in this commit to dump `diamagnetic_ppm` and `paramagnetic_ppm` separately on the next regeneration.
+- **Dia/Para split:** The GIAO diamagnetic/paramagnetic split is convention-dependent; only total shielding tensors are validated. `validation/generate_references.py` exports `diamagnetic_ppm`/`paramagnetic_ppm` via `pyscf.prop.nmr.rhf.NMR.dia()` and `para()` as informational fields on regeneration.
+
+## Optimization Update (`v0.2.51`)
+
+After adding `InCoreEriCache::contract_k_antisym_batch` (`rayon`, 8-fold unique blocks, multi-component single pass) + `build_k_antisym_direct_batch` fallback and exact 4-fold symmetry (`si > sj`, `sk >= sl`) in `compute_giao_fock_deriv_exchange`:
+
+- **`26/28` HF GIAO NMR rows pass at `9.23e-8` – `6.39e-6 ppm`** (`0` numerical failures).
+- **`cphf` is now `< 1–2%` of total runtime** (`0.002–0.926 s`).
+- `h2o_rhf_ccpvtz_nmr`: `>180 s` → `21.94 s` → **`8.42 s` (`5.48 s` NMR, `9.232e-8 ppm`)** — meets `< 15 s` target.
+- `ch4_rhf_ccpvtz_nmr`: `>180 s` → `116.78 s` → **`26.33 s` (`24.99 s` NMR, `1.717e-7 ppm`)**.
+- `c2h4_rhf_ccpvtz_nmr`: `>300 s` → **`148.03 s` (`145.66 s` NMR, `2.302e-6 ppm`)**.
+- `benzene_rhf_631gd_nmr`: `>180 s` → `40.28 s` → **`12.58 s` (`11.23 s` NMR, `4.430e-7 ppm`)**.
+- `benzene_rhf_def2svp_nmr`: `>180 s` → `43.95 s` → **`13.89 s` (`11.54 s` NMR, `5.934e-7 ppm`)**.
+- Remaining `2/28` rows (`benzene_rhf_def2tzvp_nmr`, `benzene_rhf_ccpvtz_nmr`) exceed 600 s because `shell_quartet_giao_w` (`gb`, now 94–99% of runtime) is unoptimized. `HF GIAO NMR` remains in `EXPERIMENTAL_METHODS` until all 28 rows pass via `validation-runner -- --slow --promote`.
 
 ## Summary by Status
 

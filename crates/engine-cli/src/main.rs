@@ -111,6 +111,7 @@ fn dispatch(args: &[String]) -> Result<()> {
     match args[0].as_str() {
         "--rpc" => rpc::run_rpc_server(),
         "capabilities" => cmd_capabilities(&args[1..]),
+        "--capabilities" => cmd_capabilities(&["--json".to_string()]),
         "basis-info" => cmd_basis_info(&args[1..]),
         "dispersion-info" => cmd_dispersion_info(&args[1..]),
         "benchmark" => cmd_benchmark(&args[1..]),
@@ -285,6 +286,13 @@ fn cmd_capabilities(args: &[String]) -> Result<()> {
             "protocol_version": "1.0",
             "methods": ["RHF", "UHF", "ROHF", "HF", "SVWN5", "PBE", "BLYP", "B3LYP", "PBE0", "TPSS", "M06-2X", "wB97X-D", "MP2", "UMP2", "CCSD", "CCSD(T)", "CASSCF", "CIS", "TD-DFT"],
             "features": ["SP", "Force", "Opt", "Opt=TS", "Opt=QST2", "Opt=QST3", "ModRedundant", "Scan", "IRC", "Freq", "Freq=Raman", "Freq=Anharmonic", "NMR", "Pop=CHELPG", "Pop=MK", "Pop=NBO", "CPCM", "IEFPCM", "COSMO", "SMD", "ECP", "GenECP"],
+            "nmr_status": {
+                "hf_giao": "experimental_pending_promotion",
+                "dft_giao_lda_gga_hybrid": "experimental",
+                "dft_giao_supported_functionals": ["SVWN5", "PBE", "BLYP", "B3LYP", "PBE0"],
+                "dft_giao_unsupported_functionals": ["TPSS", "M06-2X", "wB97X-D"],
+                "open_shell_nmr": "unsupported",
+            },
             "basis_sets": ["STO-3G", "3-21G", "6-31G", "6-31G(d)", "def2-SVP", "LANL2DZ", "Gen", "GenECP"],
             "backend": caps,
             "available_backends": all_caps,

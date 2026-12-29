@@ -2481,3 +2481,685 @@ reference_version = "pending"
 tolerance = 0.05
 status = "pending_ref"
 notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+
+# --- Closed-shell DFT GIAO NMR Validation Rows (pending_ref; pyscf.prop.nmr.rks.NMR) ---
+
+[[row]]
+id = "h2o_b3lyp_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "h2o_b3lyp_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "h2o"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "ch4_b3lyp_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "ch4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "ch4_b3lyp_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "ch4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "nh3_b3lyp_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "nh3"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "nh3_b3lyp_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "nh3"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "hf_b3lyp_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "hf"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "hf_b3lyp_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "hf"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "co_b3lyp_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "co"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "co_b3lyp_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "co"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "c2h4_b3lyp_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "c2h4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "c2h4_b3lyp_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "c2h4"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "benzene_b3lyp_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "benzene"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "benzene_b3lyp_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "B3LYP"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "benzene"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "h2o_pbe_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "h2o_pbe_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "h2o"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "ch4_pbe_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "ch4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "ch4_pbe_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "ch4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "nh3_pbe_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "nh3"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "nh3_pbe_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "nh3"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "hf_pbe_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "hf"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "hf_pbe_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "hf"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "co_pbe_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "co"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "co_pbe_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "co"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "c2h4_pbe_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "c2h4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "c2h4_pbe_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "c2h4"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "benzene_pbe_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "benzene"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "benzene_pbe_def2tzvp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "benzene"
+property = "nmr_iso_ppm"
+speed = "slow"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "h2o_svwn5_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "SVWN5"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "ch4_svwn5_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "SVWN5"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "ch4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "h2o_blyp_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "BLYP"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "ch4_blyp_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "BLYP"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "ch4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "h2o_pbe0_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE0"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+
+[[row]]
+id = "ch4_pbe0_def2svp_nmr"
+feature = "DFT GIAO NMR"
+method = "PBE0"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "ch4"
+property = "nmr_iso_ppm"
+speed = "fast"
+registry_key = "DFT GIAO NMR"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-NMR"
+reference_version = "pending"
+tolerance = 0.05
+status = "pending_ref"
+notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"

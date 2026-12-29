@@ -73,7 +73,17 @@ def main() -> int:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
-    print("Docs env/flag and basis NOTICE verification passed.")
+    ref_dir = ROOT / "validation" / "reference"
+    if ref_dir.is_dir():
+        non_json = [
+            p.name
+            for p in sorted(ref_dir.iterdir())
+            if p.is_file() and p.suffix.lower() != ".json"
+        ]
+        if non_json:
+            print(f"ERROR: non-JSON file(s) in validation/reference/: {non_json}")
+            return 1
+    print("Docs env/flag, basis NOTICE, and validation/reference verification passed.")
     return 0
 
 
