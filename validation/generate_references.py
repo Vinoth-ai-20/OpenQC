@@ -999,11 +999,25 @@ def main(argv: list[str] | None = None) -> int:
             if is_dft:
                 extra["pyscf_grid"] = {"atom_grid": [99, 590], "prune": None, "becke_scheme": "original_becke"}
             # Export separate diamagnetic and paramagnetic contributions for diagnostics.
-            # In pyscf-properties, the methods on `pyscf.prop.nmr.rhf.NMR` are `dia()` and `para()`.
+            # In pyscf-properties, `para` has signature `para(mo10=..., mo_coeff=..., mo_occ=...)`
+            # and may return either a single `(natm, 3, 3)` array or a tuple `(para_vir, para_occ)`
+            # / `(msc_para, para_vir, para_occ)`.
             # Note: the GIAO dia/para split is convention-dependent; only total tensors are validated.
             if hasattr(nmr_obj, "dia") and hasattr(nmr_obj, "para"):
                 dia_t = np.asarray(nmr_obj.dia(), dtype=float)
-                para_t = np.asarray(nmr_obj.para(nmr_obj.mo10, nmr_obj.mo_e10), dtype=float)
+                para_ret = nmr_obj.para(
+                    mo10=nmr_obj.mo10, mo_coeff=mf.mo_coeff, mo_occ=mf.mo_occ
+                )
+                if isinstance(para_ret, tuple):
+                    parts = [np.asarray(x, dtype=float) for x in para_ret]
+                    if len(parts) >= 2 and np.allclose(
+                        dia_t + parts[0] + parts[1], tensors, atol=1e-6
+                    ):
+                        para_t = parts[0] + parts[1]
+                    else:
+                        para_t = parts[0]
+                else:
+                    para_t = np.asarray(para_ret, dtype=float)
                 extra["diamagnetic_tensors_ppm"] = dia_t.tolist()
                 extra["paramagnetic_tensors_ppm"] = para_t.tolist()
                 extra["diamagnetic_ppm"] = [float(v) for v in np.einsum("aii->a", dia_t) / 3.0]
