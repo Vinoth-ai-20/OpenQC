@@ -13,7 +13,8 @@ use basis_sets::BasisSet;
 use compute_backend::ComputeBackend;
 use linear_algebra::{DEFAULT_OVERLAP_THRESHOLD, Matrix64};
 use molecular_integrals::{
-    OneElectronIntegrals, SchwarzMatrix, build_jk_direct, compute_one_electron_integrals,
+    DfIntegrals, OneElectronIntegrals, SchwarzMatrix, build_jk_direct,
+    compute_one_electron_integrals,
 };
 use molecule_model::Molecule;
 use quantum_types::constants::AU_TO_DEBYE;
@@ -221,6 +222,26 @@ pub fn run_rhf_with_ext<F>(
     config: &RhfConfig,
     ext_pot: Option<&dyn ExternalPotential>,
     cancel: Option<&AtomicBool>,
+    on_cycle: F,
+) -> Result<RhfResult>
+where
+    F: FnMut(&ScfCycleRecord),
+{
+    run_rhf_with_ext_and_df(
+        molecule, basis, backend, config, ext_pot, None, cancel, on_cycle,
+    )
+}
+
+/// Execute Restricted Hartree-Fock SCF with optional external potential and optional DF/RI integrals (`RI-JK`).
+#[allow(clippy::too_many_arguments)]
+pub fn run_rhf_with_ext_and_df<F>(
+    molecule: &Molecule,
+    basis: &BasisSet,
+    backend: &dyn ComputeBackend,
+    config: &RhfConfig,
+    ext_pot: Option<&dyn ExternalPotential>,
+    df: Option<&DfIntegrals>,
+    cancel: Option<&AtomicBool>,
     mut on_cycle: F,
 ) -> Result<RhfResult>
 where
@@ -257,13 +278,17 @@ where
     let schwarz = SchwarzMatrix::compute(basis)?;
     let e_nn = molecule.nuclear_repulsion_energy();
 
-    let eri_cache = molecular_integrals::try_build_eri_cache(
-        basis,
-        &schwarz,
-        config.eri_threshold,
-        None,
-        config.eri_cache_budget_bytes,
-    )?;
+    let eri_cache = if df.is_some() {
+        None
+    } else {
+        molecular_integrals::try_build_eri_cache(
+            basis,
+            &schwarz,
+            config.eri_threshold,
+            None,
+            config.eri_cache_budget_bytes,
+        )?
+    };
 
     let try_reuse = config.reuse_guess.is_some() && guess_reuse_enabled();
     let attempts: &[bool] = if try_reuse { &[true, false] } else { &[false] };
@@ -295,6 +320,7 @@ where
         if use_reuse && projected.is_none() {
             continue;
         }
+        let used_projected = projected.is_some();
         (orbital_energies, mo_coeffs, density) = match projected {
             Some(p) => p,
             None => match config.guess {
@@ -330,7 +356,35 @@ where
             }
             quantum_types::stage_timers::inc_scf_cycles(1);
 
-            let (j_mat, k_mat) = if let Some(ref cache) = eri_cache {
+            let (j_mat, k_mat) = if let Some(df_int) = df {
+                let _eri = quantum_types::stage_timers::parallel_scope(
+                    quantum_types::stage_timers::Stage::EriJkBuild,
+                );
+                let j_df = df_int.compute_j(&density);
+                let has_mo =
+                    cycle > 1 || used_projected || matches!(config.guess, InitialGuess::Core);
+                let k_df = if has_mo {
+                    let mut c_occ = Matrix64::zeros(n_basis, n_occ);
+                    for r in 0..n_basis {
+                        for c in 0..n_occ {
+                            c_occ.set(r, c, mo_coeffs.get(r, c));
+                        }
+                    }
+                    let ka = df_int.compute_k_from_occ(&c_occ);
+                    let mut k_tot = Matrix64::zeros(n_basis, n_basis);
+                    for r in 0..n_basis {
+                        for c in 0..n_basis {
+                            k_tot.set(r, c, 2.0 * ka.get(r, c));
+                        }
+                    }
+                    k_tot
+                } else {
+                    let (_, k_ex) =
+                        build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?;
+                    k_ex
+                };
+                (j_df, k_df)
+            } else if let Some(ref cache) = eri_cache {
                 cache.contract_jk(basis, &density)?
             } else {
                 build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?

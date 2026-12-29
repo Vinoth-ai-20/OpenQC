@@ -3183,3 +3183,123 @@ reference_version = "pending"
 tolerance = 0.05
 status = "validated"
 notes = "validated against PySCF 2.15.1; measured diff=1.070e-6 <= tol=5.0e-2 (2026-12-29)"
+
+[[row]]
+id = "h2o_rhf_def2svp_rijk"
+feature = "RI-JK"
+method = "RHF"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "Density fitting (RI-J/RI-JK/RI-MP2)"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-DF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "pending PySCF density_fit(auxbasis='def2-universal-jkfit') reference"
+
+[[row]]
+id = "h2o_pbe_def2svp_rij"
+feature = "RI-J"
+method = "PBE"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "Density fitting (RI-J/RI-JK/RI-MP2)"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-DF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "pending PySCF density_fit(auxbasis='def2-universal-jkfit') reference"
+
+[[row]]
+id = "h2o_b3lyp_def2tzvp_rijk"
+feature = "RI-JK"
+method = "B3LYP"
+basis = "def2-TZVP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "Density fitting (RI-J/RI-JK/RI-MP2)"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-DF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "pending PySCF density_fit(auxbasis='def2-universal-jkfit') reference"
+
+[[row]]
+id = "h2o_mp2_def2svp_rimp2"
+feature = "RI-MP2"
+method = "MP2"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "Density fitting (RI-J/RI-JK/RI-MP2)"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-DF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "pending PySCF DFMP2(auxbasis='def2-svp-rifit') reference"
+
+[[row]]
+id = "benzene_pbe_def2svp_rij"
+feature = "RI-J"
+method = "PBE"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "benzene"
+property = "energy_ha"
+speed = "slow"
+registry_key = "Density fitting (RI-J/RI-JK/RI-MP2)"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF-DF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "pending PySCF density_fit(auxbasis='def2-universal-jkfit') reference"
+
+[[row]]
+id = "benzene_rhf_def2svp_rijk"
+feature = "RI-JK"
+method = "RHF"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "benzene"
+property = "energy_ha"
+speed = "slow"
+registry_key = "Density fitting (RI-J/RI-JK/RI-MP2)"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-DF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "pending PySCF density_fit(auxbasis='def2-universal-jkfit') reference"

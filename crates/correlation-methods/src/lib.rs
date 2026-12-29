@@ -116,6 +116,86 @@ pub fn run_rmp2(basis: &BasisSet, rhf: &RhfResult) -> Result<Mp2Result> {
     })
 }
 
+/// Perform density-fitted Restricted MP2 (`RI-MP2`) using precomputed orthogonalized three-center
+/// integrals `df` ($B^P_{\mu\nu}$), avoiding any $O(N^4)$ integral tensor allocation.
+pub fn run_df_rmp2(df: &molecular_integrals::DfIntegrals, rhf: &RhfResult) -> Result<Mp2Result> {
+    let n_basis = rhf.n_basis;
+    let n_indep = rhf.n_independent;
+    let n_occ = rhf.n_electrons / 2;
+    let n_virt = n_indep.saturating_sub(n_occ);
+    if n_occ == 0 || n_virt == 0 {
+        return Ok(Mp2Result {
+            hf_energy_ha: rhf.total_energy_ha,
+            mp2_correlation_energy_ha: 0.0,
+            total_energy_ha: rhf.total_energy_ha,
+            same_spin_energy_ha: 0.0,
+            opposite_spin_energy_ha: 0.0,
+            n_occ,
+            n_virt,
+        });
+    }
+
+    let c_occ_vec = slice_mo_block(&rhf.mo_coefficients, n_basis, n_indep, 0, n_occ);
+    let c_virt_vec = slice_mo_block(&rhf.mo_coefficients, n_basis, n_indep, n_occ, n_indep);
+    let c_occ = Matrix64::from_row_major(n_basis, n_occ, &c_occ_vec)?;
+    let c_virt = Matrix64::from_row_major(n_basis, n_virt, &c_virt_vec)?;
+    let b_ia = df.transform_to_ov(&c_occ, &c_virt);
+    let n_aux = df.n_aux;
+    let eps = &rhf.orbital_energies_ha;
+
+    let pairs: Vec<(usize, usize)> = (0..n_occ)
+        .flat_map(|i| (0..=i).map(move |j| (i, j)))
+        .collect();
+
+    let (e_os, e_ss) = pairs
+        .into_par_iter()
+        .map(|(i, j)| {
+            let weight = if i == j { 1.0 } else { 2.0 };
+            let mut os_ij = 0.0_f64;
+            let mut ss_ij = 0.0_f64;
+            let mut g_ab = vec![0.0_f64; n_virt * n_virt];
+            let bi_off = i * n_virt * n_aux;
+            let bj_off = j * n_virt * n_aux;
+            // G[a, b] = sum_P B_i[a, P] * B_j[b, P]
+            for a in 0..n_virt {
+                let row_a = &b_ia[bi_off + a * n_aux..bi_off + (a + 1) * n_aux];
+                for b in 0..n_virt {
+                    let row_b = &b_ia[bj_off + b * n_aux..bj_off + (b + 1) * n_aux];
+                    let mut acc = 0.0_f64;
+                    for p in 0..n_aux {
+                        acc += row_a[p] * row_b[p];
+                    }
+                    g_ab[a * n_virt + b] = acc;
+                }
+            }
+            for a in 0..n_virt {
+                for b in 0..n_virt {
+                    let denom = eps[i] + eps[j] - eps[n_occ + a] - eps[n_occ + b];
+                    if denom.abs() < 1.0e-12 {
+                        continue;
+                    }
+                    let iajb = g_ab[a * n_virt + b];
+                    let ibja = g_ab[b * n_virt + a];
+                    os_ij += (iajb * iajb) / denom;
+                    ss_ij += (iajb * (iajb - ibja)) / denom;
+                }
+            }
+            (weight * os_ij, weight * ss_ij)
+        })
+        .reduce(|| (0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+
+    let e_corr = e_os + e_ss;
+    Ok(Mp2Result {
+        hf_energy_ha: rhf.total_energy_ha,
+        mp2_correlation_energy_ha: e_corr,
+        total_energy_ha: rhf.total_energy_ha + e_corr,
+        same_spin_energy_ha: e_ss,
+        opposite_spin_energy_ha: e_os,
+        n_occ,
+        n_virt,
+    })
+}
+
 /// Perform exact $O(N^5)$ Unrestricted MP2 (`UMP2`) evaluation on a converged UHF reference.
 pub fn run_ump2(basis: &BasisSet, uhf: &UhfResult) -> Result<Mp2Result> {
     let n_basis = uhf.n_basis;

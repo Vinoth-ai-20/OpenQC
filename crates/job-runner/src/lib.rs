@@ -238,14 +238,18 @@ pub fn export_ecp_diag_json_with_channels(
     .map_err(|e| EngineError::Io(e.to_string()))
 }
 
-use basis_sets::{BasisSet, load_builtin_basis, parse_gen_basis_and_ecp};
+use basis_sets::{
+    BasisSet, default_aux_basis_for, load_builtin_aux_basis, load_builtin_basis,
+    parse_gen_basis_and_ecp,
+};
 use compute_backend::{BackendRequest, ComputeBackend, GpuTelemetry};
 use correlation_methods::{
-    TddftMode, run_casscf, run_cis, run_rhf_ccsd, run_rmp2, run_tddft, run_uhf_ccsd, run_ump2,
+    TddftMode, run_casscf, run_cis, run_df_rmp2, run_rhf_ccsd, run_rmp2, run_tddft, run_uhf_ccsd,
+    run_ump2,
 };
 use dft_core::{
-    DftConfig, DftResult, compute_rks_nmr_shielding_giao, run_rks_with_artifacts, run_rks_with_ext,
-    run_uks_with_artifacts, run_uks_with_ext,
+    DftConfig, DftResult, compute_rks_nmr_shielding_giao, run_rks_with_artifacts_and_df,
+    run_rks_with_ext, run_uks_with_artifacts, run_uks_with_ext,
 };
 use geometry_optimizer::{
     OptConfig, OptStepRecord, optimize_geometry, optimize_mod_redundant, optimize_ts,
@@ -255,9 +259,11 @@ use gradients::{
     NuclearGradient, dft_gradient_with_artifacts, rhf_gradient, rmp2_gradient, rohf_gradient,
     uhf_gradient,
 };
-use input_parser::{CalculationMethod, EspChargeKind, JobKind, ParsedJobDeck};
+use input_parser::{CalculationMethod, DensityFittingMode, EspChargeKind, JobKind, ParsedJobDeck};
 use linear_algebra::Matrix64;
-use molecular_integrals::compute_one_electron_integrals;
+use molecular_integrals::{
+    DEFAULT_DF_METRIC_CUTOFF, DEFAULT_DF_SCHWARZ_TOL, DfIntegrals, compute_one_electron_integrals,
+};
 use molecule_model::Molecule;
 use output_writer::{
     CubeGridQuality, CubeKind, EspGridKind, NativeCheckpoint, append_anharmonic_section,
@@ -272,8 +278,8 @@ use output_writer::{
 use quantum_types::{EngineError, ExternalPotential, Result};
 use scf_core::{
     DEFAULT_CPHF_MAG_TOL, RhfResult, RohfConfig, ScfCycleRecord, UhfConfig, compute_nbo_analysis,
-    compute_nmr_shielding, compute_static_polarizability, run_rhf_with_ext, run_rohf_with_ext,
-    run_uhf_with_ext,
+    compute_nmr_shielding, compute_static_polarizability, run_rhf_with_ext,
+    run_rhf_with_ext_and_df, run_rohf_with_ext, run_uhf_with_ext,
 };
 use serde_json::{Value, json};
 use solvation::{PcmKind, PcmSolver, SmdSolventDescriptors, evaluate_smd_cds, smd_cds_gradient};
@@ -2246,6 +2252,61 @@ fn evaluate_single_point_with_options(
         }
     }
     ensure_scrf_supported(deck)?;
+    if let Some(df_mode) = deck.df_mode {
+        if need_grad || !matches!(deck.job_kind, JobKind::SinglePoint) {
+            return Err(EngineError::UnsupportedFeature(
+                "density-fitting nuclear gradients/optimizations/frequencies are not implemented yet"
+                    .into(),
+            ));
+        }
+        if deck.nmr {
+            return Err(EngineError::UnsupportedFeature(
+                "density-fitting NMR response is not implemented yet".into(),
+            ));
+        }
+        match (df_mode, deck.method) {
+            (
+                DensityFittingMode::RiJ,
+                CalculationMethod::Dft {
+                    unrestricted: false,
+                    functional,
+                },
+            ) if functional.hf_exchange_fraction().abs() <= 1.0e-15
+                && functional.rsh_params().is_none() => {}
+            (
+                DensityFittingMode::RiJ,
+                CalculationMethod::Dft {
+                    unrestricted: false,
+                    functional,
+                },
+            ) => {
+                return Err(EngineError::UnsupportedFeature(format!(
+                    "RI-J applies only to pure DFT functionals; use RI-JK for {}",
+                    functional.name()
+                )));
+            }
+            (DensityFittingMode::RiJ, _) => {
+                return Err(EngineError::UnsupportedFeature(
+                    "RI-J is supported only for closed-shell pure RKS DFT; use RI-JK for RHF/hybrids"
+                        .into(),
+                ));
+            }
+            (DensityFittingMode::RiJk, CalculationMethod::Rhf) => {}
+            (
+                DensityFittingMode::RiJk,
+                CalculationMethod::Dft {
+                    unrestricted: false,
+                    functional,
+                },
+            ) if functional.rsh_params().is_none() => {}
+            (DensityFittingMode::RiMp2, CalculationMethod::Mp2) => {}
+            _ => {
+                return Err(EngineError::UnsupportedFeature(format!(
+                    "density fitting ({df_mode:?}) is currently implemented only for closed-shell RHF, RKS (non-RSH), and RMP2 single points"
+                )));
+            }
+        }
+    }
     if need_grad {
         ensure_gradient_supported(deck)?;
     }
@@ -2313,6 +2374,29 @@ fn evaluate_single_point_with_options(
         .scf_config
         .eri_cache_budget_bytes
         .or(Some(budget.effective_ram_bytes / 2));
+    let (df_jk_opt, df_aux_name): (Option<DfIntegrals>, Option<String>) =
+        if let Some(df_mode) = deck.df_mode {
+            let role = if matches!(df_mode, DensityFittingMode::RiMp2) {
+                "rifit"
+            } else {
+                "jkfit"
+            };
+            let aux_name = deck
+                .aux_basis
+                .clone()
+                .unwrap_or_else(|| default_aux_basis_for(&basis_name, role).to_string());
+            let aux_basis = load_builtin_aux_basis(&aux_name, &mol_eff, None)?;
+            let df_int = DfIntegrals::build(
+                &basis,
+                &aux_basis,
+                DEFAULT_DF_SCHWARZ_TOL,
+                DEFAULT_DF_METRIC_CUTOFF,
+                eri_cache_budget_bytes,
+            )?;
+            (Some(df_int), Some(aux_name))
+        } else {
+            (None, None)
+        };
     match deck.method {
         CalculationMethod::Rhf => {
             let rhf_cfg = scf_core::RhfConfig {
@@ -2320,13 +2404,21 @@ fn evaluate_single_point_with_options(
                 reuse_guess: reuse_guess.cloned(),
                 ..deck.scf_config.clone()
             };
-            let rhf =
-                run_rhf_with_ext(&mol_eff, &basis, backend, &rhf_cfg, ext_pot, cancel, |c| {
+            let rhf = run_rhf_with_ext_and_df(
+                &mol_eff,
+                &basis,
+                backend,
+                &rhf_cfg,
+                ext_pot,
+                df_jk_opt.as_ref(),
+                cancel,
+                |c| {
                     if let Some(ctr) = ctrl {
                         let _ = ctr.wait_if_paused(false);
                     }
                     on_progress(ProgressEvent::ScfCycle(c));
-                })?;
+                },
+            )?;
             let mut energy_ha = rhf.total_energy_ha;
             let mut gradient = if need_grad {
                 Some(rhf_gradient(
@@ -2636,9 +2728,16 @@ fn evaluate_single_point_with_options(
                     on_progress(ProgressEvent::ScfCycle(c))
                 })?
             } else {
-                run_rks_with_artifacts(&mol_eff, &basis, backend, &dft_cfg, ext_pot, cancel, |c| {
-                    on_progress(ProgressEvent::ScfCycle(c))
-                })?
+                run_rks_with_artifacts_and_df(
+                    &mol_eff,
+                    &basis,
+                    backend,
+                    &dft_cfg,
+                    ext_pot,
+                    df_jk_opt.as_ref(),
+                    cancel,
+                    |c| on_progress(ProgressEvent::ScfCycle(c)),
+                )?
             };
             let d3 = if let Some(ref d3b) = d3_backend {
                 let damping = match deck.dispersion_scheme.as_deref() {
@@ -2831,7 +2930,11 @@ fn evaluate_single_point_with_options(
             let mp2 = {
                 let _ps =
                     quantum_types::stage_timers::scope(quantum_types::stage_timers::Stage::PostScf);
-                run_rmp2(&basis, &rhf)?
+                if let Some(ref df_int) = df_jk_opt {
+                    run_df_rmp2(df_int, &rhf)?
+                } else {
+                    run_rmp2(&basis, &rhf)?
+                }
             };
             let mut energy_ha = mp2.total_energy_ha;
             let mut gradient = if need_grad {
@@ -2857,6 +2960,10 @@ fn evaluate_single_point_with_options(
                 "rhf": rhf,
                 "mp2": mp2,
                 "total_energy_ha": energy_ha,
+                "density_fitting": df_aux_name.as_deref().map(|a| json!({
+                    "mode": format!("{:?}", deck.df_mode),
+                    "aux_basis": a,
+                })),
             });
             apply_post_scf_properties(
                 &mol_eff,

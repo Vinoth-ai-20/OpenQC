@@ -115,30 +115,36 @@ pub fn shell_quartet_eri_omega(
 const TWO_PI_25: f64 = 34.986_836_655_249_726; // 2 * pi^(5/2)
 
 #[derive(Clone)]
-struct PrimPairData {
-    p: f64,
-    inv_p: f64,
-    px: f64,
-    py: f64,
-    pz: f64,
+pub(crate) struct PrimPairData {
+    pub(crate) p: f64,
+    pub(crate) inv_p: f64,
+    pub(crate) px: f64,
+    pub(crate) py: f64,
+    pub(crate) pz: f64,
     ss_w: f64,
     bound: f64,
-    ex: Vec<f64>,
-    ey: Vec<f64>,
-    ez: Vec<f64>,
-    norms: Vec<f64>,
+    pub(crate) ex: Vec<f64>,
+    pub(crate) ey: Vec<f64>,
+    pub(crate) ez: Vec<f64>,
+    pub(crate) norms: Vec<f64>,
 }
 
-struct ShellPairData {
-    la: usize,
-    lb: usize,
-    nca: usize,
-    ncb: usize,
-    j_dim: usize,
-    t_dim: usize,
-    tuples_a: Vec<[u8; 3]>,
-    tuples_b: Vec<[u8; 3]>,
-    prims: Vec<PrimPairData>,
+pub(crate) struct ShellPairData {
+    pub(crate) la: usize,
+    pub(crate) lb: usize,
+    pub(crate) nca: usize,
+    pub(crate) ncb: usize,
+    pub(crate) j_dim: usize,
+    pub(crate) t_dim: usize,
+    pub(crate) tuples_a: Vec<[u8; 3]>,
+    pub(crate) tuples_b: Vec<[u8; 3]>,
+    pub(crate) prims: Vec<PrimPairData>,
+}
+
+pub(crate) type DfShellPair = ShellPairData;
+
+pub(crate) fn shell_pair_data_for_df(sa: &ContractedShell, sb: &ContractedShell) -> DfShellPair {
+    build_shell_pair_data(sa, sb)
 }
 
 struct ShellPairTable {

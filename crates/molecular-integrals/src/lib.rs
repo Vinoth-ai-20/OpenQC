@@ -1,6 +1,7 @@
 //! Pure-Rust analytical one- and two-electron molecular integral engine.
 
 pub mod boys;
+pub mod df;
 pub mod ecp;
 pub mod giao;
 pub mod gradients;
@@ -11,6 +12,10 @@ pub mod spherical;
 pub mod two_electron;
 
 pub use boys::boys_array;
+pub use df::{
+    DEFAULT_DF_METRIC_CUTOFF, DEFAULT_DF_SCHWARZ_TOL, DfIntegrals, compute_df_2c_metric,
+    metric_inv_sqrt, packed_pair_index,
+};
 pub use ecp::{compute_ecp_integrals, ecp_gradient_contraction};
 pub use giao::{
     GiaoOneElectronDerivs, compute_giao_dia_integrals, compute_giao_fock_deriv_exchange,

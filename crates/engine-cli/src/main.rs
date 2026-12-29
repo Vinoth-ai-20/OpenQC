@@ -347,7 +347,6 @@ fn build_capabilities_json() -> serde_json::Value {
         serde_json::json!({ "name": "SCRF + NMR", "status": "unsupported", "guard_reason": "CPHF solvent response not implemented" }),
         serde_json::json!({ "name": "SMD gradients", "status": "unsupported", "guard_reason": "analytic electrostatic PCM nuclear derivatives not implemented" }),
         serde_json::json!({ "name": "D4", "status": "unsupported", "guard_reason": "s-dftd4 runtime backend planned in M3" }),
-        serde_json::json!({ "name": "Density Fitting (RI-J/RI-JK/RI-MP2)", "status": "unsupported", "guard_reason": "planned in M2" }),
     ];
     for exp in &exp_set {
         features.push(serde_json::json!({
@@ -776,7 +775,7 @@ mod tests {
         assert_eq!(caps["optional_libraries"]["s-dftd4"]["status"], "planned");
         assert_eq!(
             caps["nmr_status"]["dft_giao_lda_gga_hybrid"],
-            "experimental"
+            "validated_partial"
         );
 
         let basis_names: BTreeSet<&str> = caps["basis_sets"]

@@ -8,7 +8,7 @@ use linear_algebra::{
     DEFAULT_OVERLAP_THRESHOLD, Matrix64, matmul_at_b_slice_seq, matmul_slice_seq,
 };
 use molecular_integrals::{
-    SchwarzMatrix, build_jk_direct, build_k_lr_direct, cartesian_to_spherical_matrix,
+    DfIntegrals, SchwarzMatrix, build_jk_direct, build_k_lr_direct, cartesian_to_spherical_matrix,
     compute_one_electron_integrals,
 };
 use molecule_model::Molecule;
@@ -179,6 +179,28 @@ pub fn run_rks_with_artifacts<F>(
     config: &DftConfig,
     ext_pot: Option<&dyn ExternalPotential>,
     cancel: Option<&AtomicBool>,
+    on_cycle: F,
+) -> Result<(DftResult, DftScfArtifacts)>
+where
+    F: FnMut(&ScfCycleRecord),
+{
+    run_rks_with_artifacts_and_df(
+        molecule, basis, backend, config, ext_pot, None, cancel, on_cycle,
+    )
+}
+
+/// Execute closed-shell RKS SCF with optional external potential and optional DF/RI integrals.
+/// For pure functionals (`c_hf == 0`), uses `RI-J`; for global hybrids, uses `RI-JK` (with `c_occ`
+/// from the previous cycle). Range-separated hybrids with DF return `UnsupportedFeature`.
+#[allow(clippy::too_many_arguments)]
+pub fn run_rks_with_artifacts_and_df<F>(
+    molecule: &Molecule,
+    basis: &BasisSet,
+    backend: &dyn ComputeBackend,
+    config: &DftConfig,
+    ext_pot: Option<&dyn ExternalPotential>,
+    df: Option<&DfIntegrals>,
+    cancel: Option<&AtomicBool>,
     mut on_cycle: F,
 ) -> Result<(DftResult, DftScfArtifacts)>
 where
@@ -244,13 +266,23 @@ where
 
     let c_hf = config.functional.hf_exchange_fraction();
     let rsh = config.functional.rsh_params();
-    let eri_cache = molecular_integrals::try_build_eri_cache(
-        basis,
-        &schwarz,
-        config.eri_threshold,
-        None,
-        config.eri_cache_budget_bytes,
-    )?;
+    if df.is_some() && rsh.is_some() {
+        return Err(EngineError::UnsupportedFeature(format!(
+            "density fitting is not yet supported for range-separated hybrid {}",
+            config.functional.name()
+        )));
+    }
+    let eri_cache = if df.is_some() {
+        None
+    } else {
+        molecular_integrals::try_build_eri_cache(
+            basis,
+            &schwarz,
+            config.eri_threshold,
+            None,
+            config.eri_cache_budget_bytes,
+        )?
+    };
     let rsh_eri_cache = match (rsh, config.eri_cache_budget_bytes) {
         (Some((omega, cx_sr, cx_lr)), Some(total_budget)) if (cx_lr - cx_sr).abs() > 1.0e-15 => {
             let used = eri_cache.as_ref().map_or(0, |c| c.bytes_used);
@@ -291,6 +323,7 @@ where
         if use_reuse && projected.is_none() {
             continue;
         }
+        let used_projected = projected.is_some();
         density = match projected {
             Some(p) => p,
             None => build_sad_density(molecule, basis, backend)?,
@@ -319,7 +352,34 @@ where
             quantum_types::stage_timers::inc_scf_cycles(1);
 
             let need_k = c_hf.abs() > 1.0e-15 || rsh.is_some_and(|(_, sr, _)| sr.abs() > 1.0e-15);
-            let (j_mat, k_mat) = if let Some(ref cache) = eri_cache {
+            let (j_mat, k_mat) = if let Some(df_int) = df {
+                let _eri = quantum_types::stage_timers::parallel_scope(
+                    quantum_types::stage_timers::Stage::EriJkBuild,
+                );
+                let j_df = df_int.compute_j(&density);
+                if !need_k {
+                    (j_df, Matrix64::zeros(n_basis, n_basis))
+                } else if cycle > 1 || used_projected {
+                    let mut c_occ = Matrix64::zeros(n_basis, n_occ);
+                    for r in 0..n_basis {
+                        for c in 0..n_occ {
+                            c_occ.set(r, c, mo.get(r, c));
+                        }
+                    }
+                    let ka = df_int.compute_k_from_occ(&c_occ);
+                    let mut k_tot = Matrix64::zeros(n_basis, n_basis);
+                    for r in 0..n_basis {
+                        for c in 0..n_basis {
+                            k_tot.set(r, c, 2.0 * ka.get(r, c));
+                        }
+                    }
+                    (j_df, k_tot)
+                } else {
+                    let (_, k_ex) =
+                        build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?;
+                    (j_df, k_ex)
+                }
+            } else if let Some(ref cache) = eri_cache {
                 if need_k {
                     cache.contract_jk(basis, &density)?
                 } else {

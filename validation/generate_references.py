@@ -712,6 +712,66 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Generated D3 reference: {rid} -> {prop}")
             continue
 
+        if row.get("reference_program") == "PySCF-DF":
+            feat = row["feature"]
+            is_dft = method not in ("RHF", "UHF", "ROHF", "MP2", "UMP2")
+            aux_name = "def2-svp-rifit" if feat == "RI-MP2" else "def2-universal-jkfit"
+            if feat == "RI-MP2":
+                mf = scf.RHF(pmol)
+                mf.conv_tol = 1e-12
+                mf.conv_tol_grad = 1e-9
+                mf.direct_scf_tol = 1e-14
+                mf.kernel()
+                assert mf.converged, f"PySCF RHF failed for DF-MP2 row {rid}"
+                mp2_obj = mp.DFMP2(mf, auxbasis=aux_name)
+                mp2_obj.kernel()
+                ref_val = float(mf.e_tot + mp2_obj.e_corr)
+                extra = {
+                    "auxbasis": aux_name,
+                    "df_mode": feat,
+                    "hf_energy_ha": float(mf.e_tot),
+                    "mp2_corr_energy_ha": float(mp2_obj.e_corr),
+                }
+            elif is_dft:
+                mf = dft.RKS(pmol).density_fit(auxbasis=aux_name)
+                mf.xc = PYSCF_XC_MAP[method]
+                mf.grids.atom_grid = (99, 590)
+                mf.grids.prune = None
+                mf.grids.becke_scheme = dft.gen_grid.original_becke
+                mf.grids.build()
+                mf.conv_tol = 1e-12
+                mf.conv_tol_grad = 1e-9
+                mf.direct_scf_tol = 1e-14
+                ref_val = float(mf.kernel())
+                assert mf.converged, f"PySCF DF-RKS failed for {rid}"
+                extra = {
+                    "auxbasis": aux_name,
+                    "df_mode": feat,
+                    "pyscf_grid": {"atom_grid": [99, 590], "prune": None, "becke_scheme": "original_becke"},
+                }
+            else:
+                mf = scf.RHF(pmol).density_fit(auxbasis=aux_name)
+                mf.conv_tol = 1e-12
+                mf.conv_tol_grad = 1e-9
+                mf.direct_scf_tol = 1e-14
+                ref_val = float(mf.kernel())
+                assert mf.converged, f"PySCF DF-RHF failed for {rid}"
+                extra = {"auxbasis": aux_name, "df_mode": feat}
+            payload = {
+                "id": rid,
+                "property": prop,
+                "reference_value": ref_val,
+                "pyscf_version": pyscf.__version__,
+                "pyscf_nao": int(pmol.nao),
+                "psi4_version": psi4_ver,
+                "host_os": platform.platform(),
+                "script_sha256": script_sha256,
+                **extra,
+            }
+            (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            print(f"Generated DF reference: {rid} -> {ref_val}")
+            continue
+
         if row.get("reference_program") == "PySCF-PCM":
             from pyscf import solvent as pyscf_solvent
 

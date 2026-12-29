@@ -281,8 +281,14 @@ fn build_gjf(row: &MatrixRow, mol: &MoleculeDef) -> String {
     } else {
         String::new()
     };
+    let df_kw = match row.feature.as_str() {
+        "RI-J" => " RI-J",
+        "RI-JK" => " RI-JK",
+        "RI-MP2" => " RI-MP2",
+        _ => "",
+    };
     let mut gjf = format!(
-        "#P {}/{}{job_kw}{grid_kw}{disp_kw}{scrf_kw} {conv}\n\n{}\n\n{} {}\n",
+        "#P {}/{}{job_kw}{grid_kw}{disp_kw}{scrf_kw}{df_kw} {conv}\n\n{}\n\n{} {}\n",
         row.method, row.basis, row.id, mol.charge, mol.multiplicity
     );
     for (sym, x, y, z) in &mol.atoms {

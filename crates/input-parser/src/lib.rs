@@ -38,6 +38,17 @@ pub enum EspChargeKind {
     MerzKollman,
 }
 
+/// Optional density-fitting / resolution-of-the-identity mode (default: conventional exact ERIs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DensityFittingMode {
+    /// Coulomb fitting only (`RI-J`), for pure DFT functionals.
+    RiJ,
+    /// Coulomb and exchange fitting (`RI-JK`), for RHF and global hybrid DFT.
+    RiJk,
+    /// Density-fitted MP2 correlation (`RI-MP2`, using `RI-JK` or conventional SCF).
+    RiMp2,
+}
+
 /// Parsed computational method family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CalculationMethod {
@@ -112,6 +123,10 @@ pub struct ParsedJobDeck {
     pub dft_grid: GridLevel,
     #[serde(default)]
     pub dft_grid_explicit: bool,
+    #[serde(default)]
+    pub df_mode: Option<DensityFittingMode>,
+    #[serde(default)]
+    pub aux_basis: Option<String>,
     pub empirical_dispersion_d3bj: bool,
     #[serde(default)]
     pub dispersion_scheme: Option<String>,
@@ -146,6 +161,7 @@ pub const EXPERIMENTAL_METHODS: &[&str] = &[
     "ECP/GenECP",
     "Excited states (CIS/TD-DFT)",
     "HF GIAO NMR",
+    "Density fitting (RI-J/RI-JK/RI-MP2)",
     "NBO-style population analysis",
 ];
 
@@ -167,6 +183,9 @@ pub fn detect_experimental_features(deck: &ParsedJobDeck) -> Vec<&'static str> {
         .is_some_and(|p| matches!(p.kind, PcmKind::Smd))
     {
         out.push("SMD");
+    }
+    if deck.df_mode.is_some() {
+        out.push("Density fitting (RI-J/RI-JK/RI-MP2)");
     }
     if deck.anharmonic {
         out.push("Anharmonic");
@@ -542,6 +561,8 @@ fn parse_gjf_single_step(
         scf_config: route.scf_config,
         dft_grid: route.dft_grid,
         dft_grid_explicit: route.dft_grid_explicit,
+        df_mode: route.df_mode,
+        aux_basis: route.aux_basis,
         empirical_dispersion_d3bj: route.empirical_dispersion_d3bj,
         dispersion_scheme: route.dispersion_scheme,
         pcm: route.pcm,
@@ -1165,6 +1186,8 @@ struct ParsedRoute {
     scf_config: RhfConfig,
     dft_grid: GridLevel,
     dft_grid_explicit: bool,
+    df_mode: Option<DensityFittingMode>,
+    aux_basis: Option<String>,
     empirical_dispersion_d3bj: bool,
     dispersion_scheme: Option<String>,
     pcm: Option<PcmConfig>,
@@ -1235,6 +1258,8 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
     let mut explicit_scf_tol = false;
     let mut dft_grid = GridLevel::UltraFine;
     let mut dft_grid_explicit = false;
+    let mut df_mode: Option<DensityFittingMode> = None;
+    let mut aux_basis: Option<String> = None;
     let mut empirical_dispersion_d3bj = false;
     let mut dispersion_scheme: Option<String> = None;
     let mut pcm: Option<PcmConfig> = None;
@@ -1436,6 +1461,40 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
             "nodispersion" => {
                 empirical_dispersion_d3bj = false;
                 dispersion_scheme = None;
+            }
+            "rij" | "ri-j" | "df-j" => {
+                df_mode = Some(DensityFittingMode::RiJ);
+                if let Some(o) = opt.as_deref()
+                    && !o.trim().is_empty()
+                {
+                    aux_basis = Some(o.trim().to_string());
+                }
+            }
+            "rijk" | "ri-jk" | "df-jk" | "df" => {
+                df_mode = Some(DensityFittingMode::RiJk);
+                if let Some(o) = opt.as_deref()
+                    && !o.trim().is_empty()
+                {
+                    aux_basis = Some(o.trim().to_string());
+                }
+            }
+            "rimp2" | "ri-mp2" | "df-mp2" => {
+                df_mode = Some(DensityFittingMode::RiMp2);
+                if let Some(o) = opt.as_deref()
+                    && !o.trim().is_empty()
+                {
+                    aux_basis = Some(o.trim().to_string());
+                }
+            }
+            "auxbasis" | "aux" | "autoaux" => {
+                if let Some(o) = opt.as_deref()
+                    && !o.trim().is_empty()
+                {
+                    aux_basis = Some(o.trim().to_string());
+                }
+                if df_mode.is_none() {
+                    df_mode = Some(DensityFittingMode::RiJk);
+                }
             }
             "scrf" => pcm = Some(parse_scrf_options(opt.as_deref())?),
             "sp" => job_kind = JobKind::SinglePoint,
@@ -1712,6 +1771,8 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
         scf_config,
         dft_grid,
         dft_grid_explicit,
+        df_mode,
+        aux_basis,
         empirical_dispersion_d3bj,
         dispersion_scheme,
         pcm,

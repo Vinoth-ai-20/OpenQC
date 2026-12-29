@@ -21,3 +21,18 @@ Matched settings: conventional (non-density-fitted) integrals, unpruned `(99, 59
 
 - When `InCoreEriCache` or `PrecomputedGridAo` exceeds the runtime memory budget, OpenQC falls back to direct J/K and per-batch AO recomputation (`~2.2–3.3×` wall-time slowdown on 2-monomer glycine clusters, matching energies to `≤ 3.1e-12 Eh`).
 - Always inspect `ao_cache_used` and `eri_cache_used` in `--timings-json`.
+
+## Density Fitting (`RI-J`, `RI-JK`, `RI-MP2`) vs Conventional (`v0.2.60`)
+
+Release build (`openqc run --backend cpu`, single-session local measurement, `def2-universal-JKFIT` for `RI-J`/`RI-JK`, `def2-SVP-RIFIT` for `RI-MP2`):
+
+| Case | Mode | Conventional (s) | DF (s) | `\|E_DF - E_conv\|` (Eh) |
+| :--- | :--- | :---: | :---: | :---: |
+| `h2o/def2-SVP` | `RI-JK` (`RHF`) | `0.60` | `0.16` | `5.588e-05` |
+| `h2o/def2-SVP` | `RI-J` (`PBE`, `Fine`) | `0.18` | `0.20` | `2.680e-05` |
+| `h2o/def2-TZVP` | `RI-JK` (`B3LYP`, `Fine`) | `0.55` | `0.53` | `3.008e-05` |
+| `h2o/def2-SVP` | `RI-MP2` (`MP2`) | `0.16` | `0.14` | `8.556e-05` |
+| `benzene/def2-SVP` | `RI-JK` (`RHF`) | `1.76` | `1.76` | `1.159e-04` |
+| `benzene/def2-SVP` | `RI-J` (`PBE`, `Fine`) | `3.20` | `1.98` | `8.856e-05` |
+
+Note: `RI-JK` on `benzene/def2-SVP` is currently bound by the unoptimized 3-center `J^{-1/2} I` and per-`P` `M M^T` loops (replacing those with `faer` `DGEMM` and skipping `g`-shell overhead when unneeded will widen the speedup on larger molecules).
