@@ -310,6 +310,17 @@ fn build_capabilities_json() -> serde_json::Value {
         })
         .collect();
 
+    let aux_basis_entries: Vec<serde_json::Value> = basis_sets::supported_builtin_aux_bases()
+        .iter()
+        .map(|name| {
+            serde_json::json!({
+                "name": name,
+                "role": basis_sets::builtin_aux_basis_role(name).unwrap_or("aux"),
+                "element_range": "H-Kr",
+            })
+        })
+        .collect();
+
     let functionals = serde_json::json!([
         { "name": "SVWN5", "source": "builtin", "family": "LDA", "hf_exchange_fraction": 0.0 },
         { "name": "PBE", "source": "builtin", "family": "GGA", "hf_exchange_fraction": 0.0 },
@@ -384,6 +395,7 @@ fn build_capabilities_json() -> serde_json::Value {
         "methods": ["RHF", "UHF", "ROHF", "HF", "SVWN5", "PBE", "BLYP", "B3LYP", "PBE0", "TPSS", "M06-2X", "wB97X-D", "MP2", "UMP2", "CCSD", "CCSD(T)", "CASSCF", "CIS", "TD-DFT"],
         "functionals": functionals,
         "basis_sets": basis_entries,
+        "auxiliary_basis_sets": aux_basis_entries,
         "features": features,
         "optional_libraries": optional_libraries,
         "nmr_status": {

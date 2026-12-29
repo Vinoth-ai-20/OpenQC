@@ -2150,3 +2150,35 @@ Elements: Z=1..36 (36 elements)
 Source: MolSSI Basis Set Exchange REST API (retrieved 2026-12-23)
 Family: ahlrichs
 Notes: Full per-element literature references are stored inside data/def2-tzvpd.json under elements.<Z>.references.
+
+Auxiliary Basis Sets (data/auxiliary/*.json)
+-------------------------------------
+
+### def2-universal-JKFIT (data/auxiliary/def2-universal-jkfit.json)
+Description: Universal Coulomb/Exchange fitting basis set for def2 basis sets (role: jkfit)
+Elements: Z=1..36 (36 elements, H-Kr)
+Source: MolSSI Basis Set Exchange REST API (schema v0.1, revision 2018-10-10, version 1, retrieved 2026-12-29)
+Primary reference:
+  - Weigend, F., "Hartree-Fock exchange fitting basis sets for H to Rn",
+    J. Comput. Chem. 29, 167-175 (2008), 10.1002/jcc.20702 (weigend2008a).
+
+### def2-SVP-RIFIT (data/auxiliary/def2-svp-rifit.json)
+Description: RI-MP2 / RI-CC2 auxiliary fitting basis set for def2-SVP (role: rifit)
+Elements: Z=1..36 (36 elements, H-Kr)
+Source: MolSSI Basis Set Exchange REST API (schema v0.1, revision 2018-10-10, version 1, retrieved 2026-12-29)
+Primary references:
+  - Weigend, F., Häser, M., Patzelt, H., Ahlrichs, R., Chem. Phys. Lett. 294, 143-152 (1998), 10.1016/S0009-2614(98)00862-8 (weigend1998a).
+  - Hättig, C., Phys. Chem. Chem. Phys. 7, 59-66 (2005), 10.1039/b415208e (hattig2005a).
+  - Hellweg, A., Hättig, C., Höfener, S., Klopper, W., Theor. Chem. Acc. 117, 587-597 (2007), 10.1007/s00214-007-0250-5 (hellweg2007a).
+
+### def2-TZVP-RIFIT (data/auxiliary/def2-tzvp-rifit.json)
+Description: RI-MP2 / RI-CC2 auxiliary fitting basis set for def2-TZVP (role: rifit)
+Elements: Z=1..36 (36 elements, H-Kr)
+Source: MolSSI Basis Set Exchange REST API (schema v0.1, revision 2018-10-10, version 1, retrieved 2026-12-29)
+Primary references: weigend1998a, hattig2005a, hellweg2007a (see def2-SVP-RIFIT above).
+
+### def2-TZVPP-RIFIT (data/auxiliary/def2-tzvpp-rifit.json)
+Description: RI-MP2 / RI-CC2 auxiliary fitting basis set for def2-TZVPP (role: rifit)
+Elements: Z=1..36 (36 elements, H-Kr)
+Source: MolSSI Basis Set Exchange REST API (schema v0.1, revision 2018-10-10, version 1, retrieved 2026-12-29)
+Primary references: weigend1998a, hattig2005a, hellweg2007a (see def2-SVP-RIFIT above).

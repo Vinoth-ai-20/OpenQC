@@ -18,11 +18,11 @@ Basis Set Exchange primary citations:
 - Schuchardt et al., J. Chem. Inf. Model. 2007, 47, 1045-1052.
 
 Full per-basis descriptions and primary literature references fetched from the
-Basis Set Exchange REST API for all 14 bundled basis sets (`3-21g.json`,
-`4-31g.json`, `6-31+gd.json`, `6-311g.json`, `6-311gd.json`, `6-311gdp.json`,
-`6-31g.json`, `6-31gd.json`, `6-31gdp.json`, `aug-cc-pvdz.json`,
-`cc-pvdz.json`, `def2-svp.json`, `lanl2dz.json`, `sto-3g.json`) are recorded in
-`crates/basis-sets/NOTICE`.
+Basis Set Exchange REST API for all bundled orbital basis sets and the 4 bundled
+auxiliary fitting basis sets (`data/auxiliary/def2-universal-jkfit.json`,
+`data/auxiliary/def2-svp-rifit.json`, `data/auxiliary/def2-tzvp-rifit.json`,
+`data/auxiliary/def2-tzvpp-rifit.json`, retrieved 2026-12-29, BSD-3-Clause) are
+recorded in `crates/basis-sets/NOTICE`.
 
 ================================================================================
 PySCF Bragg-Slater Atomic Radii (crates/dft-core/NOTICE)

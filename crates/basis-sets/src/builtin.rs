@@ -31,6 +31,85 @@ const DEF2_TZVP_JSON: &str = include_str!("../data/def2-tzvp.json");
 const DEF2_TZVPP_JSON: &str = include_str!("../data/def2-tzvpp.json");
 const DEF2_TZVPD_JSON: &str = include_str!("../data/def2-tzvpd.json");
 const LANL2DZ_JSON: &str = include_str!("../data/lanl2dz.json");
+const AUX_DEF2_UNIVERSAL_JKFIT_JSON: &str =
+    include_str!("../data/auxiliary/def2-universal-jkfit.json");
+const AUX_DEF2_SVP_RIFIT_JSON: &str = include_str!("../data/auxiliary/def2-svp-rifit.json");
+const AUX_DEF2_TZVP_RIFIT_JSON: &str = include_str!("../data/auxiliary/def2-tzvp-rifit.json");
+const AUX_DEF2_TZVPP_RIFIT_JSON: &str = include_str!("../data/auxiliary/def2-tzvpp-rifit.json");
+
+/// Standard built-in density-fitting auxiliary basis set names shipped offline with OpenQC (`H-Kr`).
+#[must_use]
+pub const fn supported_builtin_aux_bases() -> &'static [&'static str] {
+    &[
+        "def2-universal-JKFIT",
+        "def2-SVP-RIFIT",
+        "def2-TZVP-RIFIT",
+        "def2-TZVPP-RIFIT",
+    ]
+}
+
+/// Role of a built-in density-fitting auxiliary basis set.
+#[must_use]
+pub fn builtin_aux_basis_role(name: &str) -> Option<&'static str> {
+    match name.trim().to_ascii_lowercase().replace(' ', "").as_str() {
+        "def2-universal-jkfit" | "def2universaljkfit" => Some("jkfit"),
+        "def2-svp-rifit" | "def2svprifit" => Some("rifit"),
+        "def2-tzvp-rifit" | "def2tzvprifit" => Some("rifit"),
+        "def2-tzvpp-rifit" | "def2tzvpprifit" => Some("rifit"),
+        _ => None,
+    }
+}
+
+/// Recommend a built-in auxiliary basis set for `orbital_basis` and `role` (`"jkfit"` or `"rifit"`).
+#[must_use]
+pub fn default_aux_basis_for(orbital_basis: &str, role: &str) -> &'static str {
+    let ob = orbital_basis.trim().to_ascii_lowercase().replace(' ', "");
+    if role.eq_ignore_ascii_case("rifit") || role.eq_ignore_ascii_case("mp2") {
+        if ob.contains("tzvpp") {
+            "def2-TZVPP-RIFIT"
+        } else if ob.contains("tzvp") {
+            "def2-TZVP-RIFIT"
+        } else if ob.contains("svp") {
+            "def2-SVP-RIFIT"
+        } else {
+            "def2-universal-JKFIT"
+        }
+    } else {
+        "def2-universal-JKFIT"
+    }
+}
+
+/// Load a built-in density-fitting auxiliary basis set (always spherical `5d 7f 9g ...`).
+pub fn load_builtin_aux_basis(
+    name: &str,
+    molecule: &Molecule,
+    convention_override: Option<BasisConvention>,
+) -> Result<BasisSet> {
+    let key = name.trim().to_ascii_lowercase().replace(' ', "");
+    let (canon, json_str) = match key.as_str() {
+        "def2-universal-jkfit" | "def2universaljkfit" => {
+            ("def2-universal-JKFIT", AUX_DEF2_UNIVERSAL_JKFIT_JSON)
+        }
+        "def2-svp-rifit" | "def2svprifit" => ("def2-SVP-RIFIT", AUX_DEF2_SVP_RIFIT_JSON),
+        "def2-tzvp-rifit" | "def2tzvprifit" => ("def2-TZVP-RIFIT", AUX_DEF2_TZVP_RIFIT_JSON),
+        "def2-tzvpp-rifit" | "def2tzvpprifit" => ("def2-TZVPP-RIFIT", AUX_DEF2_TZVPP_RIFIT_JSON),
+        _ => {
+            return Err(EngineError::InvalidBasisSet {
+                basis: name.to_string(),
+                reason: format!(
+                    "auxiliary basis set not in built-in library (supported: {})",
+                    supported_builtin_aux_bases().join(", ")
+                ),
+            });
+        }
+    };
+    parse_bse_json(
+        json_str,
+        canon,
+        molecule,
+        convention_override.or(Some(BasisConvention::Spherical)),
+    )
+}
 
 /// Standard built-in basis set names shipped offline with OpenQC.
 #[must_use]
@@ -288,12 +367,33 @@ pub fn builtin_basis_summary(name: &str) -> Result<String> {
         "def2-tzvpp" | "def2tzvpp" => ("def2-TZVPP", DEF2_TZVPP_JSON, BasisConvention::Spherical),
         "def2-tzvpd" | "def2tzvpd" => ("def2-TZVPD", DEF2_TZVPD_JSON, BasisConvention::Spherical),
         "lanl2dz" => ("LANL2DZ", LANL2DZ_JSON, BasisConvention::Spherical),
+        "def2-universal-jkfit" | "def2universaljkfit" => (
+            "def2-universal-JKFIT",
+            AUX_DEF2_UNIVERSAL_JKFIT_JSON,
+            BasisConvention::Spherical,
+        ),
+        "def2-svp-rifit" | "def2svprifit" => (
+            "def2-SVP-RIFIT",
+            AUX_DEF2_SVP_RIFIT_JSON,
+            BasisConvention::Spherical,
+        ),
+        "def2-tzvp-rifit" | "def2tzvprifit" => (
+            "def2-TZVP-RIFIT",
+            AUX_DEF2_TZVP_RIFIT_JSON,
+            BasisConvention::Spherical,
+        ),
+        "def2-tzvpp-rifit" | "def2tzvpprifit" => (
+            "def2-TZVPP-RIFIT",
+            AUX_DEF2_TZVPP_RIFIT_JSON,
+            BasisConvention::Spherical,
+        ),
         _ => {
             return Err(EngineError::InvalidBasisSet {
                 basis: name.to_string(),
                 reason: format!(
-                    "basis set not in built-in library (supported: {})",
-                    supported_builtin_bases().join(", ")
+                    "basis set not in built-in library (supported orbital: {}; auxiliary: {})",
+                    supported_builtin_bases().join(", "),
+                    supported_builtin_aux_bases().join(", ")
                 ),
             });
         }
@@ -350,12 +450,13 @@ pub fn builtin_basis_summary(name: &str) -> Result<String> {
         .as_str()
         .unwrap_or("MolSSI Basis Set Exchange (https://www.basissetexchange.org)");
     let desc = v["description"].as_str().unwrap_or("");
+    let role = v["openqc_metadata"]["role"].as_str().unwrap_or("orbital");
     let z_range = match (zs.first(), zs.last()) {
         (Some(a), Some(b)) => format!("Z={a}..{b} ({} elements)", zs.len()),
         _ => "none".into(),
     };
     let mut out = format!(
-        "Basis: {canon}\nConvention: {default_conv:?}\nElements: {z_range}\nMax angular momentum: L={max_l} ({})\nTotals across elements: {total_shells} shells, {total_funcs} functions\nSource: {source} (retrieved {retrieval})\n",
+        "Basis: {canon}\nRole: {role}\nConvention: {default_conv:?}\nElements: {z_range}\nMax angular momentum: L={max_l} ({})\nTotals across elements: {total_shells} shells, {total_funcs} functions\nSource: {source} (retrieved {retrieval})\n",
         crate::shell::AngularMomentum(max_l).label()
     );
     if !desc.is_empty() {
@@ -423,5 +524,30 @@ mod tests {
                 .n_basis(),
             24
         );
+    }
+
+    #[test]
+    fn auxiliary_basis_sets_load_for_h_to_kr() {
+        let kr = Element::from_symbol("Kr").unwrap();
+        let fe = Element::from_symbol("Fe").unwrap();
+        let mol = water();
+        let heavy = Molecule::new(
+            "FeKr",
+            vec![
+                Atom::from_angstrom(fe, [0.0, 0.0, 0.0]),
+                Atom::from_angstrom(kr, [3.0, 0.0, 0.0]),
+            ],
+            Charge(0),
+            SpinMultiplicity(1),
+        )
+        .unwrap();
+        for &name in supported_builtin_aux_bases() {
+            let b_w = load_builtin_aux_basis(name, &mol, None).unwrap();
+            let b_h = load_builtin_aux_basis(name, &heavy, None).unwrap();
+            assert!(b_w.n_basis() > 50, "{name} H2O n_aux={}", b_w.n_basis());
+            assert!(b_h.n_basis() > 100, "{name} FeKr n_aux={}", b_h.n_basis());
+            let sum = builtin_basis_summary(name).unwrap();
+            assert!(sum.contains("Z=1..36"));
+        }
     }
 }
