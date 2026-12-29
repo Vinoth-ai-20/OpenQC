@@ -1,10 +1,10 @@
 {
   "id": "h2o_rhf_631gd_iefpcm_water",
   "property": "energy_ha",
-  "reference_value": -76.0220484744724,
-  "gas_energy_ha": -76.0105059977632,
-  "polarization_energy_ha": -0.01154247670919517,
-  "dipole_au": 0.9798991643958048,
+  "reference_value": -76.02204847447229,
+  "gas_energy_ha": -76.01050599776315,
+  "polarization_energy_ha": -0.011542476709138327,
+  "dipole_au": 0.9798991643953691,
   "cavity": {
     "atoms": [
       {
@@ -36,29 +36,29 @@
   },
   "grid_study": {
     "110": {
-      "total_energy_ha": -76.0219491935346,
-      "polarization_energy_ha": -0.011443195771391856,
-      "dipole_au": 0.978919049337307
+      "total_energy_ha": -76.02194919353448,
+      "polarization_energy_ha": -0.011443195771335013,
+      "dipole_au": 0.9789190493398034
     },
     "194": {
-      "total_energy_ha": -76.02200507853681,
-      "polarization_energy_ha": -0.01149908077360351,
-      "dipole_au": 0.9795028361966496
+      "total_energy_ha": -76.02200507853689,
+      "polarization_energy_ha": -0.011499080773745618,
+      "dipole_au": 0.9795028361953493
     },
     "302": {
-      "total_energy_ha": -76.02202564598602,
-      "polarization_energy_ha": -0.011519648222815704,
-      "dipole_au": 0.9796819700818574
+      "total_energy_ha": -76.0220256459861,
+      "polarization_energy_ha": -0.011519648222957812,
+      "dipole_au": 0.9796819700804965
     },
     "590": {
-      "total_energy_ha": -76.0220484744724,
-      "polarization_energy_ha": -0.01154247670919517,
-      "dipole_au": 0.9798991643958048
+      "total_energy_ha": -76.02204847447229,
+      "polarization_energy_ha": -0.011542476709138327,
+      "dipole_au": 0.9798991643953691
     }
   },
   "pyscf_version": "2.15.1",
   "pyscf_nao": 19,
   "psi4_version": "1.11",
-  "host_os": "Linux-7.0.0-1021-aws-x86_64-with-glibc2.43",
-  "script_sha256": "c2f2de2438ad5aab2435bd3eb75db060070020fcab3c2128aef156b17c1e4ac3"
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "25c0efa191d1f0709b4c306fe0ac2ddf95d4773344d3d4b9e3f66f389e59fc2a"
 }

@@ -23,7 +23,7 @@ Reference files are generated exclusively by `.github/workflows/regenerate-valid
 
 ## Current `EXPERIMENTAL_METHODS`
 
-- `CCSD(T)`, `CASSCF`, `SMD`, `Anharmonic`, `Raman`, `IRC`, `QST2/QST3`, `ECP/GenECP`, `Excited states (CIS/TD-DFT)`, `HF NMR (common gauge origin, not GIAO)`, `NBO-style`, and `wB97X-D` (exchange-correlation part only; dispersion term NOT included).
+- `CCSD(T)`, `CASSCF`, `SMD`, `Anharmonic`, `Raman`, `IRC`, `QST2/QST3`, `ECP/GenECP`, `Excited states (CIS/TD-DFT)`, `HF GIAO NMR` (`18/28` rows match PySCF `2.15.1` + `pyscf-properties 0.1.0` to `<= 6.385e-6 ppm`; `10/28` timed out pending parallel/cached `contract_exchange_antisym`, see [docs/NMR_VALIDATION.md](NMR_VALIDATION.md)), `NBO-style`, and `wB97X-D` (exchange-correlation part only; dispersion term NOT included).
 
 ## Empirical Dispersion Validation Scope
 

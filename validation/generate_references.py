@@ -978,6 +978,14 @@ def main(argv: list[str] | None = None) -> int:
             ref_val = [float(v) for v in iso]
             extra["tensors_ppm"] = tensors.tolist()
             extra["is_giao"] = True
+            # Export separate diamagnetic and paramagnetic contributions for diagnostics
+            if hasattr(nmr_obj, "diamagnetic") and hasattr(nmr_obj, "paramagnetic"):
+                dia_t = np.asarray(nmr_obj.diamagnetic(), dtype=float)
+                para_t = np.asarray(nmr_obj.paramagnetic(), dtype=float)
+                extra["diamagnetic_tensors_ppm"] = dia_t.tolist()
+                extra["paramagnetic_tensors_ppm"] = para_t.tolist()
+                extra["diamagnetic_ppm"] = [float(v) for v in np.einsum("aii->a", dia_t) / 3.0]
+                extra["paramagnetic_ppm"] = [float(v) for v in np.einsum("aii->a", para_t) / 3.0]
         else:
             raise ValueError(f"Unsupported property: {prop}")
 
