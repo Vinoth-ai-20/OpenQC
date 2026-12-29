@@ -17,8 +17,8 @@ This document persists the multi-milestone engineering plan for OpenQC so any se
 
 | ID | Scope | Status |
 | :--- | :--- | :--- |
-| **P1** | Replace `h2o_b3lyp_d3bj_grad` with dispersion-contribution gradient rows (`OpenQC D3 - OpenQC plain` vs `dftd3-python`, `1e-9 Eh/bohr`) for water and benzene; keep plain B3LYP gradient rows; document PySCF `grid_response=False` `~7e-7` translational-sum residual. | In progress |
-| **P2** | Closed-shell DFT GIAO NMR `pending_ref` rows (`pyscf.prop.nmr.rks.NMR`, unpruned `(99,590)`, original Becke): `B3LYP`/`PBE` × 7 mols × `def2-SVP`/`def2-TZVP`; `SVWN5`/`BLYP`/`PBE0` × `H2O`/`CH4` × `def2-SVP` (`0.05 ppm` iso, `0.1 ppm` eigenvalues); export informational `dia()`/`para()`. | Planned / verifying |
+| **P1** | Replace `h2o_b3lyp_d3bj_grad` with dispersion-contribution gradient rows (`OpenQC D3 - OpenQC plain` vs `dftd3-python`, `1e-9 Eh/bohr`) for water and benzene; keep plain B3LYP gradient rows; document PySCF `grid_response=False` `~7e-7` translational-sum residual. | Done (`v0.2.53`) |
+| **P2** | Closed-shell DFT GIAO NMR `pending_ref` rows (`pyscf.prop.nmr.rks.NMR`, unpruned `(99,590)`, original Becke): `B3LYP`/`PBE` × 7 mols × `def2-SVP`/`def2-TZVP`; `SVWN5`/`BLYP`/`PBE0` × `H2O`/`CH4` × `def2-SVP` (`0.05 ppm` iso, `0.1 ppm` eigenvalues); export informational `dia()`/`para()`. | Done (`v0.2.54`, awaiting Actions regen) |
 | **P3** | Enrich `openqc --capabilities` / `capabilities --json` (version, schema versions, methods, functionals with source, basis sets with element ranges, features with status/guard reasons, optional library status), `docs/CAPABILITIES.md`, and sync test. | Planned |
 
 ## Milestones

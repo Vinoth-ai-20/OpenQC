@@ -958,6 +958,8 @@ def main(argv: list[str] | None = None) -> int:
                 nmr_obj = pyscf_nmr.RHF(mf)
             nmr_obj.verbose = 0
             orig_cphf_solve = pyscf_nmr_rhf.cphf.solve
+            orig_rks_cphf_solve = getattr(pyscf_nmr_rks, "cphf", None)
+            orig_rks_solve = orig_rks_cphf_solve.solve if orig_rks_cphf_solve is not None else None
 
             def _cphf_solve_pad3(fvind, mo_energy, mo_occ, h1, s1=None, *args, **kwargs):
                 nmo = int(mo_energy.shape[0])
@@ -979,14 +981,23 @@ def main(argv: list[str] | None = None) -> int:
                 return orig_cphf_solve(_fvind_pad3, mo_energy, mo_occ, h1, s1, *args, **kwargs)
 
             pyscf_nmr_rhf.cphf.solve = _cphf_solve_pad3
+            if orig_rks_cphf_solve is not None:
+                orig_rks_cphf_solve.solve = _cphf_solve_pad3
             try:
                 tensors = np.asarray(nmr_obj.kernel(), dtype=float)
             finally:
                 pyscf_nmr_rhf.cphf.solve = orig_cphf_solve
+                if orig_rks_cphf_solve is not None and orig_rks_solve is not None:
+                    orig_rks_cphf_solve.solve = orig_rks_solve
             iso = np.einsum("aii->a", tensors) / 3.0
+            sym_t = 0.5 * (tensors + np.swapaxes(tensors, 1, 2))
+            eigs = np.linalg.eigvalsh(sym_t)
             ref_val = [float(v) for v in iso]
             extra["tensors_ppm"] = tensors.tolist()
+            extra["eigenvalues_ppm"] = eigs.tolist()
             extra["is_giao"] = True
+            if is_dft:
+                extra["pyscf_grid"] = {"atom_grid": [99, 590], "prune": None, "becke_scheme": "original_becke"}
             # Export separate diamagnetic and paramagnetic contributions for diagnostics.
             # In pyscf-properties, the methods on `pyscf.prop.nmr.rhf.NMR` are `dia()` and `para()`.
             # Note: the GIAO dia/para split is convention-dependent; only total tensors are validated.

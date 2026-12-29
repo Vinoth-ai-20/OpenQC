@@ -58,6 +58,8 @@ struct ReferenceJson {
     #[serde(default)]
     pub pyscf_nao: Option<u64>,
     #[serde(default)]
+    pub eigenvalues_ppm: Option<Vec<[f64; 3]>>,
+    #[serde(default)]
     pub optimized_molecule: Option<OptimizedMolJson>,
 }
 
@@ -956,7 +958,107 @@ pub fn evaluate_row(
         &json_payload,
     ) {
         Ok((abs_diff, ref_sum, act_sum)) => {
-            let within = abs_diff <= row.tolerance;
+            let mut eig_ok = true;
+            let mut act_summary = act_sum;
+            if row.property == "nmr_iso_ppm"
+                && let Some(ref ref_eigs) = ref_data.eigenvalues_ppm
+            {
+                let a_arr = json_payload
+                    .get("nmr")
+                    .and_then(|n| n.get("atom_shieldings"))
+                    .and_then(serde_json::Value::as_array);
+                let Some(a_arr) = a_arr else {
+                    return RowResult {
+                        row: row.clone(),
+                        outcome: RowOutcome::Error,
+                        reference_summary: ref_sum,
+                        actual_summary:
+                            "ERROR: missing OpenQC nmr.atom_shieldings for eigenvalue check".into(),
+                        abs_diff: Some(abs_diff),
+                        ref_version: ref_data.pyscf_version,
+                    };
+                };
+                if a_arr.len() != ref_eigs.len() {
+                    return RowResult {
+                        row: row.clone(),
+                        outcome: RowOutcome::Error,
+                        reference_summary: ref_sum,
+                        actual_summary: format!(
+                            "ERROR: eigenvalue atom count mismatch ({} vs {})",
+                            a_arr.len(),
+                            ref_eigs.len()
+                        ),
+                        abs_diff: Some(abs_diff),
+                        ref_version: ref_data.pyscf_version,
+                    };
+                }
+                let mut max_ed = 0.0_f64;
+                for (i, (a, re)) in a_arr.iter().zip(ref_eigs.iter()).enumerate() {
+                    let Some(ae) = a
+                        .get("eigenvalues_ppm")
+                        .and_then(serde_json::Value::as_array)
+                    else {
+                        return RowResult {
+                            row: row.clone(),
+                            outcome: RowOutcome::Error,
+                            reference_summary: ref_sum,
+                            actual_summary: format!(
+                                "ERROR: missing OpenQC nmr.atom_shieldings[{i}].eigenvalues_ppm"
+                            ),
+                            abs_diff: Some(abs_diff),
+                            ref_version: ref_data.pyscf_version,
+                        };
+                    };
+                    if ae.len() != 3 {
+                        return RowResult {
+                            row: row.clone(),
+                            outcome: RowOutcome::Error,
+                            reference_summary: ref_sum,
+                            actual_summary: format!(
+                                "ERROR: eigenvalue length mismatch at atom {i} ({} != 3)",
+                                ae.len()
+                            ),
+                            abs_diff: Some(abs_diff),
+                            ref_version: ref_data.pyscf_version,
+                        };
+                    }
+                    let mut a_sorted = [0.0_f64; 3];
+                    for c in 0..3 {
+                        let Some(v) = ae[c].as_f64() else {
+                            return RowResult {
+                                row: row.clone(),
+                                outcome: RowOutcome::Error,
+                                reference_summary: ref_sum,
+                                actual_summary: format!("ERROR: non-numeric eigenvalue ({i}, {c})"),
+                                abs_diff: Some(abs_diff),
+                                ref_version: ref_data.pyscf_version,
+                            };
+                        };
+                        if !v.is_finite() || !re[c].is_finite() {
+                            return RowResult {
+                                row: row.clone(),
+                                outcome: RowOutcome::Error,
+                                reference_summary: ref_sum,
+                                actual_summary: format!("ERROR: non-finite eigenvalue ({i}, {c})"),
+                                abs_diff: Some(abs_diff),
+                                ref_version: ref_data.pyscf_version,
+                            };
+                        }
+                        a_sorted[c] = v;
+                    }
+                    let mut r_sorted = *re;
+                    a_sorted.sort_by(f64::total_cmp);
+                    r_sorted.sort_by(f64::total_cmp);
+                    for c in 0..3 {
+                        max_ed = max_ed.max((a_sorted[c] - r_sorted[c]).abs());
+                    }
+                }
+                if max_ed > 0.1 {
+                    eig_ok = false;
+                }
+                act_summary = format!("{act_summary} (max_deig={max_ed:.3e})");
+            }
+            let within = abs_diff <= row.tolerance && eig_ok;
             let outcome = if row.status == "known_mismatch" {
                 RowOutcome::KnownMismatch
             } else if within {
@@ -969,7 +1071,7 @@ pub fn evaluate_row(
                 row: row.clone(),
                 outcome,
                 reference_summary: ref_sum,
-                actual_summary: act_sum,
+                actual_summary: act_summary,
                 abs_diff: Some(abs_diff),
                 ref_version: ref_data.pyscf_version,
             }
