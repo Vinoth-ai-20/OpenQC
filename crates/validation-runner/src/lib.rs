@@ -1088,26 +1088,35 @@ pub fn evaluate_row(
 }
 
 pub fn run_matrix(include_slow: bool) -> Result<Vec<RowResult>, String> {
+    run_matrix_filtered(include_slow, None)
+}
+
+pub fn run_matrix_filtered(
+    include_slow: bool,
+    only_ids: Option<&std::collections::HashSet<String>>,
+) -> Result<Vec<RowResult>, String> {
     let root = workspace_root();
     let rows = load_matrix(&root.join("validation/matrix.toml"))?;
     let molecules = load_molecules(&root.join("validation/molecules.toml"))?;
     let progress = std::env::var_os("OPENQC_VALIDATION_PROGRESS").is_some_and(|v| v != "0");
     let mut results = Vec::new();
-    let total = rows
-        .iter()
-        .filter(|r| include_slow || r.speed != "slow")
-        .count();
-    let mut idx = 0usize;
-    for row in rows {
-        if !include_slow && row.speed == "slow" {
-            continue;
-        }
-        idx += 1;
+    let selected: Vec<MatrixRow> = rows
+        .into_iter()
+        .filter(|r| {
+            let speed_ok = include_slow || r.speed != "slow" || only_ids.is_some();
+            let id_ok = only_ids.is_none_or(|s| s.contains(&r.id));
+            speed_ok && id_ok
+        })
+        .collect();
+    let total = selected.len();
+    for (idx, row) in selected.into_iter().enumerate() {
         let t0 = std::time::Instant::now();
         let res = evaluate_row(&root, &row, &molecules);
         if progress {
             eprintln!(
-                "[{idx}/{total}] {:?} {} ({:.2}s)",
+                "[{}/{}] {:?} {} ({:.2}s)",
+                idx + 1,
+                total,
                 res.outcome,
                 res.row.id,
                 t0.elapsed().as_secs_f64()
@@ -1328,11 +1337,14 @@ mod tests {
             .collect();
 
         // 1. A method may leave EXPERIMENTAL_METHODS only if a matching row is validated.
-        //    Exception: ECP/GenECP remains in EXPERIMENTAL_METHODS because only LANL2DZ s/p
-        //    energies & 1e integrals are validated while d/f valence, spherical d, and ECP
-        //    gradients remain experimental.
+        //    Exceptions:
+        //    - ECP/GenECP remains in EXPERIMENTAL_METHODS because only LANL2DZ s/p energies & 1e
+        //      integrals are validated while d/f valence, spherical d, and ECP gradients remain
+        //      experimental.
+        //    - HF GIAO NMR remains in EXPERIMENTAL_METHODS until all 28 rows pass (26/28 validated;
+        //      benzene def2-TZVP and cc-pVTZ still pending optimization/promotion).
         for exp in EXPERIMENTAL_METHODS {
-            if *exp == "ECP/GenECP" {
+            if *exp == "ECP/GenECP" || *exp == "HF GIAO NMR" {
                 continue;
             }
             assert!(

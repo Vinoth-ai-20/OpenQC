@@ -1675,8 +1675,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "D3(BJ) dispersion gradient contribution (OpenQC D3 - OpenQC plain vs dftd3-python; replaces h2o_b3lyp_d3bj_grad because PySCF grid_response=False has ~7e-7 translational residual)"
+status = "validated"
+notes = "validated against dftd3-python 1.7.0; measured diff=6.272e-15 <= tol=1.0e-9 (2026-12-29)"
 
 [[row]]
 id = "benzene_b3lyp_d3bj_disp_grad"
@@ -1695,8 +1695,8 @@ grid_response = "none"
 reference_program = "dftd3-python"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "D3(BJ) dispersion gradient contribution (OpenQC D3 - OpenQC plain vs dftd3-python)"
+status = "validated"
+notes = "validated against dftd3-python 1.7.0; measured diff=2.560e-13 <= tol=1.0e-9 (2026-12-29)"
 
 [[row]]
 id = "benzene_b3lyp_d3bj_grad"
@@ -1959,8 +1959,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=5.308e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "h2o_rhf_def2svp_nmr"
@@ -1979,8 +1979,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=6.203e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "h2o_rhf_def2tzvp_nmr"
@@ -1999,8 +1999,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=7.268e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "h2o_rhf_ccpvtz_nmr"
@@ -2019,8 +2019,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=9.231e-8 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "ch4_rhf_631gd_nmr"
@@ -2039,8 +2039,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.156e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "ch4_rhf_def2svp_nmr"
@@ -2059,8 +2059,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=7.606e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "ch4_rhf_def2tzvp_nmr"
@@ -2079,8 +2079,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.729e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "ch4_rhf_ccpvtz_nmr"
@@ -2099,8 +2099,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.717e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "nh3_rhf_631gd_nmr"
@@ -2119,8 +2119,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.821e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "nh3_rhf_def2svp_nmr"
@@ -2139,8 +2139,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=4.848e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "nh3_rhf_def2tzvp_nmr"
@@ -2159,8 +2159,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.062e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "nh3_rhf_ccpvtz_nmr"
@@ -2179,8 +2179,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.119e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "hf_rhf_631gd_nmr"
@@ -2199,8 +2199,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=2.116e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "hf_rhf_def2svp_nmr"
@@ -2219,8 +2219,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=2.104e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "hf_rhf_def2tzvp_nmr"
@@ -2239,8 +2239,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=6.385e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "hf_rhf_ccpvtz_nmr"
@@ -2259,8 +2259,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.887e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "co_rhf_631gd_nmr"
@@ -2279,8 +2279,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.826e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "co_rhf_def2svp_nmr"
@@ -2299,8 +2299,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=2.271e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "co_rhf_def2tzvp_nmr"
@@ -2319,8 +2319,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=6.208e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "co_rhf_ccpvtz_nmr"
@@ -2339,8 +2339,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=5.990e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "c2h4_rhf_631gd_nmr"
@@ -2359,8 +2359,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=3.222e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "c2h4_rhf_def2svp_nmr"
@@ -2379,8 +2379,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.017e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "c2h4_rhf_def2tzvp_nmr"
@@ -2399,8 +2399,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.498e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "c2h4_rhf_ccpvtz_nmr"
@@ -2419,8 +2419,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=2.302e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "benzene_rhf_631gd_nmr"
@@ -2439,8 +2439,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=4.430e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "benzene_rhf_def2svp_nmr"
@@ -2459,8 +2459,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=5.934e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "benzene_rhf_def2tzvp_nmr"
@@ -2521,8 +2521,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.293e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "h2o_b3lyp_def2tzvp_nmr"
@@ -2541,8 +2541,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=3.873e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "ch4_b3lyp_def2svp_nmr"
@@ -2561,8 +2561,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=3.678e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "ch4_b3lyp_def2tzvp_nmr"
@@ -2581,8 +2581,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.762e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "nh3_b3lyp_def2svp_nmr"
@@ -2601,8 +2601,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=2.646e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "nh3_b3lyp_def2tzvp_nmr"
@@ -2621,8 +2621,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=4.593e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "hf_b3lyp_def2svp_nmr"
@@ -2641,8 +2641,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=3.882e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "hf_b3lyp_def2tzvp_nmr"
@@ -2661,8 +2661,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.095e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "co_b3lyp_def2svp_nmr"
@@ -2681,8 +2681,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=7.124e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "co_b3lyp_def2tzvp_nmr"
@@ -2701,8 +2701,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.863e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "c2h4_b3lyp_def2svp_nmr"
@@ -2721,8 +2721,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.902e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "c2h4_b3lyp_def2tzvp_nmr"
@@ -2741,8 +2741,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=3.251e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "benzene_b3lyp_def2svp_nmr"
@@ -2761,8 +2761,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=9.249e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "benzene_b3lyp_def2tzvp_nmr"
@@ -2801,8 +2801,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=6.570e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "h2o_pbe_def2tzvp_nmr"
@@ -2821,8 +2821,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=4.566e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "ch4_pbe_def2svp_nmr"
@@ -2841,8 +2841,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=5.014e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "ch4_pbe_def2tzvp_nmr"
@@ -2861,8 +2861,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=2.449e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "nh3_pbe_def2svp_nmr"
@@ -2881,8 +2881,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.316e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "nh3_pbe_def2tzvp_nmr"
@@ -2901,8 +2901,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=2.537e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "hf_pbe_def2svp_nmr"
@@ -2921,8 +2921,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=2.066e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "hf_pbe_def2tzvp_nmr"
@@ -2941,8 +2941,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.317e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "co_pbe_def2svp_nmr"
@@ -2961,8 +2961,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=3.268e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "co_pbe_def2tzvp_nmr"
@@ -2981,8 +2981,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.187e-5 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "c2h4_pbe_def2svp_nmr"
@@ -3001,8 +3001,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=2.895e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "c2h4_pbe_def2tzvp_nmr"
@@ -3021,8 +3021,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=7.839e-8 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "benzene_pbe_def2svp_nmr"
@@ -3041,8 +3041,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=4.097e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "benzene_pbe_def2tzvp_nmr"
@@ -3081,8 +3081,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.443e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "ch4_svwn5_def2svp_nmr"
@@ -3101,8 +3101,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.075e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "h2o_blyp_def2svp_nmr"
@@ -3121,8 +3121,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.679e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "ch4_blyp_def2svp_nmr"
@@ -3141,8 +3141,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=4.127e-7 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "h2o_pbe0_def2svp_nmr"
@@ -3161,8 +3161,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.479e-6 <= tol=5.0e-2 (2026-12-29)"
 
 [[row]]
 id = "ch4_pbe0_def2svp_nmr"
@@ -3181,5 +3181,5 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.070e-6 <= tol=5.0e-2 (2026-12-29)"

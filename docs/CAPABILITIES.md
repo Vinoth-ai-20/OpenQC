@@ -26,6 +26,6 @@ Both commands emit the exact same JSON object to stdout for host UIs and orchest
 
 ## NMR Status
 
-- **HF GIAO NMR:** `18/18` completed rows match PySCF `2.15.1` + `pyscf-properties 0.1.0` to `<= 6.385e-6 ppm`; all 28 rows being finalized with cached/parallel CPHF (`docs/NMR_VALIDATION.md`).
-- **DFT GIAO NMR (closed-shell RKS):** `SVWN5`, `PBE`, `BLYP`, `B3LYP`, and `PBE0` implemented (`v0.2.48`); remains `experimental` pending external PySCF `pyscf.prop.nmr.RKS` validation rows.
+- **HF GIAO NMR:** `26/28` rows validated against PySCF `2.15.1` + `pyscf-properties 0.1.0` (`9.23e-8`–`6.39e-6 ppm`, `tol=0.05 ppm`); remains in `EXPERIMENTAL_METHODS` until `benzene/def2-TZVP` and `benzene/cc-pVTZ` complete (`docs/NMR_VALIDATION.md`).
+- **DFT GIAO NMR (closed-shell RKS):** `32/34` rows validated against PySCF `2.15.1` (`1.44e-7`–`1.19e-5 ppm` isotropic, `2.41e-7`–`1.79e-5 ppm` eigenvalues; `SVWN5` `2/2`, `BLYP` `2/2`, `PBE0` `2/2`, `B3LYP` `13/14`, `PBE` `13/14`). `B3LYP` and `PBE` remain pending optimization on `benzene/def2-TZVP` (`>180 s`).
 - **Unsupported NMR:** meta-GGAs (`TPSS`, `M06-2X`), range-separated hybrids (`wB97X-D`), open-shell (`UHF`, `ROHF`, `UKS`), and `SCRF + NMR` return `UnsupportedFeature`.

@@ -2,8 +2,8 @@ use std::fs;
 use std::process::ExitCode;
 
 use validation_runner::{
-    RowOutcome, promote_known_mismatch_rows, render_readme_table, run_matrix, workspace_root,
-    write_report_md,
+    RowOutcome, promote_known_mismatch_rows, render_readme_table, run_matrix_filtered,
+    workspace_root, write_report_md,
 };
 
 fn main() -> ExitCode {
@@ -12,6 +12,7 @@ fn main() -> ExitCode {
     let update_readme = args.iter().any(|a| a == "--update-readme");
     let promote = args.iter().any(|a| a == "--promote");
     let mut promote_note: Option<String> = None;
+    let mut only_ids: Option<std::collections::HashSet<String>> = None;
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--note" {
@@ -23,6 +24,21 @@ fn main() -> ExitCode {
             i += 2;
             continue;
         }
+        if args[i] == "--only" {
+            if i + 1 >= args.len() {
+                eprintln!("validation-runner error: --only requires comma-separated row IDs");
+                return ExitCode::FAILURE;
+            }
+            let set: std::collections::HashSet<String> = args[i + 1]
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .collect();
+            only_ids = Some(set);
+            i += 2;
+            continue;
+        }
         i += 1;
     }
     if promote && promote_note.as_deref().is_none_or(|s| s.trim().is_empty()) {
@@ -31,7 +47,7 @@ fn main() -> ExitCode {
     }
 
     let root = workspace_root();
-    let mut results = match run_matrix(include_slow) {
+    let mut results = match run_matrix_filtered(include_slow, only_ids.as_ref()) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("validation-runner error: {e}");
@@ -43,9 +59,9 @@ fn main() -> ExitCode {
         let note = promote_note.as_deref().unwrap_or_default();
         match promote_known_mismatch_rows(&root, &results, note) {
             Ok(n) => {
-                println!("validation-runner: promoted {n} known_mismatch row(s) to validated");
+                println!("validation-runner: promoted {n} row(s) to validated");
                 if n > 0 {
-                    results = match run_matrix(include_slow) {
+                    results = match run_matrix_filtered(include_slow, only_ids.as_ref()) {
                         Ok(r) => r,
                         Err(e) => {
                             eprintln!("validation-runner error after promote: {e}");

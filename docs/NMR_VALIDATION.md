@@ -164,4 +164,81 @@ After adding `InCoreEriCache::contract_k_antisym_batch` (`rayon`, 8-fold unique 
 
 1. **Numerical correctness (`18/18` completed rows pass at `0.0000 ppm`):** Zero uniform offset, zero basis-size drift, zero lone-pair / multiple-bond error (`F`, `O`, `N`, `C2H4`, `CO`), zero Cartesian-vs-spherical mismatch, and zero sign error. All completed isotropic shieldings agree with PySCF `2.15.1` + `pyscf-properties 0.1.0` to `< 1.0e-4 ppm` (over **500×** tighter than the `0.05 ppm` tolerance).
 2. **Remaining 10 rows (performance bottleneck, not accuracy):** `contract_exchange_antisym` in `crates/scf-core/src/nmr.rs` currently runs **single-threaded** without `EriCache`, recomputing direct `shell_quartet_eri` on every PCG iteration. `cc-pVTZ` shells (`f` functions and tight contractions) amplify this cost by ~25× (`hf/def2-TZVP` `6.03 s` vs `hf/cc-pVTZ` `152.45 s`).
-3. **Next action before removing `HF GIAO NMR` from `EXPERIMENTAL_METHODS`:** Parallelize and/or cache `contract_exchange_antisym` in `crates/scf-core/src/nmr.rs` (using `rayon` + existing `EriCache`), then run `validation-runner -- --slow` and promote all 28 rows through `--promote`.
+3. **Next action before removing `HF GIAO NMR` from `EXPERIMENTAL_METHODS`:** Parallelize and/or cache `contract_exchange_antisym` in `crates/scf-core/src/nmr.rs` (done in `v0.2.51` — `26/28` rows now pass at `9.23e-8`–`6.39e-6 ppm`), optimize `shell_quartet_giao_w` (`gb` phase) so `benzene/def2-TZVP` and `benzene/cc-pVTZ` complete, then promote the final 2 HF rows.
+
+## Closed-Shell DFT GIAO NMR Validation (`v0.2.58`)
+
+Validated against `PySCF 2.15.1` (`pyscf.prop.nmr.rks.NMR`, `pyscf-properties 0.1.0`, unpruned `(99,590)` original Becke grid matching OpenQC's `UltraFine` grid, `0.05 ppm` isotropic tolerance, `0.1 ppm` sorted principal eigenvalue tolerance).
+
+### Grid & Provenance Check
+
+- **Reference grid (`pyscf_grid`):** `{"atom_grid": [99, 590], "prune": null, "becke_scheme": "original_becke"}` on all 34 rows (identical to OpenQC `Int=Grid=UltraFine`).
+- **Host / script SHA-256:** `Linux-7.0.0-1021-aws-x86_64-with-glibc2.43`, `83b8037b77a5d35aa311251a4ced6d9599d6bd6ca066c3db4383bca72389df2f` (`0` metadata gaps).
+- **Result:** **`32/34` completed rows PASS** (`0` numerical failures). **`SVWN5` (`2/2`), `BLYP` (`2/2`), and `PBE0` (`2/2`) pass all matrix rows.** `B3LYP` (`13/14`) and `PBE` (`13/14`) pass every completed row; only `benzene/def2-TZVP` (`nao=222`) timed out at `180 s` because `compute_vxc_giao_b` in `crates/dft-core/src/nmr_giao.rs` currently evaluates unscreened shells with per-point heap allocations (plus `gb` for `B3LYP`).
+
+### DFT GIAO NMR Row Summary (34 Rows)
+
+| ID | Functional | Molecule | Basis | `nao` | Time (s) | Max `\|d_iso\|` (ppm) | Max `\|d_eig\|` (ppm) | Status |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| `benzene_b3lyp_def2svp_nmr` | B3LYP | benzene | def2-SVP | 114 | 27.80 | `9.249e-07` | `2.476e-06` | **PASS** |
+| `benzene_b3lyp_def2tzvp_nmr` | B3LYP | benzene | def2-TZVP | 222 | 180.49 | — | — | **TIMEOUT** |
+| `c2h4_b3lyp_def2svp_nmr` | B3LYP | c2h4 | def2-SVP | 48 | 2.41 | `1.902e-07` | `3.064e-07` | **PASS** |
+| `c2h4_b3lyp_def2tzvp_nmr` | B3LYP | c2h4 | def2-TZVP | 86 | 8.05 | `3.251e-07` | `1.393e-06` | **PASS** |
+| `ch4_b3lyp_def2svp_nmr` | B3LYP | ch4 | def2-SVP | 34 | 1.76 | `3.678e-07` | `3.678e-07` | **PASS** |
+| `ch4_b3lyp_def2tzvp_nmr` | B3LYP | ch4 | def2-TZVP | 55 | 3.17 | `1.762e-06` | `1.762e-06` | **PASS** |
+| `co_b3lyp_def2svp_nmr` | B3LYP | co | def2-SVP | 28 | 1.22 | `7.124e-07` | `1.197e-06` | **PASS** |
+| `co_b3lyp_def2tzvp_nmr` | B3LYP | co | def2-TZVP | 62 | 2.23 | `1.863e-06` | `2.559e-06` | **PASS** |
+| `h2o_b3lyp_def2svp_nmr` | B3LYP | h2o | def2-SVP | 24 | 1.19 | `1.293e-06` | `1.720e-06` | **PASS** |
+| `h2o_b3lyp_def2tzvp_nmr` | B3LYP | h2o | def2-TZVP | 43 | 1.69 | `3.873e-06` | `4.235e-06` | **PASS** |
+| `hf_b3lyp_def2svp_nmr` | B3LYP | hf | def2-SVP | 19 | 0.59 | `3.882e-06` | `5.639e-06` | **PASS** |
+| `hf_b3lyp_def2tzvp_nmr` | B3LYP | hf | def2-TZVP | 37 | 1.38 | `1.095e-06` | `1.446e-06` | **PASS** |
+| `nh3_b3lyp_def2svp_nmr` | B3LYP | nh3 | def2-SVP | 29 | 1.46 | `2.646e-07` | `6.215e-07` | **PASS** |
+| `nh3_b3lyp_def2tzvp_nmr` | B3LYP | nh3 | def2-TZVP | 49 | 1.81 | `4.592e-07` | `1.132e-06` | **PASS** |
+| `ch4_blyp_def2svp_nmr` | BLYP | ch4 | def2-SVP | 34 | 1.67 | `4.127e-07` | `4.127e-07` | **PASS** |
+| `h2o_blyp_def2svp_nmr` | BLYP | h2o | def2-SVP | 24 | 1.17 | `1.679e-06` | `2.498e-06` | **PASS** |
+| `benzene_pbe_def2svp_nmr` | PBE | benzene | def2-SVP | 114 | 25.16 | `4.097e-06` | `1.052e-05` | **PASS** |
+| `benzene_pbe_def2tzvp_nmr` | PBE | benzene | def2-TZVP | 222 | 180.76 | — | — | **TIMEOUT** |
+| `c2h4_pbe_def2svp_nmr` | PBE | c2h4 | def2-SVP | 48 | 2.30 | `2.894e-07` | `8.284e-07` | **PASS** |
+| `c2h4_pbe_def2tzvp_nmr` | PBE | c2h4 | def2-TZVP | 86 | 7.92 | `2.518e-06` | `6.311e-06` | **PASS** |
+| `ch4_pbe_def2svp_nmr` | PBE | ch4 | def2-SVP | 34 | 1.77 | `5.014e-07` | `5.014e-07` | **PASS** |
+| `ch4_pbe_def2tzvp_nmr` | PBE | ch4 | def2-TZVP | 55 | 2.97 | `2.449e-06` | `2.449e-06` | **PASS** |
+| `co_pbe_def2svp_nmr` | PBE | co | def2-SVP | 28 | 1.18 | `3.268e-07` | `4.731e-07` | **PASS** |
+| `co_pbe_def2tzvp_nmr` | PBE | co | def2-TZVP | 62 | 1.81 | `1.187e-05` | `1.786e-05` | **PASS** |
+| `h2o_pbe_def2svp_nmr` | PBE | h2o | def2-SVP | 24 | 1.17 | `6.570e-07` | `9.999e-07` | **PASS** |
+| `h2o_pbe_def2tzvp_nmr` | PBE | h2o | def2-TZVP | 43 | 1.63 | `4.244e-06` | `6.330e-06` | **PASS** |
+| `hf_pbe_def2svp_nmr` | PBE | hf | def2-SVP | 19 | 0.31 | `2.066e-07` | `4.045e-07` | **PASS** |
+| `hf_pbe_def2tzvp_nmr` | PBE | hf | def2-TZVP | 37 | 1.25 | `1.317e-06` | `1.826e-06` | **PASS** |
+| `nh3_pbe_def2svp_nmr` | PBE | nh3 | def2-SVP | 29 | 1.49 | `1.316e-06` | `2.440e-06` | **PASS** |
+| `nh3_pbe_def2tzvp_nmr` | PBE | nh3 | def2-TZVP | 49 | 1.82 | `2.537e-06` | `4.623e-06` | **PASS** |
+| `ch4_pbe0_def2svp_nmr` | PBE0 | ch4 | def2-SVP | 34 | 1.73 | `1.070e-06` | `1.070e-06` | **PASS** |
+| `h2o_pbe0_def2svp_nmr` | PBE0 | h2o | def2-SVP | 24 | 1.19 | `1.479e-06` | `2.450e-06` | **PASS** |
+| `ch4_svwn5_def2svp_nmr` | SVWN5 | ch4 | def2-SVP | 34 | 1.51 | `1.075e-06` | `1.075e-06` | **PASS** |
+| `h2o_svwn5_def2svp_nmr` | SVWN5 | h2o | def2-SVP | 24 | 0.51 | `1.443e-07` | `2.405e-07` | **PASS** |
+
+### DFT Triage by Functional, Basis, and Nucleus
+
+| Functional | Completed / Total | Max `\|d_iso\|` (ppm) | Max `\|d_eig\|` (ppm) |
+| :--- | :---: | :---: | :---: |
+| B3LYP | 13 / 14 | `3.882e-06` | `5.639e-06` |
+| BLYP | 2 / 2 | `1.679e-06` | `2.498e-06` |
+| PBE | 13 / 14 | `1.187e-05` | `1.786e-05` |
+| PBE0 | 2 / 2 | `1.479e-06` | `2.450e-06` |
+| SVWN5 | 2 / 2 | `1.075e-06` | `1.075e-06` |
+
+| Nucleus | Atom Count | Max `\|d_iso\|` (ppm) |
+| :--- | :---: | :---: |
+| C | 31 | `4.097e-06` |
+| F | 4 | `3.882e-06` |
+| H | 86 | `7.389e-07` |
+| N | 4 | `2.537e-06` |
+| O | 11 | `1.187e-05` |
+
+| Basis | Completed / Total | Max `\|d_iso\|` (ppm) | Max `\|d_eig\|` (ppm) |
+| :--- | :---: | :---: | :---: |
+| def2-SVP | 20 / 20 | `4.097e-06` | `1.052e-05` |
+| def2-TZVP | 12 / 14 | `1.187e-05` | `1.786e-05` |
+
+### Ranked Hypotheses for Remaining 2 Timeouts (`benzene/def2-TZVP`)
+
+1. **`compute_vxc_giao_b` unscreened per-point loop (primary for both `PBE` and `B3LYP`):** Evaluates all shells at every grid point with 4 `Vec` allocations per point and an $O(N^2)$ AO pair loop (`174k+` points × `222²`). Batching, shell screening, and reusing scratch buffers (matching `ks.rs`) will cut `Vxc^B` by `~10–30×`.
+2. **`shell_quartet_giao_w` (`gb` phase, hybrid `B3LYP` and `RHF`):** Dominates `B3LYP`/`RHF` once `Vxc^B` and `cphf` are fast.
