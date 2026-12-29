@@ -275,30 +275,135 @@ fn print_usage() {
     );
 }
 
-fn cmd_capabilities(args: &[String]) -> Result<()> {
+fn basis_element_range(name: &str) -> &'static str {
+    match name {
+        "STO-3G" => "H-I",
+        "3-21G" => "H-Cs",
+        "4-31G" => "H-Ne",
+        "6-31G" => "H-Zn",
+        "6-31G(d)" | "6-31G(d,p)" | "6-31+G(d)" | "6-31+G(d,p)" | "6-31++G(d,p)" | "6-311G"
+        | "6-311G(d)" | "6-311G(d,p)" | "6-311+G(d,p)" | "6-311++G(d,p)" | "6-311G(2df,2pd)" => {
+            "H-Kr"
+        }
+        "cc-pVDZ" | "aug-cc-pVDZ" | "cc-pVTZ" | "aug-cc-pVTZ" => "H-Kr",
+        "def2-SVP" | "def2-SVPD" | "def2-TZVP" | "def2-TZVPP" | "def2-TZVPD" => "H-Rn",
+        "LANL2DZ" => "H-Pu",
+        _ => "unknown",
+    }
+}
+
+fn build_capabilities_json() -> serde_json::Value {
     let backend = CpuReferenceBackend::detect();
     let caps = backend.capabilities();
     let all_caps = discover_all_capabilities();
-    if args.iter().any(|a| a == "--json") {
-        let info = serde_json::json!({
-            "engine": "OpenQC",
-            "version": env!("CARGO_PKG_VERSION"),
+    let sdftd3 = dispersion::probe_sdftd3();
+    let exp_set: std::collections::BTreeSet<&str> =
+        input_parser::EXPERIMENTAL_METHODS.iter().copied().collect();
+
+    let basis_entries: Vec<serde_json::Value> = basis_sets::supported_builtin_bases()
+        .iter()
+        .map(|name| {
+            serde_json::json!({
+                "name": name,
+                "element_range": basis_element_range(name),
+            })
+        })
+        .collect();
+
+    let functionals = serde_json::json!([
+        { "name": "SVWN5", "source": "builtin", "family": "LDA", "hf_exchange_fraction": 0.0 },
+        { "name": "PBE", "source": "builtin", "family": "GGA", "hf_exchange_fraction": 0.0 },
+        { "name": "BLYP", "source": "builtin", "family": "GGA", "hf_exchange_fraction": 0.0 },
+        { "name": "B3LYP", "source": "builtin", "family": "Hybrid GGA", "hf_exchange_fraction": 0.20 },
+        { "name": "PBE0", "source": "builtin", "family": "Hybrid GGA", "hf_exchange_fraction": 0.25 },
+        { "name": "TPSS", "source": "builtin", "family": "Meta-GGA", "hf_exchange_fraction": 0.0 },
+        { "name": "M06-2X", "source": "builtin", "family": "Hybrid Meta-GGA", "hf_exchange_fraction": 0.54 },
+        { "name": "wB97X-D", "source": "builtin", "family": "RSH GGA (XC only)", "hf_exchange_fraction": 0.222036 },
+    ]);
+
+    let mut features = vec![
+        serde_json::json!({ "name": "SP", "status": "validated", "guard_reason": null }),
+        serde_json::json!({ "name": "Force", "status": "validated", "guard_reason": null }),
+        serde_json::json!({ "name": "Opt", "status": "validated", "guard_reason": null }),
+        serde_json::json!({ "name": "Freq", "status": "validated", "guard_reason": null }),
+        serde_json::json!({ "name": "CPCM", "status": "validated", "guard_reason": null }),
+        serde_json::json!({ "name": "IEFPCM", "status": "validated", "guard_reason": null }),
+        serde_json::json!({ "name": "COSMO", "status": "validated", "guard_reason": null }),
+        serde_json::json!({ "name": "D3BJ", "status": "validated", "guard_reason": if sdftd3.is_some() { serde_json::Value::Null } else { serde_json::json!("s-dftd3 shared library not found") } }),
+        serde_json::json!({ "name": "DFT GIAO NMR", "status": "experimental", "guard_reason": "pending external PySCF RKS validation rows (SVWN5, PBE, BLYP, B3LYP, PBE0)" }),
+        serde_json::json!({ "name": "DFT NMR (meta-GGA / RSH)", "status": "unsupported", "guard_reason": "TPSS, M06-2X, and wB97X-D GIAO NMR are not implemented" }),
+        serde_json::json!({ "name": "Open-shell NMR", "status": "unsupported", "guard_reason": "UHF, ROHF, and UKS NMR are not implemented" }),
+        serde_json::json!({ "name": "SCRF + NMR", "status": "unsupported", "guard_reason": "CPHF solvent response not implemented" }),
+        serde_json::json!({ "name": "SMD gradients", "status": "unsupported", "guard_reason": "analytic electrostatic PCM nuclear derivatives not implemented" }),
+        serde_json::json!({ "name": "D4", "status": "unsupported", "guard_reason": "s-dftd4 runtime backend planned in M3" }),
+        serde_json::json!({ "name": "Density Fitting (RI-J/RI-JK/RI-MP2)", "status": "unsupported", "guard_reason": "planned in M2" }),
+    ];
+    for exp in &exp_set {
+        features.push(serde_json::json!({
+            "name": exp,
+            "status": "experimental",
+            "guard_reason": "in EXPERIMENTAL_METHODS pending full external validation"
+        }));
+    }
+
+    let optional_libraries = serde_json::json!({
+        "s-dftd3": match sdftd3 {
+            Some(info) => serde_json::json!({
+                "status": "available",
+                "license": "LGPL-3.0-or-later",
+                "version": info.version,
+                "path": info.path,
+            }),
+            None => serde_json::json!({
+                "status": "missing",
+                "license": "LGPL-3.0-or-later",
+                "env_var": "OPENQC_DFTD3_LIB",
+            }),
+        },
+        "libxc": {
+            "status": "planned",
+            "license": "MPL-2.0",
+            "env_var": "OPENQC_LIBXC_LIB",
+        },
+        "s-dftd4": {
+            "status": "planned",
+            "license": "LGPL-3.0-or-later",
+            "env_var": "OPENQC_DFTD4_LIB",
+        },
+    });
+
+    serde_json::json!({
+        "engine": "OpenQC",
+        "version": env!("CARGO_PKG_VERSION"),
+        "protocol_version": "1.0",
+        "schema_versions": {
+            "capabilities_schema": 1,
+            "results_schema": 1,
             "protocol_version": "1.0",
-            "methods": ["RHF", "UHF", "ROHF", "HF", "SVWN5", "PBE", "BLYP", "B3LYP", "PBE0", "TPSS", "M06-2X", "wB97X-D", "MP2", "UMP2", "CCSD", "CCSD(T)", "CASSCF", "CIS", "TD-DFT"],
-            "features": ["SP", "Force", "Opt", "Opt=TS", "Opt=QST2", "Opt=QST3", "ModRedundant", "Scan", "IRC", "Freq", "Freq=Raman", "Freq=Anharmonic", "NMR", "Pop=CHELPG", "Pop=MK", "Pop=NBO", "CPCM", "IEFPCM", "COSMO", "SMD", "ECP", "GenECP"],
-            "nmr_status": {
-                "hf_giao": "experimental_pending_promotion",
-                "dft_giao_lda_gga_hybrid": "experimental",
-                "dft_giao_supported_functionals": ["SVWN5", "PBE", "BLYP", "B3LYP", "PBE0"],
-                "dft_giao_unsupported_functionals": ["TPSS", "M06-2X", "wB97X-D"],
-                "open_shell_nmr": "unsupported",
-            },
-            "basis_sets": ["STO-3G", "3-21G", "6-31G", "6-31G(d)", "def2-SVP", "LANL2DZ", "Gen", "GenECP"],
-            "backend": caps,
-            "available_backends": all_caps,
-        });
+        },
+        "methods": ["RHF", "UHF", "ROHF", "HF", "SVWN5", "PBE", "BLYP", "B3LYP", "PBE0", "TPSS", "M06-2X", "wB97X-D", "MP2", "UMP2", "CCSD", "CCSD(T)", "CASSCF", "CIS", "TD-DFT"],
+        "functionals": functionals,
+        "basis_sets": basis_entries,
+        "features": features,
+        "optional_libraries": optional_libraries,
+        "nmr_status": {
+            "hf_giao": "experimental_pending_promotion",
+            "dft_giao_lda_gga_hybrid": "experimental",
+            "dft_giao_supported_functionals": ["SVWN5", "PBE", "BLYP", "B3LYP", "PBE0"],
+            "dft_giao_unsupported_functionals": ["TPSS", "M06-2X", "wB97X-D"],
+            "open_shell_nmr": "unsupported",
+        },
+        "backend": caps,
+        "available_backends": all_caps,
+    })
+}
+
+fn cmd_capabilities(args: &[String]) -> Result<()> {
+    if args.iter().any(|a| a == "--json") {
+        let info = build_capabilities_json();
         println!("{}", serde_json::to_string_pretty(&info).unwrap());
     } else {
+        let all_caps = discover_all_capabilities();
         for c in &all_caps {
             println!(
                 "Backend {:?}: {} | Threads: {} | FP64: {} | VRAM(MiB): {}",
@@ -637,4 +742,55 @@ fn require_arg<'a>(args: &'a [String], idx: usize, flag: &str) -> Result<&'a str
     args.get(idx)
         .map(String::as_str)
         .ok_or_else(|| EngineError::InvalidGeometry(format!("missing value after {flag}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::build_capabilities_json;
+
+    #[test]
+    fn capabilities_json_matches_basis_sets_and_experimental_registry() {
+        let caps = build_capabilities_json();
+        assert_eq!(caps["engine"], "OpenQC");
+        assert_eq!(caps["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(caps["schema_versions"]["capabilities_schema"], 1);
+        assert_eq!(caps["schema_versions"]["results_schema"], 1);
+        assert!(caps["functionals"].as_array().is_some_and(|a| a.len() >= 8));
+        assert!(caps["optional_libraries"]["s-dftd3"]["status"].is_string());
+        assert_eq!(caps["optional_libraries"]["libxc"]["status"], "planned");
+        assert_eq!(caps["optional_libraries"]["s-dftd4"]["status"], "planned");
+        assert_eq!(
+            caps["nmr_status"]["dft_giao_lda_gga_hybrid"],
+            "experimental"
+        );
+
+        let basis_names: BTreeSet<&str> = caps["basis_sets"]
+            .as_array()
+            .expect("basis_sets array")
+            .iter()
+            .map(|e| e["name"].as_str().expect("basis name"))
+            .collect();
+        for &b in basis_sets::supported_builtin_bases() {
+            assert!(
+                basis_names.contains(b),
+                "basis '{b}' missing from capabilities JSON"
+            );
+        }
+
+        let exp_features: BTreeSet<&str> = caps["features"]
+            .as_array()
+            .expect("features array")
+            .iter()
+            .filter(|f| f["status"] == "experimental")
+            .map(|f| f["name"].as_str().expect("feature name"))
+            .collect();
+        for &exp in input_parser::EXPERIMENTAL_METHODS {
+            assert!(
+                exp_features.contains(exp),
+                "EXPERIMENTAL_METHODS entry '{exp}' missing from capabilities JSON"
+            );
+        }
+    }
 }

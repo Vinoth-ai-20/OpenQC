@@ -12,12 +12,15 @@ Both commands emit the exact same JSON object to stdout for host UIs and orchest
 | Field | Description |
 | :--- | :--- |
 | `engine` | Always `"OpenQC"` |
-| `version` | Workspace version (`0.2.N`) |
+| `version` | Workspace version (`X.Y.Z`) |
 | `protocol_version` | RPC / schema protocol version (`"1.0"`) |
+| `schema_versions` | `{ capabilities_schema, results_schema, protocol_version }` |
 | `methods` | Supported electronic-structure methods |
-| `features` | Supported job types and property keywords |
+| `functionals` | Array of `{ name, source, family, hf_exchange_fraction }` |
+| `basis_sets` | Array of `{ name, element_range }` generated from `basis_sets::supported_builtin_bases()` |
+| `features` | Array of `{ name, status, guard_reason }` (`validated`, `experimental`, `unsupported`), synced with `input_parser::EXPERIMENTAL_METHODS` |
+| `optional_libraries` | Live runtime probe status for `s-dftd3`, plus planned `libxc` and `s-dftd4` entries |
 | `nmr_status` | Machine-readable NMR GIAO status (`hf_giao`, `dft_giao_lda_gga_hybrid`, supported/unsupported functionals, `open_shell_nmr`) |
-| `basis_sets` | Highlighted built-in basis sets |
 | `backend` | Active default compute backend capability summary |
 | `available_backends` | All detected compute backends (CPU, optional CUDA) |
 

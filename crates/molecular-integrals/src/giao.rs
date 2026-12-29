@@ -802,8 +802,8 @@ pub fn compute_giao_fock_deriv_exchange(
                                         let p_nl = density_row_major[nu * n + lam];
                                         let p_ml = density_row_major[mu * n + lam];
                                         let p_j = j_fac * p_ls;
-                                        for beta in 0..3 {
-                                            let w = w_blk[beta][idx];
+                                        for (beta, w_b) in w_blk.iter().enumerate() {
+                                            let w = w_b[idx];
                                             let base = beta * n2;
                                             let j_val = p_j * w;
                                             j_acc[base + mu * n + nu] += j_val;
