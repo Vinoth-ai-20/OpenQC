@@ -44,6 +44,11 @@ def next_patch_version(ver: str) -> str:
     return f"{major}.{minor}.{patch + 1}"
 
 
+def next_minor_version(ver: str) -> str:
+    major, minor, _ = parse_version(ver)
+    return f"{major}.{minor + 1}.0"
+
+
 def find_workspace_version(cargo_toml: str) -> str:
     m = WORKSPACE_VERSION_RE.search(cargo_toml)
     if not m:
@@ -81,7 +86,7 @@ def update_changelog(content: str, new_ver: str, note: str, section: str, date_s
     return content.rstrip() + "\n\n" + entry
 
 
-def compute_updates(root: Path, note: str, section: str = "Changed", date_str: str | None = None, target_ver: str | None = None) -> tuple[str, str, list[tuple[Path, str]]]:
+def compute_updates(root: Path, note: str, section: str = "Changed", date_str: str | None = None, target_ver: str | None = None, bump_minor: bool = False) -> tuple[str, str, list[tuple[Path, str]]]:
     if date_str is None:
         date_str = dt.date.today().isoformat()
     cargo_path = root / "Cargo.toml"
@@ -90,6 +95,8 @@ def compute_updates(root: Path, note: str, section: str = "Changed", date_str: s
     if target_ver is not None:
         parse_version(target_ver)
         new_ver = target_ver
+    elif bump_minor:
+        new_ver = next_minor_version(old_ver)
     else:
         new_ver = next_patch_version(old_ver)
 
@@ -150,17 +157,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--section",
         default="Changed",
-        choices=["Added", "Changed", "Fixed"],
+        choices=["Added", "Changed", "Fixed", "Breaking"],
         help="CHANGELOG subsection heading.",
     )
     parser.add_argument("--date", default=None, help="Override ISO date (YYYY-MM-DD).")
-    parser.add_argument("--to", default=None, help="Explicit target X.Y.Z version (overrides patch increment).")
+    parser.add_argument("--minor", action="store_true", help="Bump minor version (X.Y.Z -> X.(Y+1).0).")
+    parser.add_argument("--to", default=None, help="Explicit target X.Y.Z version (overrides patch/minor increment).")
     parser.add_argument("--dry-run", action="store_true", help="Print changes without writing.")
     parser.add_argument("--skip-cargo-lock", action="store_true", help="Skip cargo check --offline.")
     parser.add_argument("--root", type=Path, default=ROOT, help="Repository root.")
     args = parser.parse_args(argv)
 
-    old_ver, new_ver, updates = compute_updates(args.root, args.note, args.section, args.date, args.to)
+    old_ver, new_ver, updates = compute_updates(args.root, args.note, args.section, args.date, args.to, args.minor)
     print(f"Version bump: {old_ver} -> {new_ver} ({len(updates)} file(s) to update)")
     for path, _ in updates:
         rel = path.relative_to(args.root)

@@ -4,13 +4,17 @@ This document defines the standing engineering rules (`S1`–`S4`) that govern a
 
 ## Program Rules
 
-- Follow the staged plans in `docs/ROADMAP_COVERAGE.md` and `docs/NMR_DESIGN.md` in order; record progress and remaining items in `docs/WORKLOG.md` at the end of every milestone.
+- Follow the milestone plan in [PROGRAM.md](PROGRAM.md), [ROADMAP_COVERAGE.md](ROADMAP_COVERAGE.md), and [NMR_DESIGN.md](NMR_DESIGN.md) in order; record progress and remaining items in [WORKLOG.md](WORKLOG.md) at the end of every milestone.
+- Breaking changes are allowed: the first breaking commit bumps to `0.3.0` (`python scripts/bump_version.py --minor`), subsequent commits bump the patch, `CHANGELOG.md` includes a `### Breaking` section with migration notes, and results schema `1` stays available via `--results-schema 1`.
+- Every milestone ends green (`fmt`, `clippy -D warnings`, workspace tests, validation runner, release builds of `openqc` and `openqc-gui`, and all check scripts).
+- Unfinished code stays behind a Cargo feature flag or environment switch.
 - Stop cleanly at the end of a milestone (or when budget runs out) with `docs/WORKLOG.md` updated so the next session can continue without guesswork.
 - Never loosen a tolerance or edit a committed reference JSON to make a row pass.
 - Never make unrequested numerical changes during validation or triage steps.
 - Never label an approximation or unvalidated method as validated; keep unvalidated features in `EXPERIMENTAL_METHODS` until external reference rows pass and are promoted through `validation-runner --promote`.
+- Reference values come only from open-source programs. Optional LGPL/MPL libraries (`s-dftd3`, `s-dftd4`, `libxc`) are loaded at runtime from the user's installation and are never linked or shipped.
 - All new validation properties must reject missing, empty, non-finite, or length-mismatched values as errors (never fold to zero) and include unit tests using fabricated inputs.
-- Commit locally with `[v0.2.N]` after bumping the version via `scripts/bump_version.py`; never push or tag automatically.
+- Commit locally with `[vX.Y.Z]` after bumping the version via `scripts/bump_version.py`; never push or tag automatically.
 
 ## Standing Rules
 
