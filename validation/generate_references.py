@@ -980,6 +980,47 @@ def main(argv: list[str] | None = None) -> int:
 
                 return orig_cphf_solve(_fvind_pad3, mo_energy, mo_occ, h1, s1, *args, **kwargs)
 
+            # Work around pyscf/properties#7: get_vxc_giao passes a blksize that may not be
+            # a multiple of numint.BLKSIZE, tripping `assert blksize % BLKSIZE == 0` in PySCF 2.15+.
+            orig_block_loop = None
+            pyscf_numint = None
+            if is_dft:
+                from pyscf.dft import numint as pyscf_numint
+
+                blk_align = int(getattr(pyscf_numint, "BLKSIZE", getattr(dft.gen_grid, "BLKSIZE", 56)))
+                orig_block_loop = pyscf_numint.NumInt.block_loop
+
+                def _block_loop_aligned(
+                    self_ni,
+                    mol_arg,
+                    grids_arg,
+                    nao=None,
+                    deriv=0,
+                    max_memory=2000,
+                    non0tab=None,
+                    blksize=None,
+                    buf=None,
+                    *args,
+                    **kwargs,
+                ):
+                    if blksize is not None and int(blksize) % blk_align != 0:
+                        blksize = max(blk_align, (int(blksize) // blk_align) * blk_align)
+                    return orig_block_loop(
+                        self_ni,
+                        mol_arg,
+                        grids_arg,
+                        nao,
+                        deriv,
+                        max_memory,
+                        non0tab,
+                        blksize,
+                        buf,
+                        *args,
+                        **kwargs,
+                    )
+
+                pyscf_numint.NumInt.block_loop = _block_loop_aligned
+
             pyscf_nmr_rhf.cphf.solve = _cphf_solve_pad3
             if orig_rks_cphf_solve is not None:
                 orig_rks_cphf_solve.solve = _cphf_solve_pad3
@@ -989,6 +1030,8 @@ def main(argv: list[str] | None = None) -> int:
                 pyscf_nmr_rhf.cphf.solve = orig_cphf_solve
                 if orig_rks_cphf_solve is not None and orig_rks_solve is not None:
                     orig_rks_cphf_solve.solve = orig_rks_solve
+                if pyscf_numint is not None and orig_block_loop is not None:
+                    pyscf_numint.NumInt.block_loop = orig_block_loop
             iso = np.einsum("aii->a", tensors) / 3.0
             sym_t = 0.5 * (tensors + np.swapaxes(tensors, 1, 2))
             eigs = np.linalg.eigvalsh(sym_t)
