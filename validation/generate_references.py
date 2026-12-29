@@ -939,10 +939,41 @@ def main(argv: list[str] | None = None) -> int:
             extra["optimized_molecule"] = mol_spec
         elif prop == "nmr_iso_ppm":
             from pyscf.prop import nmr as pyscf_nmr
+            from pyscf.prop.nmr import rhf as pyscf_nmr_rhf
 
+            # Work around PySCF #3077 in pyscf-properties 0.1.0: `vind` hardcodes
+            # `mo1.reshape(3, nmo, nocc)` even when `lib.krylov` passes fewer than 3
+            # vectors (e.g. 2 * 19 * 5 = 190 for H2O/6-31G(d)). Since the magnetic
+            # CPHF operator is linear and decoupled across the 3 field components,
+            # padding any smaller batch with zeros to 3 vectors and slicing back is exact.
             nmr_obj = pyscf_nmr.RHF(mf)
             nmr_obj.verbose = 0
-            tensors = np.asarray(nmr_obj.kernel(), dtype=float)
+            orig_cphf_solve = pyscf_nmr_rhf.cphf.solve
+
+            def _cphf_solve_pad3(fvind, mo_energy, mo_occ, h1, s1=None, *args, **kwargs):
+                nmo = int(mo_energy.shape[0])
+                nocc = int(np.count_nonzero(mo_occ > 0))
+                block_size = nmo * nocc
+
+                def _fvind_pad3(mo1):
+                    arr = np.asarray(mo1)
+                    if arr.size % block_size != 0:
+                        return fvind(mo1)
+                    nvec = arr.size // block_size
+                    if 0 < nvec < 3:
+                        padded = np.zeros((3, block_size), dtype=arr.dtype)
+                        padded[:nvec] = arr.reshape(nvec, block_size)
+                        out = np.asarray(fvind(padded.reshape(3, nmo, nocc)))
+                        return out.reshape(3, block_size)[:nvec].reshape(arr.shape)
+                    return fvind(mo1)
+
+                return orig_cphf_solve(_fvind_pad3, mo_energy, mo_occ, h1, s1, *args, **kwargs)
+
+            pyscf_nmr_rhf.cphf.solve = _cphf_solve_pad3
+            try:
+                tensors = np.asarray(nmr_obj.kernel(), dtype=float)
+            finally:
+                pyscf_nmr_rhf.cphf.solve = orig_cphf_solve
             iso = np.einsum("aii->a", tensors) / 3.0
             ref_val = [float(v) for v in iso]
             extra["tensors_ppm"] = tensors.tolist()

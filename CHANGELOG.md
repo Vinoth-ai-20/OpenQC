@@ -24,6 +24,12 @@
 - Pure-Rust electronic structure engine: RHF, UHF, ROHF, Kohn-Sham DFT (SVWN5, PBE, BLYP, B3LYP, B3LYP5, PBE0, TPSS, M06-2X, wB97X-D), MP2, UMP2, CCSD, CIS, TD-DFT, C-PCM / IEF-PCM / COSMO, analytical gradients, trust-radius BFGS / ML-Kriging optimization, harmonic frequencies, and optional CUDA FP64 DGEMM acceleration.
 - Streaming `.log` writer, atomic `.fchk` / `.ochk` checkpoints, non-blocking JSON-RPC 2.0 daemon, OS signal cancellation, hardware execution telemetry, and experimental-method containment banners.
 
+## [0.2.49] - 2026-12-29
+
+### Fixed
+
+- Work around PySCF #3077 reshape(3,nmo,nocc) bug in pyscf-properties 0.1.0 NMR reference generator
+
 ## [0.2.48] - 2026-12-28
 
 ### Added
