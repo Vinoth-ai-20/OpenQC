@@ -27,7 +27,8 @@ From the committed `validation/reference/` JSONs (B3LYP/6-31G(d), UltraFine `(99
 ## Validation Matrix Alignment
 
 - `h2o_b3lyp_d3bj_grad` and `benzene_b3lyp_d3bj_grad` were previously marked `grid_response = "matched"`, causing `generate_references.py` to set `g_mod.grid_response = True` while all other DFT gradient rows used `False`.
-- As of `v0.2.42`, `generate_references.py` sets `g_mod.grid_response = (row["grid_response"] == "matched")`, and both D3 gradient rows use `grid_response = "none"` to match OpenQC and `h2o_b3lyp_631gd_grad`. No tolerance was changed.
+- As of `v0.2.42`, `generate_references.py` sets `g_mod.grid_response = (row["grid_response"] == "matched")`.
+- Because PySCF's `grid_response = False` DFT gradient on `H2O/B3LYP/6-31G(d)` carries a non-zero translational-sum residual of `+7.170e-7 Eh/bohr`, it **cannot validate total D3 gradients at `1e-7 Eh/bohr`**. As of **P1**, `h2o_b3lyp_d3bj_grad` is replaced by `h2o_b3lyp_d3bj_disp_grad` (plus `benzene_b3lyp_d3bj_disp_grad`), comparing `OpenQC D3 gradient - OpenQC plain gradient` directly against the `dftd3-python` gradient at `1e-9 Eh/bohr`, while keeping the plain B3LYP gradient rows. No tolerance was changed.
 
 ## Design Note: Implementing Becke-Weight Derivatives
 

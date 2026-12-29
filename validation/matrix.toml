@@ -1659,24 +1659,44 @@ status = "validated"
 notes = "validated against PySCF 2.15.1 / dftd3-python 1.7.0; measured diff=5.969e-13 <= tol=1.0e-8 (2026-12-26)"
 
 [[row]]
-id = "h2o_b3lyp_d3bj_grad"
+id = "h2o_b3lyp_d3bj_disp_grad"
 feature = "D3BJ"
 method = "B3LYP"
 basis = "6-31G(d)"
 convention = "cartesian"
 molecule = "h2o"
-property = "gradient_max_ha_bohr"
+property = "dispersion_grad_max_ha_bohr"
 speed = "fast"
 registry_key = "D3BJ"
 scf_tol = 1e-11
 eri_tol = 1e-12
 grid_kind = "same_grid"
 grid_response = "none"
-reference_program = "PySCF+dftd3"
+reference_program = "dftd3-python"
 reference_version = "pending"
-tolerance = 1e-7
+tolerance = 1e-9
 status = "pending_ref"
-notes = "Combined B3LYP-D3(BJ) nuclear gradient"
+notes = "D3(BJ) dispersion gradient contribution (OpenQC D3 - OpenQC plain vs dftd3-python; replaces h2o_b3lyp_d3bj_grad because PySCF grid_response=False has ~7e-7 translational residual)"
+
+[[row]]
+id = "benzene_b3lyp_d3bj_disp_grad"
+feature = "D3BJ"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "benzene"
+property = "dispersion_grad_max_ha_bohr"
+speed = "slow"
+registry_key = "D3BJ"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "dftd3-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "D3(BJ) dispersion gradient contribution (OpenQC D3 - OpenQC plain vs dftd3-python)"
 
 [[row]]
 id = "benzene_b3lyp_d3bj_grad"

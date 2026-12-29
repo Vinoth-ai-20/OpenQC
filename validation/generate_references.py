@@ -672,7 +672,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Generated ECP diag reference: {rid} (nelec={pmol.nelectron}, nbas={pmol.nao_nr()})")
             continue
 
-        if prop == "dispersion_ha":
+        if prop in ("dispersion_ha", "dispersion_grad_max_ha_bohr"):
             from dftd3.interface import (
                 DispersionModel,
                 RationalDampingParam,
@@ -690,12 +690,16 @@ def main(argv: list[str] | None = None) -> int:
                 param = RationalDampingParam(method=method_l, atm=use_atm)
             model = DispersionModel(numbers, positions_bohr)
             res = model.get_dispersion(param, grad=True)
-            ref_val = float(res["energy"])
+            if prop == "dispersion_grad_max_ha_bohr":
+                ref_val = res["gradient"].tolist()
+            else:
+                ref_val = float(res["energy"])
             payload = {
                 "id": rid,
                 "property": prop,
                 "reference_value": ref_val,
                 "dispersion_gradient_ha_bohr": res["gradient"].tolist(),
+                "dispersion_energy_ha": float(res["energy"]),
                 "damping": row["feature"],
                 "atm": use_atm,
                 "pyscf_version": pyscf.__version__,
@@ -705,7 +709,7 @@ def main(argv: list[str] | None = None) -> int:
                 "script_sha256": script_sha256,
             }
             (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-            print(f"Generated D3 reference: {rid} -> {ref_val}")
+            print(f"Generated D3 reference: {rid} -> {prop}")
             continue
 
         if row.get("reference_program") == "PySCF-PCM":

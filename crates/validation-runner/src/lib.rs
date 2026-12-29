@@ -245,7 +245,7 @@ fn build_gjf(row: &MatrixRow, mol: &MoleculeDef) -> String {
         "6D 10F"
     };
     let job_kw = match row.property.as_str() {
-        "gradient_max_ha_bohr" => " Force",
+        "gradient_max_ha_bohr" | "dispersion_grad_max_ha_bohr" => " Force",
         "freq_cm1" => " Freq",
         "nmr_iso_ppm" => " NMR",
         _ => "",
@@ -297,6 +297,62 @@ pub fn compare_property(
     json_payload: &serde_json::Value,
 ) -> Result<(f64, String, String), String> {
     match property {
+        "dispersion_grad_max_ha_bohr" => {
+            let r_rows = ref_val.as_array().ok_or_else(|| {
+                "missing or non-numeric reference dispersion_grad_max_ha_bohr".to_string()
+            })?;
+            if r_rows.is_empty() {
+                return Err("empty reference dispersion_grad_max_ha_bohr array".to_string());
+            }
+            let a_rows = json_payload
+                .get("dispersion_gradient_ha_per_bohr")
+                .and_then(serde_json::Value::as_array)
+                .ok_or_else(|| {
+                    "missing OpenQC dispersion_gradient_ha_per_bohr array".to_string()
+                })?;
+            if a_rows.len() != r_rows.len() {
+                return Err(format!(
+                    "dispersion gradient atom count mismatch: OpenQC {} vs reference {}",
+                    a_rows.len(),
+                    r_rows.len()
+                ));
+            }
+            let mut max_d = 0.0_f64;
+            let mut max_r = 0.0_f64;
+            let mut max_a = 0.0_f64;
+            for (atom_idx, (rv, av)) in r_rows.iter().zip(a_rows.iter()).enumerate() {
+                let r_xyz = rv
+                    .as_array()
+                    .ok_or_else(|| format!("non-array reference grad row at atom {atom_idx}"))?;
+                let a_xyz = av
+                    .as_array()
+                    .ok_or_else(|| format!("non-array OpenQC grad row at atom {atom_idx}"))?;
+                if r_xyz.len() != 3 || a_xyz.len() != 3 {
+                    return Err(format!(
+                        "dispersion gradient row length mismatch at atom {atom_idx}: {} vs {}",
+                        a_xyz.len(),
+                        r_xyz.len()
+                    ));
+                }
+                for c in 0..3 {
+                    let r_v = r_xyz[c].as_f64().ok_or_else(|| {
+                        format!("non-numeric reference grad component ({atom_idx}, {c})")
+                    })?;
+                    let a_v = a_xyz[c].as_f64().ok_or_else(|| {
+                        format!("non-numeric OpenQC grad component ({atom_idx}, {c})")
+                    })?;
+                    if !r_v.is_finite() || !a_v.is_finite() {
+                        return Err(format!(
+                            "non-finite dispersion grad component ({atom_idx}, {c})"
+                        ));
+                    }
+                    max_r = max_r.max(r_v.abs());
+                    max_a = max_a.max(a_v.abs());
+                    max_d = max_d.max((a_v - r_v).abs());
+                }
+            }
+            Ok((max_d, format!("{max_r:.10}"), format!("{max_a:.10}")))
+        }
         "dispersion_ha" => {
             let r = ref_val
                 .as_f64()
@@ -741,58 +797,139 @@ pub fn evaluate_row(
     let mut deck = parse_gjf(&gjf).expect("matrix row GJF must parse");
     deck.scf_config.energy_tol = row.scf_tol;
     deck.scf_config.eri_threshold = row.eri_tol;
-    let (total_energy_ha, json_payload) =
-        if row.property == "ecp_diag" || row.property == "ecp_params" {
-            let ch_filter: Option<&[i32]> = match row.grid_kind.as_str() {
-                "ecp_local" => Some(&[-1]),
-                "ecp_local_s" => Some(&[-1, 0]),
-                "ecp_local_sp" => Some(&[-1, 0, 1]),
-                _ => None,
-            };
-            match job_runner::export_ecp_diag_json_with_channels(&deck, ch_filter).and_then(|s| {
-                serde_json::from_str(&s).map_err(|e| quantum_types::EngineError::Io(e.to_string()))
-            }) {
-                Ok(v) => (0.0, v),
-                Err(e) => {
-                    return RowResult {
-                        row: row.clone(),
-                        outcome: RowOutcome::Error,
-                        reference_summary: "-".into(),
-                        actual_summary: format!("ERROR: {e}"),
-                        abs_diff: None,
-                        ref_version: ref_data.pyscf_version,
-                    };
-                }
+    let (total_energy_ha, json_payload) = if row.property == "ecp_diag"
+        || row.property == "ecp_params"
+    {
+        let ch_filter: Option<&[i32]> = match row.grid_kind.as_str() {
+            "ecp_local" => Some(&[-1]),
+            "ecp_local_s" => Some(&[-1, 0]),
+            "ecp_local_sp" => Some(&[-1, 0, 1]),
+            _ => None,
+        };
+        match job_runner::export_ecp_diag_json_with_channels(&deck, ch_filter).and_then(|s| {
+            serde_json::from_str(&s).map_err(|e| quantum_types::EngineError::Io(e.to_string()))
+        }) {
+            Ok(v) => (0.0, v),
+            Err(e) => {
+                return RowResult {
+                    row: row.clone(),
+                    outcome: RowOutcome::Error,
+                    reference_summary: "-".into(),
+                    actual_summary: format!("ERROR: {e}"),
+                    abs_diff: None,
+                    ref_version: ref_data.pyscf_version,
+                };
             }
-        } else {
-            let backend = CpuReferenceBackend::detect();
-            match execute_deck(&deck, &backend, None, &mut |_| {}) {
-                Ok(r) => (r.total_energy_ha, r.json_payload),
-                Err(quantum_types::EngineError::UnsupportedFeature(msg))
-                    if deck.empirical_dispersion_d3bj
-                        && msg.contains("s-dftd3 shared library not found") =>
-                {
-                    return RowResult {
-                        row: row.clone(),
-                        outcome: RowOutcome::PendingReference,
-                        reference_summary: "-".into(),
-                        actual_summary: "SKIPPED: s-dftd3 not installed".into(),
-                        abs_diff: None,
-                        ref_version: ref_data.pyscf_version,
-                    };
-                }
-                Err(e) => {
-                    return RowResult {
-                        row: row.clone(),
-                        outcome: RowOutcome::Error,
-                        reference_summary: "-".into(),
-                        actual_summary: format!("ERROR: {e}"),
-                        abs_diff: None,
-                        ref_version: ref_data.pyscf_version,
-                    };
-                }
+        }
+    } else if row.property == "dispersion_grad_max_ha_bohr" {
+        let backend = CpuReferenceBackend::detect();
+        let d3_res = match execute_deck(&deck, &backend, None, &mut |_| {}) {
+            Ok(r) => r,
+            Err(quantum_types::EngineError::UnsupportedFeature(msg))
+                if deck.empirical_dispersion_d3bj
+                    && msg.contains("s-dftd3 shared library not found") =>
+            {
+                return RowResult {
+                    row: row.clone(),
+                    outcome: RowOutcome::PendingReference,
+                    reference_summary: "-".into(),
+                    actual_summary: "SKIPPED: s-dftd3 not installed".into(),
+                    abs_diff: None,
+                    ref_version: ref_data.pyscf_version,
+                };
+            }
+            Err(e) => {
+                return RowResult {
+                    row: row.clone(),
+                    outcome: RowOutcome::Error,
+                    reference_summary: "-".into(),
+                    actual_summary: format!("ERROR: {e}"),
+                    abs_diff: None,
+                    ref_version: ref_data.pyscf_version,
+                };
             }
         };
+        let mut plain_deck = deck.clone();
+        plain_deck.empirical_dispersion_d3bj = false;
+        plain_deck.dispersion_scheme = None;
+        let plain_res = match execute_deck(&plain_deck, &backend, None, &mut |_| {}) {
+            Ok(r) => r,
+            Err(e) => {
+                return RowResult {
+                    row: row.clone(),
+                    outcome: RowOutcome::Error,
+                    reference_summary: "-".into(),
+                    actual_summary: format!("ERROR (plain): {e}"),
+                    abs_diff: None,
+                    ref_version: ref_data.pyscf_version,
+                };
+            }
+        };
+        let g_d3 = d3_res
+            .json_payload
+            .get("gradient")
+            .and_then(|g| g.get("gradient_ha_per_bohr"))
+            .and_then(serde_json::Value::as_array);
+        let g_plain = plain_res
+            .json_payload
+            .get("gradient")
+            .and_then(|g| g.get("gradient_ha_per_bohr"))
+            .and_then(serde_json::Value::as_array);
+        let mut payload = d3_res.json_payload.clone();
+        if let (Some(ad), Some(ap)) = (g_d3, g_plain)
+            && ad.len() == ap.len()
+        {
+            let mut diff_rows = Vec::with_capacity(ad.len());
+            for (rd, rp) in ad.iter().zip(ap.iter()) {
+                if let (Some(xd), Some(xp)) = (rd.as_array(), rp.as_array())
+                    && xd.len() == 3
+                    && xp.len() == 3
+                {
+                    let mut xyz = Vec::with_capacity(3);
+                    for c in 0..3 {
+                        if let (Some(vd), Some(vp)) = (xd[c].as_f64(), xp[c].as_f64()) {
+                            xyz.push(serde_json::json!(vd - vp));
+                        }
+                    }
+                    if xyz.len() == 3 {
+                        diff_rows.push(serde_json::Value::Array(xyz));
+                    }
+                }
+            }
+            if diff_rows.len() == ad.len() {
+                payload["dispersion_gradient_ha_per_bohr"] = serde_json::Value::Array(diff_rows);
+            }
+        }
+        (d3_res.total_energy_ha, payload)
+    } else {
+        let backend = CpuReferenceBackend::detect();
+        match execute_deck(&deck, &backend, None, &mut |_| {}) {
+            Ok(r) => (r.total_energy_ha, r.json_payload),
+            Err(quantum_types::EngineError::UnsupportedFeature(msg))
+                if deck.empirical_dispersion_d3bj
+                    && msg.contains("s-dftd3 shared library not found") =>
+            {
+                return RowResult {
+                    row: row.clone(),
+                    outcome: RowOutcome::PendingReference,
+                    reference_summary: "-".into(),
+                    actual_summary: "SKIPPED: s-dftd3 not installed".into(),
+                    abs_diff: None,
+                    ref_version: ref_data.pyscf_version,
+                };
+            }
+            Err(e) => {
+                return RowResult {
+                    row: row.clone(),
+                    outcome: RowOutcome::Error,
+                    reference_summary: "-".into(),
+                    actual_summary: format!("ERROR: {e}"),
+                    abs_diff: None,
+                    ref_version: ref_data.pyscf_version,
+                };
+            }
+        }
+    };
 
     if let Some(ref_nao) = ref_data.pyscf_nao
         && let Some(act_nao) = json_payload
@@ -1491,5 +1628,49 @@ mod tests {
             }
         });
         assert!(compare_property("nmr_iso_ppm", &ref_ok, 0.0, &null_val).is_err());
+    }
+
+    #[test]
+    fn compare_property_dispersion_grad_rejects_bad_inputs_and_computes_max_diff() {
+        let ref_g = serde_json::json!([[0.0, 0.0, -2.0e-6], [0.0, 1.0e-6, 1.0e-6],]);
+        let good = serde_json::json!({
+            "dispersion_gradient_ha_per_bohr": [
+                [0.0, 0.0, -2.0e-6 + 5.0e-11],
+                [0.0, 1.0e-6, 1.0e-6],
+            ]
+        });
+        let (diff, _, _) =
+            compare_property("dispersion_grad_max_ha_bohr", &ref_g, 0.0, &good).unwrap();
+        assert!((diff - 5.0e-11).abs() < 1.0e-15);
+
+        assert!(
+            compare_property(
+                "dispersion_grad_max_ha_bohr",
+                &ref_g,
+                0.0,
+                &serde_json::json!({})
+            )
+            .is_err()
+        );
+        assert!(
+            compare_property(
+                "dispersion_grad_max_ha_bohr",
+                &serde_json::json!([]),
+                0.0,
+                &good
+            )
+            .is_err()
+        );
+        let short = serde_json::json!({
+            "dispersion_gradient_ha_per_bohr": [[0.0, 0.0, -2.0e-6]]
+        });
+        assert!(compare_property("dispersion_grad_max_ha_bohr", &ref_g, 0.0, &short).is_err());
+        let bad_val = serde_json::json!({
+            "dispersion_gradient_ha_per_bohr": [
+                [0.0, null, -2.0e-6],
+                [0.0, 1.0e-6, 1.0e-6],
+            ]
+        });
+        assert!(compare_property("dispersion_grad_max_ha_bohr", &ref_g, 0.0, &bad_val).is_err());
     }
 }
