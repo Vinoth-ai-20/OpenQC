@@ -441,6 +441,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="List all jobs from validation/matrix.toml without importing PySCF/Psi4/NumPy.",
     )
+    parser.add_argument(
+        "--only-missing",
+        action="store_true",
+        help="Skip XC point tables and any row whose reference JSON already exists.",
+    )
     args = parser.parse_args(argv)
 
     matrix = tomllib.loads((VALIDATION_DIR / "matrix.toml").read_text(encoding="utf-8"))
@@ -478,11 +483,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     (VALIDATION_DIR / "VERSIONS.txt").write_text(versions_txt, encoding="utf-8")
 
-    generate_xc_point_tables(script_sha256, psi4_ver)
+    if not args.only_missing:
+        generate_xc_point_tables(script_sha256, psi4_ver)
 
     opt_h2o_cache: dict | None = None
     for row in matrix["row"]:
         rid = row["id"]
+        if args.only_missing and (REF_DIR / f"{rid}.json").exists():
+            continue
         mol_key = row["molecule"]
         if mol_key == "h2o_opt_pyscf":
             if opt_h2o_cache is None:
@@ -716,6 +724,13 @@ def main(argv: list[str] | None = None) -> int:
             feat = row["feature"]
             is_dft = method not in ("RHF", "UHF", "ROHF", "MP2", "UMP2")
             aux_name = "def2-svp-rifit" if feat == "RI-MP2" else "def2-universal-jkfit"
+            symbols = [a[0] for a in mol_spec["atoms"]]
+            aux_dict, _ = _load_bse_for_pyscf_impl(
+                aux_name,
+                symbols,
+                BSE_DIR / "auxiliary",
+                {aux_name: f"{aux_name}.json"},
+            )
             if feat == "RI-MP2":
                 mf = scf.RHF(pmol)
                 mf.conv_tol = 1e-12
@@ -723,7 +738,7 @@ def main(argv: list[str] | None = None) -> int:
                 mf.direct_scf_tol = 1e-14
                 mf.kernel()
                 assert mf.converged, f"PySCF RHF failed for DF-MP2 row {rid}"
-                mp2_obj = mp.DFMP2(mf, auxbasis=aux_name)
+                mp2_obj = mp.MP2(mf).density_fit(auxbasis=aux_dict)
                 mp2_obj.kernel()
                 ref_val = float(mf.e_tot + mp2_obj.e_corr)
                 extra = {
@@ -733,12 +748,23 @@ def main(argv: list[str] | None = None) -> int:
                     "mp2_corr_energy_ha": float(mp2_obj.e_corr),
                 }
             elif is_dft:
-                mf = dft.RKS(pmol).density_fit(auxbasis=aux_name)
+                mf = dft.RKS(pmol).density_fit(auxbasis=aux_dict)
                 mf.xc = PYSCF_XC_MAP[method]
-                mf.grids.atom_grid = (99, 590)
-                mf.grids.prune = None
-                mf.grids.becke_scheme = dft.gen_grid.original_becke
-                mf.grids.build()
+                if grid_kind in ("same_grid", "coarse_same_grid"):
+                    grid_kw = "Coarse" if grid_kind == "coarse_same_grid" else "UltraFine"
+                    exported = export_openqc_grid(mol_spec, row["basis"], method, grid_kw=grid_kw)
+                    if exported is not None:
+                        mf.grids.coords, mf.grids.weights = exported
+                    else:
+                        mf.grids.atom_grid = (99, 590)
+                        mf.grids.prune = None
+                        mf.grids.becke_scheme = dft.gen_grid.original_becke
+                        mf.grids.build()
+                else:
+                    mf.grids.atom_grid = (99, 590)
+                    mf.grids.prune = None
+                    mf.grids.becke_scheme = dft.gen_grid.original_becke
+                    mf.grids.build()
                 mf.conv_tol = 1e-12
                 mf.conv_tol_grad = 1e-9
                 mf.direct_scf_tol = 1e-14
@@ -750,7 +776,7 @@ def main(argv: list[str] | None = None) -> int:
                     "pyscf_grid": {"atom_grid": [99, 590], "prune": None, "becke_scheme": "original_becke"},
                 }
             else:
-                mf = scf.RHF(pmol).density_fit(auxbasis=aux_name)
+                mf = scf.RHF(pmol).density_fit(auxbasis=aux_dict)
                 mf.conv_tol = 1e-12
                 mf.conv_tol_grad = 1e-9
                 mf.direct_scf_tol = 1e-14

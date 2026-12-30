@@ -2,6 +2,12 @@ name: Regenerate Validation References
 
 on:
   workflow_dispatch:
+    inputs:
+      only_missing:
+        description: "Generate only rows missing from validation/reference/ (skip existing JSONs and XC tables)"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -45,7 +51,7 @@ jobs:
         shell: bash -el {0}
         run: |
           set -o pipefail
-          python validation/generate_references.py 2>&1 | tee validation/generate_references.log
+          python validation/generate_references.py ${{ inputs.only_missing && '--only-missing' || '' }} 2>&1 | tee validation/generate_references.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
