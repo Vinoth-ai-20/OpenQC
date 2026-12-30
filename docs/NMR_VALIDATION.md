@@ -23,6 +23,20 @@ After adding `InCoreEriCache::contract_k_antisym_batch` (`rayon`, 8-fold unique 
 - `benzene_rhf_def2svp_nmr`: `>180 s` → `43.95 s` → **`13.89 s` (`11.54 s` NMR, `5.934e-7 ppm`)**.
 - Remaining `2/28` rows (`benzene_rhf_def2tzvp_nmr`, `benzene_rhf_ccpvtz_nmr`) exceed 600 s because `shell_quartet_giao_w` (`gb`, now 94–99% of runtime) is unoptimized. `HF GIAO NMR` remains in `EXPERIMENTAL_METHODS` until all 28 rows pass via `validation-runner -- --slow --promote`.
 
+## Optimization & Completion Update (`v0.2.62`)
+
+With batched `compute_vxc_giao_b` (`crates/dft-core/src/nmr_giao.rs`, dense `0..n_act` active-AO indexing, upper-triangle antisymmetric accumulation), precomputed `GiaoBraPair`/`GiaoKetPair` Hermite tables + thread-local `GiaoScratch` (`crates/molecular-integrals/src/giao.rs`), and dynamic host-RAM ERI cache budgeting in `crates/scf-core/src/nmr.rs` (replacing the hardcoded 2 GiB cap):
+
+- **`28/28` HF GIAO NMR rows pass** (`HF GIAO NMR` promoted out of `EXPERIMENTAL_METHODS`).
+- **`34/34` closed-shell DFT GIAO NMR rows pass** (`SVWN5`, `PBE`, `BLYP`, `B3LYP`, `PBE0`).
+
+| Row ID | `n` | Cache | CPHF iters | `1e` (s) | `dia_pso` (s) | `gb` (s) | `cache_build` (s) | `cphf` (s) | `asm` (s) | NMR Total (s) | Job Total (s) | Max `\|diff\|` (ppm) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `benzene_rhf_def2tzvp_nmr` | 222 | `true` | `[10, 10, 8]` | 0.136 | 1.739 | 30.762 | 21.504 | 12.622 | 0.011 | 66.775 | 92.63 | `1.109e-6` |
+| `benzene_rhf_ccpvtz_nmr` | 264 | `true` | `[10, 10, 8]` | 0.794 | 8.461 | 125.598 | 53.248 | 24.598 | 0.017 | 212.716 | 274.43 | `5.510e-7` |
+| `benzene_b3lyp_def2tzvp_nmr` | 222 | `true` | `[6, 6, 5]` | 0.155 | 1.730 | 32.518 | 24.296 | 9.024 | 0.010 | 67.733 | 135.15 | `7.280e-6` |
+| `benzene_pbe_def2tzvp_nmr` | 222 | `false` | `[1, 1, 1]` | 0.227 | 2.165 | 33.253 | 0.037 | 0.017 | 0.011 | 35.709 | 99.28 | `2.788e-5` |
+
 ## Summary by Status
 
 | Status | Count | Notes |

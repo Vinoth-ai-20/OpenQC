@@ -25,7 +25,7 @@ Tracked per [PROGRAM.md](PROGRAM.md):
 | `QZ` basis sets | 1–2 weeks | Depends on `g` functions for `cc-pVQZ`/`def2-QZVP` |
 | Analytic solvent (PCM/SwiG) nuclear gradients | 2–3 weeks | Cavity-area and switching-function derivatives (`docs/SOLVATION_AUDIT.md` section E2) |
 | Analytic DFT grid-weight (Becke) derivatives | 1–2 weeks | Eliminates `~7e-7 Eh/bohr` residual (`docs/DFT_GRID_RESPONSE.md`) |
-| Density-fitting nuclear gradients | 2–3 weeks | 3-center and 2-center metric derivative integrals |
+| Density-fitting nuclear gradients | 2–3 weeks | Design complete: [DF_GRADIENT_DESIGN.md](DF_GRADIENT_DESIGN.md) (4-stage plan; 2c/3c derivatives, no CPHF) |
 | XC evaluation speed optimization | 2–3 weeks | SIMD/batching overhaul for `xc_evaluation` and `gradient_xc` |
 | GPU acceleration (CUDA/ROCm/Vulkan) | 4–8 weeks | Optional backend; CPU stays reference |
 | Multi-node MPI parallelism | 4–6 weeks | Distributed ERI/DF and grid reductions |

@@ -4,7 +4,9 @@
 use std::os::raw::c_void;
 
 #[cfg(windows)]
-const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 0x0000_0008;
+const LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: u32 = 0x0000_1000;
+#[cfg(windows)]
+const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: u32 = 0x0000_0100;
 
 #[cfg(windows)]
 #[link(name = "kernel32")]
@@ -14,6 +16,8 @@ unsafe extern "system" {
         h_file: *mut c_void,
         dw_flags: u32,
     ) -> *mut c_void;
+    fn AddDllDirectory(new_directory: *const u16) -> *mut c_void;
+    fn SetDefaultDllDirectories(directory_flags: u32) -> i32;
     fn GetProcAddress(
         h_module: *mut c_void,
         lp_proc_name: *const std::os::raw::c_char,
@@ -23,7 +27,7 @@ unsafe extern "system" {
 #[cfg(windows)]
 fn load_flags_for_candidate(candidate: &str) -> u32 {
     if std::path::Path::new(candidate).is_absolute() {
-        LOAD_WITH_ALTERED_SEARCH_PATH
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
     } else {
         0
     }
@@ -49,15 +53,31 @@ impl DynamicLib {
         #[cfg(windows)]
         let handle = {
             use std::os::windows::ffi::OsStrExt;
-            let wide: Vec<u16> = std::ffi::OsStr::new(candidate)
+            let path = std::path::Path::new(candidate);
+            let wide: Vec<u16> = path
+                .as_os_str()
                 .encode_wide()
                 .chain(std::iter::once(0))
                 .collect();
             let flags = load_flags_for_candidate(candidate);
+            if flags != 0
+                && let Some(dir) = path.parent()
+            {
+                let dir_wide: Vec<u16> = dir
+                    .as_os_str()
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
+                // SAFETY: Registering the DLL's own directory allows delay-loaded runtime
+                // plugins (such as conda-forge MKL/BLAS DLLs used by dftd4) to resolve
+                // without modifying PATH.
+                unsafe {
+                    let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+                    let _ = AddDllDirectory(dir_wide.as_ptr());
+                }
+            }
             // SAFETY: `wide` is a valid NUL-terminated UTF-16 string; `h_file` is null as required
-            // by Win32; `LOAD_WITH_ALTERED_SEARCH_PATH` is used only for absolute DLL paths so
-            // sibling runtime DLLs (libgfortran, libgomp, libgcc, libmctc-lib) resolve from the
-            // DLL's own directory without modifying PATH.
+            // by Win32.
             unsafe { LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), flags) }
         };
         #[cfg(unix)]
@@ -115,7 +135,7 @@ mod tests {
             load_flags_for_candidate(
                 r"D:\Tools\miniforge3\envs\openqc-dftd3\Library\bin\libs-dftd3-1.dll"
             ),
-            LOAD_WITH_ALTERED_SEARCH_PATH
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
         );
         assert_eq!(load_flags_for_candidate("libs-dftd3-1.dll"), 0);
     }

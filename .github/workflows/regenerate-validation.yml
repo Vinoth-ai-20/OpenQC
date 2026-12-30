@@ -43,7 +43,7 @@ jobs:
       - name: Install PySCF, Psi4, NumPy, PyBerny, and simple-dftd3 via conda-forge
         shell: bash -el {0}
         run: |
-          mamba install -y -c conda-forge pyscf psi4 numpy pyberny simple-dftd3 dftd3-python
+          mamba install -y -c conda-forge pyscf psi4 numpy pyberny simple-dftd3 dftd3-python dftd4 dftd4-python
           pip install pyscf-dispersion pyscf-properties
       - name: Build OpenQC release CLI
         run: cargo build --release --bin openqc --locked

@@ -114,6 +114,7 @@ fn dispatch(args: &[String]) -> Result<()> {
         "--capabilities" => cmd_capabilities(&["--json".to_string()]),
         "basis-info" => cmd_basis_info(&args[1..]),
         "dispersion-info" => cmd_dispersion_info(&args[1..]),
+        "libxc-info" => cmd_libxc_info(),
         "benchmark" => cmd_benchmark(&args[1..]),
         "cost-estimate" => cmd_cost_estimate(&args[1..]),
         "check" => cmd_check(&args[1..]),
@@ -133,6 +134,34 @@ fn cmd_basis_info(args: &[String]) -> Result<()> {
     })?;
     let summary = basis_sets::builtin_basis_summary(name)?;
     println!("{summary}");
+    Ok(())
+}
+
+fn cmd_libxc_info() -> Result<()> {
+    match dft_core::probe_libxc() {
+        Some(info) => {
+            println!("libxc status: FOUND");
+            println!("Library path: {}", info.path);
+            println!("Library version: {}", info.version);
+            println!("Available functionals: {}", info.n_functionals);
+            println!("Aliases:");
+            for &(alias, terms) in dft_core::LIBXC_ALIASES {
+                let parts: Vec<String> = terms.iter().map(|(n, _)| (*n).to_string()).collect();
+                println!("  - {alias:10} -> {}", parts.join(" + "));
+            }
+            println!("Explicit syntax: libxc:<name> or libxc:<x>+<c>");
+        }
+        None => {
+            println!("libxc status: NOT FOUND");
+            println!(
+                "Install via conda-forge: `conda install -c conda-forge libxc-c` and set OPENQC_LIBXC_LIB"
+            );
+            println!("Search order candidates:");
+            for c in dft_core::libxc_search_candidates() {
+                println!("  - {c}");
+            }
+        }
+    }
     Ok(())
 }
 
@@ -190,7 +219,6 @@ fn cmd_dispersion_info(args: &[String]) -> Result<()> {
                     println!("| `{f}` | {bj} | {z0} | {atm} |");
                 }
             }
-            Ok(())
         }
         Err(err) => {
             println!("s-dftd3 status: NOT FOUND");
@@ -199,9 +227,37 @@ fn cmd_dispersion_info(args: &[String]) -> Result<()> {
             for c in dispersion::library_search_candidates() {
                 println!("  - {c}");
             }
-            Ok(())
         }
     }
+    println!();
+    match dispersion::Dftd4Backend::try_load() {
+        Ok(d4) => {
+            println!("dftd4 (D4) status: FOUND");
+            println!("Library path: {}", d4.library_path());
+            println!("Library version: {}", d4.library_version());
+            let nums = [8, 1, 1];
+            let pos = [
+                [0.0, 0.0, 0.22166],
+                [0.0, 1.4309, -0.8866],
+                [0.0, -1.4309, -0.8866],
+            ];
+            let out =
+                d4.energy_and_gradient(&nums, &pos, 0.0, "b3lyp", dispersion::D4Variant::D4Atm)?;
+            println!(
+                "Self-test (H2O B3LYP-D4-ATM): E(disp) = {:.12} Eh",
+                out.energy_ha
+            );
+        }
+        Err(err) => {
+            println!("dftd4 (D4) status: NOT FOUND");
+            println!("{err}");
+            println!("Search order candidates:");
+            for c in dispersion::d4_library_search_candidates() {
+                println!("  - {c}");
+            }
+        }
+    }
+    Ok(())
 }
 
 fn cmd_cost_estimate(args: &[String]) -> Result<()> {
@@ -297,6 +353,8 @@ fn build_capabilities_json() -> serde_json::Value {
     let caps = backend.capabilities();
     let all_caps = discover_all_capabilities();
     let sdftd3 = dispersion::probe_sdftd3();
+    let sdftd4 = dispersion::probe_dftd4();
+    let libxc_info = dft_core::probe_libxc();
     let exp_set: std::collections::BTreeSet<&str> =
         input_parser::EXPERIMENTAL_METHODS.iter().copied().collect();
 
@@ -341,12 +399,14 @@ fn build_capabilities_json() -> serde_json::Value {
         serde_json::json!({ "name": "IEFPCM", "status": "validated", "guard_reason": null }),
         serde_json::json!({ "name": "COSMO", "status": "validated", "guard_reason": null }),
         serde_json::json!({ "name": "D3BJ", "status": "validated", "guard_reason": if sdftd3.is_some() { serde_json::Value::Null } else { serde_json::json!("s-dftd3 shared library not found") } }),
-        serde_json::json!({ "name": "DFT GIAO NMR", "status": "validated_partial", "guard_reason": "32/34 rows validated (SVWN5 2/2, BLYP 2/2, PBE0 2/2, B3LYP 13/14, PBE 13/14); benzene def2-TZVP pending optimization" }),
+        serde_json::json!({ "name": "Density fitting (RI-J/RI-JK/RI-MP2)", "status": "validated", "guard_reason": null }),
+        serde_json::json!({ "name": "HF GIAO NMR", "status": "validated", "guard_reason": serde_json::Value::Null }),
+        serde_json::json!({ "name": "DFT GIAO NMR", "status": "validated", "guard_reason": "34/34 closed-shell rows validated (SVWN5, PBE, BLYP, B3LYP, PBE0)" }),
         serde_json::json!({ "name": "DFT NMR (meta-GGA / RSH)", "status": "unsupported", "guard_reason": "TPSS, M06-2X, and wB97X-D GIAO NMR are not implemented" }),
         serde_json::json!({ "name": "Open-shell NMR", "status": "unsupported", "guard_reason": "UHF, ROHF, and UKS NMR are not implemented" }),
         serde_json::json!({ "name": "SCRF + NMR", "status": "unsupported", "guard_reason": "CPHF solvent response not implemented" }),
         serde_json::json!({ "name": "SMD gradients", "status": "unsupported", "guard_reason": "analytic electrostatic PCM nuclear derivatives not implemented" }),
-        serde_json::json!({ "name": "D4", "status": "unsupported", "guard_reason": "s-dftd4 runtime backend planned in M3" }),
+        serde_json::json!({ "name": "D4", "status": if sdftd4.is_some() { "experimental" } else { "unsupported" }, "guard_reason": if sdftd4.is_some() { serde_json::json!("runtime s-dftd4 backend available; pending dftd4-python validation rows") } else { serde_json::json!("dftd4 shared library not found (set OPENQC_DFTD4_LIB)") } }),
     ];
     for exp in &exp_set {
         features.push(serde_json::json!({
@@ -370,15 +430,33 @@ fn build_capabilities_json() -> serde_json::Value {
                 "env_var": "OPENQC_DFTD3_LIB",
             }),
         },
-        "libxc": {
-            "status": "planned",
-            "license": "MPL-2.0",
-            "env_var": "OPENQC_LIBXC_LIB",
+        "libxc": match libxc_info {
+            Some(info) => serde_json::json!({
+                "status": "available",
+                "license": "MPL-2.0",
+                "version": info.version,
+                "path": info.path,
+                "n_functionals": info.n_functionals,
+                "aliases": dft_core::LIBXC_ALIASES.iter().map(|(a, _)| *a).collect::<Vec<_>>(),
+            }),
+            None => serde_json::json!({
+                "status": "missing",
+                "license": "MPL-2.0",
+                "env_var": "OPENQC_LIBXC_LIB",
+            }),
         },
-        "s-dftd4": {
-            "status": "planned",
-            "license": "LGPL-3.0-or-later",
-            "env_var": "OPENQC_DFTD4_LIB",
+        "s-dftd4": match sdftd4 {
+            Some(info) => serde_json::json!({
+                "status": "available",
+                "license": "LGPL-3.0-or-later",
+                "version": info.version,
+                "path": info.path,
+            }),
+            None => serde_json::json!({
+                "status": "missing",
+                "license": "LGPL-3.0-or-later",
+                "env_var": "OPENQC_DFTD4_LIB",
+            }),
         },
     });
 
@@ -398,9 +476,9 @@ fn build_capabilities_json() -> serde_json::Value {
         "features": features,
         "optional_libraries": optional_libraries,
         "nmr_status": {
-            "hf_giao": "experimental_pending_full_matrix",
-            "dft_giao_lda_gga_hybrid": "validated_partial",
-            "dft_giao_validated_functionals": ["SVWN5", "BLYP", "PBE0"],
+            "hf_giao": "validated",
+            "dft_giao_lda_gga_hybrid": "validated",
+            "dft_giao_validated_functionals": ["SVWN5", "PBE", "BLYP", "B3LYP", "PBE0"],
             "dft_giao_supported_functionals": ["SVWN5", "PBE", "BLYP", "B3LYP", "PBE0"],
             "dft_giao_unsupported_functionals": ["TPSS", "M06-2X", "wB97X-D"],
             "open_shell_nmr": "unsupported",
@@ -771,12 +849,10 @@ mod tests {
         assert_eq!(caps["schema_versions"]["results_schema"], 1);
         assert!(caps["functionals"].as_array().is_some_and(|a| a.len() >= 8));
         assert!(caps["optional_libraries"]["s-dftd3"]["status"].is_string());
-        assert_eq!(caps["optional_libraries"]["libxc"]["status"], "planned");
-        assert_eq!(caps["optional_libraries"]["s-dftd4"]["status"], "planned");
-        assert_eq!(
-            caps["nmr_status"]["dft_giao_lda_gga_hybrid"],
-            "validated_partial"
-        );
+        assert!(caps["optional_libraries"]["libxc"]["status"].is_string());
+        assert!(caps["optional_libraries"]["s-dftd4"]["status"].is_string());
+        assert_eq!(caps["nmr_status"]["hf_giao"], "validated");
+        assert_eq!(caps["nmr_status"]["dft_giao_lda_gga_hybrid"], "validated");
 
         let basis_names: BTreeSet<&str> = caps["basis_sets"]
             .as_array()

@@ -127,6 +127,8 @@ pub struct ParsedJobDeck {
     pub df_mode: Option<DensityFittingMode>,
     #[serde(default)]
     pub aux_basis: Option<String>,
+    #[serde(default)]
+    pub libxc_spec: Option<String>,
     pub empirical_dispersion_d3bj: bool,
     #[serde(default)]
     pub dispersion_scheme: Option<String>,
@@ -160,8 +162,6 @@ pub const EXPERIMENTAL_METHODS: &[&str] = &[
     "QST2/QST3",
     "ECP/GenECP",
     "Excited states (CIS/TD-DFT)",
-    "HF GIAO NMR",
-    "Density fitting (RI-J/RI-JK/RI-MP2)",
     "NBO-style population analysis",
 ];
 
@@ -183,9 +183,6 @@ pub fn detect_experimental_features(deck: &ParsedJobDeck) -> Vec<&'static str> {
         .is_some_and(|p| matches!(p.kind, PcmKind::Smd))
     {
         out.push("SMD");
-    }
-    if deck.df_mode.is_some() {
-        out.push("Density fitting (RI-J/RI-JK/RI-MP2)");
     }
     if deck.anharmonic {
         out.push("Anharmonic");
@@ -213,9 +210,6 @@ pub fn detect_experimental_features(deck: &ParsedJobDeck) -> Vec<&'static str> {
         || has_custom_ecp
     {
         out.push("ECP/GenECP");
-    }
-    if deck.nmr && matches!(deck.method, CalculationMethod::Rhf) {
-        out.push("HF GIAO NMR");
     }
     if deck.nbo {
         out.push("NBO-style population analysis");
@@ -563,6 +557,7 @@ fn parse_gjf_single_step(
         dft_grid_explicit: route.dft_grid_explicit,
         df_mode: route.df_mode,
         aux_basis: route.aux_basis,
+        libxc_spec: route.libxc_spec,
         empirical_dispersion_d3bj: route.empirical_dispersion_d3bj,
         dispersion_scheme: route.dispersion_scheme,
         pcm: route.pcm,
@@ -1188,6 +1183,7 @@ struct ParsedRoute {
     dft_grid_explicit: bool,
     df_mode: Option<DensityFittingMode>,
     aux_basis: Option<String>,
+    libxc_spec: Option<String>,
     empirical_dispersion_d3bj: bool,
     dispersion_scheme: Option<String>,
     pcm: Option<PcmConfig>,
@@ -1260,6 +1256,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
     let mut dft_grid_explicit = false;
     let mut df_mode: Option<DensityFittingMode> = None;
     let mut aux_basis: Option<String> = None;
+    let mut libxc_spec: Option<String> = None;
     let mut empirical_dispersion_d3bj = false;
     let mut dispersion_scheme: Option<String> = None;
     let mut pcm: Option<PcmConfig> = None;
@@ -1342,15 +1339,22 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                     } else {
                         m_part
                     };
-                    let (parsed_m, expl_r, has_d3) = parse_method_token_ext(base_m)?;
-                    method = Some((parsed_m, expl_r));
-                    if has_d3 {
-                        empirical_dispersion_d3bj = true;
-                        dispersion_scheme = Some(if base_m.to_ascii_lowercase().contains("d3bj") {
-                            "d3bj".to_string()
-                        } else {
-                            "d3zero".to_string()
-                        });
+                    if let Some((parsed_m, expl_r, lx_spec, disp_opt)) =
+                        try_parse_libxc_method(base_m)
+                    {
+                        method = Some((parsed_m, expl_r));
+                        libxc_spec = Some(lx_spec);
+                        if let Some(ds) = disp_opt {
+                            empirical_dispersion_d3bj = ds.starts_with("d3");
+                            dispersion_scheme = Some(ds.to_string());
+                        }
+                    } else {
+                        let (parsed_m, expl_r, disp_opt) = parse_method_token_ext(base_m)?;
+                        method = Some((parsed_m, expl_r));
+                        if let Some(ds) = disp_opt {
+                            empirical_dispersion_d3bj = ds.starts_with("d3");
+                            dispersion_scheme = Some(ds.to_string());
+                        }
                     }
                 }
             }
@@ -1379,6 +1383,16 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
 
         let (kw, opt) = split_keyword_option(&lower);
 
+        if let Some((parsed_m, expl_r, lx_spec, disp_opt)) = try_parse_libxc_method(&token) {
+            method = Some((parsed_m, expl_r));
+            libxc_spec = Some(lx_spec);
+            if let Some(ds) = disp_opt {
+                empirical_dispersion_d3bj = ds.starts_with("d3");
+                dispersion_scheme = Some(ds.to_string());
+            }
+            continue;
+        }
+
         match kw.as_str() {
             "rhf" | "hf" | "uhf" | "rohf" | "mp2" | "rmp2" | "ump2" | "ccsd" | "rccsd"
             | "uccsd" | "svwn" | "svwn5" | "pbe" | "pbepbe" | "blyp" | "b3lyp" | "pbe0"
@@ -1386,16 +1400,13 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
             | "rsvwn5" | "rpbe" | "rblyp" | "rb3lyp" | "rpbe0" | "rtpss" | "rm062x" | "rm06-2x"
             | "rwb97xd" | "usvwn5" | "upbe" | "ublyp" | "ub3lyp" | "upbe0" | "utpss" | "um062x"
             | "um06-2x" | "uwb97xd" | "b3lyp-d3" | "b3lyp-d3bj" | "pbe-d3" | "pbe-d3bj"
-            | "blyp-d3" | "blyp-d3bj" | "pbe0-d3" | "pbe0-d3bj" | "tpss-d3" | "tpss-d3bj" => {
-                let (parsed_m, expl_r, has_d3) = parse_method_token_ext(&kw)?;
+            | "blyp-d3" | "blyp-d3bj" | "pbe0-d3" | "pbe0-d3bj" | "tpss-d3" | "tpss-d3bj"
+            | "b3lyp-d4" | "pbe-d4" | "blyp-d4" | "pbe0-d4" | "tpss-d4" | "wb97x-d4" => {
+                let (parsed_m, expl_r, disp_opt) = parse_method_token_ext(&kw)?;
                 method = Some((parsed_m, expl_r));
-                if has_d3 {
-                    empirical_dispersion_d3bj = true;
-                    dispersion_scheme = Some(if kw.to_ascii_lowercase().contains("d3bj") {
-                        "d3bj".to_string()
-                    } else {
-                        "d3zero".to_string()
-                    });
+                if let Some(ds) = disp_opt {
+                    empirical_dispersion_d3bj = ds.starts_with("d3");
+                    dispersion_scheme = Some(ds.to_string());
                 }
             }
             "cis" | "rcis" | "ucis" => method = Some((parse_cis_method(opt.as_deref())?, true)),
@@ -1435,13 +1446,25 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                             empirical_dispersion_d3bj = true;
                             dispersion_scheme = Some("d3zero-atm".to_string());
                         }
+                        "d4" | "gd4" | "d4(atm)" | "gd4(atm)" | "d4-atm" => {
+                            empirical_dispersion_d3bj = false;
+                            dispersion_scheme = Some("d4".to_string());
+                        }
+                        "d4(2b)" | "gd4(2b)" | "d4-2b" => {
+                            empirical_dispersion_d3bj = false;
+                            dispersion_scheme = Some("d4-2b".to_string());
+                        }
+                        "d4s" | "gd4s" => {
+                            empirical_dispersion_d3bj = false;
+                            dispersion_scheme = Some("d4s".to_string());
+                        }
                         "none" | "nodispersion" => {
                             empirical_dispersion_d3bj = false;
                             dispersion_scheme = None;
                         }
                         other => {
                             return Err(EngineError::UnsupportedFeature(format!(
-                                "unknown EmpiricalDispersion option '{other}' (supported: GD3BJ, GD3, GD3BJ(ATM), GD3(ATM), NoDispersion)"
+                                "unknown EmpiricalDispersion option '{other}' (supported: GD3BJ, GD3, GD3BJ(ATM), GD3(ATM), D4, D4(2B), D4S, NoDispersion)"
                             )));
                         }
                     }
@@ -1457,6 +1480,18 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
             "d3zero" => {
                 empirical_dispersion_d3bj = true;
                 dispersion_scheme = Some("d3zero".to_string());
+            }
+            "d4" => {
+                empirical_dispersion_d3bj = false;
+                dispersion_scheme = Some("d4".to_string());
+            }
+            "d4-2b" => {
+                empirical_dispersion_d3bj = false;
+                dispersion_scheme = Some("d4-2b".to_string());
+            }
+            "d4s" => {
+                empirical_dispersion_d3bj = false;
+                dispersion_scheme = Some("d4s".to_string());
             }
             "nodispersion" => {
                 empirical_dispersion_d3bj = false;
@@ -1773,6 +1808,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
         dft_grid_explicit,
         df_mode,
         aux_basis,
+        libxc_spec,
         empirical_dispersion_d3bj,
         dispersion_scheme,
         pcm,
@@ -1807,17 +1843,94 @@ fn parse_grid_token(g: &str) -> Result<GridLevel> {
     }
 }
 
-fn parse_method_token_ext(m: &str) -> Result<(CalculationMethod, bool, bool)> {
-    let low = m.to_ascii_lowercase();
-    let (base_low, has_d3) = if let Some(b) = low.strip_suffix("-d3bj") {
-        (b, true)
+fn strip_disp_suffix(low: &str) -> (&str, Option<&'static str>) {
+    if let Some(b) = low.strip_suffix("-d3bj") {
+        (b, Some("d3bj"))
     } else if let Some(b) = low.strip_suffix("-d3") {
-        (b, true)
+        (b, Some("d3zero"))
+    } else if let Some(b) = low.strip_suffix("-d4-2b") {
+        (b, Some("d4-2b"))
+    } else if let Some(b) = low.strip_suffix("-d4s") {
+        (b, Some("d4s"))
+    } else if let Some(b) = low.strip_suffix("-d4") {
+        (b, Some("d4"))
     } else {
-        (low.as_str(), false)
+        (low, None)
+    }
+}
+
+fn try_parse_libxc_method(
+    token: &str,
+) -> Option<(CalculationMethod, bool, String, Option<&'static str>)> {
+    let trimmed = token.trim();
+    let low = trimmed.to_ascii_lowercase();
+    if let Some(rest) = trimmed
+        .strip_prefix("libxc:")
+        .or_else(|| trimmed.strip_prefix("LIBXC:"))
+    {
+        return Some((
+            CalculationMethod::Dft {
+                functional: XcFunctional::Pbe,
+                unrestricted: false,
+            },
+            false,
+            format!("libxc:{rest}"),
+            None,
+        ));
+    }
+    let (base_low, disp) = strip_disp_suffix(&low);
+    // Check exact aliases before stripping optional R/U prefix (so `r2scan` stays intact).
+    let find_alias = |s: &str| {
+        dft_core::LIBXC_ALIASES
+            .iter()
+            .find(|(a, _)| a.eq_ignore_ascii_case(s))
+            .map(|(a, _)| (*a).to_string())
     };
+    if let Some(alias) = find_alias(base_low) {
+        return Some((
+            CalculationMethod::Dft {
+                functional: XcFunctional::Pbe,
+                unrestricted: false,
+            },
+            false,
+            alias,
+            disp,
+        ));
+    }
+    if let Some(rest) = base_low.strip_prefix('u')
+        && let Some(alias) = find_alias(rest)
+    {
+        return Some((
+            CalculationMethod::Dft {
+                functional: XcFunctional::Pbe,
+                unrestricted: true,
+            },
+            false,
+            alias,
+            disp,
+        ));
+    }
+    if let Some(rest) = base_low.strip_prefix('r')
+        && let Some(alias) = find_alias(rest)
+    {
+        return Some((
+            CalculationMethod::Dft {
+                functional: XcFunctional::Pbe,
+                unrestricted: false,
+            },
+            true,
+            alias,
+            disp,
+        ));
+    }
+    None
+}
+
+fn parse_method_token_ext(m: &str) -> Result<(CalculationMethod, bool, Option<&'static str>)> {
+    let low = m.to_ascii_lowercase();
+    let (base_low, disp) = strip_disp_suffix(&low);
     let (cm, expl) = parse_method_token(base_low)?;
-    Ok((cm, expl, has_d3))
+    Ok((cm, expl, disp))
 }
 
 fn parse_method_token(m: &str) -> Result<(CalculationMethod, bool)> {
@@ -1865,7 +1978,7 @@ fn parse_method_token(m: &str) -> Result<(CalculationMethod, bool)> {
                 "pbe0" | "pbe1pbe" | "be1pbe" | "pbeh1pbe" => XcFunctional::Pbe0,
                 "tpss" | "tpsstpss" => XcFunctional::Tpss,
                 "m062x" | "m06-2x" => XcFunctional::M062x,
-                "wb97xd" | "wb97x-d" | "wb97x" => XcFunctional::Wb97xd,
+                "wb97xd" | "wb97x-d" => XcFunctional::Wb97xd,
                 _ => {
                     return Err(EngineError::UnsupportedFeature(format!(
                         "electronic structure method '{m}' is not supported yet (supported: RHF, HF, UHF, ROHF, MP2, UMP2, CCSD, CCSD(T), CASSCF, CIS, SVWN5, PBE, BLYP, B3LYP, PBE0, TPSS, M06-2X, wB97X-D)"
@@ -2445,5 +2558,33 @@ Step 2 Freq
             let expected = if i == 3 { "d3zero-atm" } else { "d3bj-atm" };
             assert_eq!(d.dispersion_scheme.as_deref(), Some(expected));
         }
+    }
+
+    #[test]
+    fn d4_and_libxc_keywords_parse() {
+        let d4 = parse_gjf(
+            "#P B3LYP/6-31G(d) EmpiricalDispersion=D4\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+        )
+        .unwrap();
+        assert!(!d4.empirical_dispersion_d3bj);
+        assert_eq!(d4.dispersion_scheme.as_deref(), Some("d4"));
+
+        let d4s = parse_gjf("#P PBE-D4/def2-SVP\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n").unwrap();
+        assert_eq!(d4s.dispersion_scheme.as_deref(), Some("d4"));
+
+        let d42b = parse_gjf(
+            "#P PBE/def2-SVP EmpiricalDispersion=D4(2B)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+        )
+        .unwrap();
+        assert_eq!(d42b.dispersion_scheme.as_deref(), Some("d4-2b"));
+
+        let r2 = parse_gjf("#P r2SCAN-D4/def2-SVP\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n").unwrap();
+        assert_eq!(r2.libxc_spec.as_deref(), Some("r2SCAN"));
+        assert_eq!(r2.dispersion_scheme.as_deref(), Some("d4"));
+
+        let lx =
+            parse_gjf("#P libxc:gga_x_pbe+gga_c_pbe/def2-SVP\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n")
+                .unwrap();
+        assert_eq!(lx.libxc_spec.as_deref(), Some("libxc:gga_x_pbe+gga_c_pbe"));
     }
 }

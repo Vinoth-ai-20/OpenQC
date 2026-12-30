@@ -76,6 +76,85 @@ impl XcFunctional {
     }
 }
 
+/// Common interface implemented by built-in [`XcFunctional`] and runtime-loaded `libxc` functionals.
+pub trait XcFunctionalSpec: Send + Sync {
+    fn name(&self) -> &str;
+    fn hf_exchange_fraction(&self) -> f64;
+    fn rsh_params(&self) -> Option<(f64, f64, f64)>;
+    fn is_gga(&self) -> bool;
+    fn is_meta_gga(&self) -> bool;
+    #[allow(clippy::too_many_arguments)]
+    fn evaluate_point_meta(
+        &self,
+        rho_a: f64,
+        rho_b: f64,
+        gamma_aa: f64,
+        gamma_ab: f64,
+        gamma_bb: f64,
+        tau_a: f64,
+        tau_b: f64,
+    ) -> XcPointOutput;
+
+    /// Evaluate a batch of quadrature points (default loops over [`Self::evaluate_point_meta`]).
+    #[allow(clippy::too_many_arguments)]
+    fn evaluate_batch(
+        &self,
+        rho_a: &[f64],
+        rho_b: &[f64],
+        gamma_aa: &[f64],
+        gamma_ab: &[f64],
+        gamma_bb: &[f64],
+        tau_a: &[f64],
+        tau_b: &[f64],
+        out: &mut [XcPointOutput],
+    ) {
+        let np = out.len();
+        for g in 0..np {
+            out[g] = self.evaluate_point_meta(
+                rho_a[g],
+                rho_b[g],
+                gamma_aa[g],
+                gamma_ab[g],
+                gamma_bb[g],
+                tau_a[g],
+                tau_b[g],
+            );
+        }
+    }
+}
+
+impl XcFunctionalSpec for XcFunctional {
+    fn name(&self) -> &str {
+        Self::name(*self)
+    }
+    fn hf_exchange_fraction(&self) -> f64 {
+        Self::hf_exchange_fraction(*self)
+    }
+    fn rsh_params(&self) -> Option<(f64, f64, f64)> {
+        Self::rsh_params(*self)
+    }
+    fn is_gga(&self) -> bool {
+        Self::is_gga(*self)
+    }
+    fn is_meta_gga(&self) -> bool {
+        Self::is_meta_gga(*self)
+    }
+    fn evaluate_point_meta(
+        &self,
+        rho_a: f64,
+        rho_b: f64,
+        gamma_aa: f64,
+        gamma_ab: f64,
+        gamma_bb: f64,
+        tau_a: f64,
+        tau_b: f64,
+    ) -> XcPointOutput {
+        evaluate_xc_point_meta(
+            *self, rho_a, rho_b, gamma_aa, gamma_ab, gamma_bb, tau_a, tau_b,
+        )
+    }
+}
+
 /// Output of evaluating an XC functional at one quadrature point (spin-polarized interface).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct XcPointOutput {

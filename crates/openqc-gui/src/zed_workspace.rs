@@ -1375,7 +1375,7 @@ impl OpenQcGuiApp {
                                             let r_nmr = ui
                                                 .add_enabled(nmr_allowed, egui::Checkbox::new(&mut self.route_builder.nmr, "NMR"))
                                                 .on_hover_text(if nmr_allowed {
-                                                    "HF GIAO NMR (pending external PySCF validation)"
+                                                    "Closed-shell GIAO NMR (HF validated 28/28 vs PySCF)"
                                                 } else {
                                                     "NMR is only supported for RHF in this release; DFT NMR is not yet implemented"
                                                 });

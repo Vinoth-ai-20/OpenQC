@@ -21,12 +21,25 @@ use scf_core::{InitialGuess, ScfCycleRecord};
 use serde::{Deserialize, Serialize};
 
 use crate::grid::{GridLevel, GridPoint, MolecularGrid};
-use crate::xc::{XcFunctional, evaluate_xc_point_meta};
+use crate::xc::{XcFunctional, XcFunctionalSpec, XcPointOutput, evaluate_xc_point_meta};
+
+/// Cloneable, `Debug`-printable handle to a runtime-loaded [`XcFunctionalSpec`] (e.g. `libxc`).
+#[derive(Clone)]
+pub struct CustomXc(pub std::sync::Arc<dyn XcFunctionalSpec>);
+
+impl std::fmt::Debug for CustomXc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "CustomXc({})", self.0.name())
+    }
+}
 
 /// Configuration for Kohn-Sham DFT (`RKS` or `UKS`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DftConfig {
     pub functional: XcFunctional,
+    /// Optional runtime-loaded XC functional (e.g. `libxc`). When `Some`, overrides `functional`.
+    #[serde(skip)]
+    pub custom_xc: Option<CustomXc>,
     pub grid: GridLevel,
     pub max_cycles: usize,
     pub energy_tol: f64,
@@ -78,10 +91,53 @@ fn default_true_dft() -> bool {
     true
 }
 
+impl DftConfig {
+    #[must_use]
+    pub fn xc_name(&self) -> &str {
+        match &self.custom_xc {
+            Some(c) => c.0.name(),
+            None => self.functional.name(),
+        }
+    }
+
+    #[must_use]
+    pub fn xc_hf_fraction(&self) -> f64 {
+        match &self.custom_xc {
+            Some(c) => c.0.hf_exchange_fraction(),
+            None => self.functional.hf_exchange_fraction(),
+        }
+    }
+
+    #[must_use]
+    pub fn xc_rsh_params(&self) -> Option<(f64, f64, f64)> {
+        match &self.custom_xc {
+            Some(c) => c.0.rsh_params(),
+            None => self.functional.rsh_params(),
+        }
+    }
+
+    #[must_use]
+    pub fn xc_is_gga(&self) -> bool {
+        match &self.custom_xc {
+            Some(c) => c.0.is_gga(),
+            None => self.functional.is_gga(),
+        }
+    }
+
+    #[must_use]
+    pub fn xc_is_meta_gga(&self) -> bool {
+        match &self.custom_xc {
+            Some(c) => c.0.is_meta_gga(),
+            None => self.functional.is_meta_gga(),
+        }
+    }
+}
+
 impl Default for DftConfig {
     fn default() -> Self {
         Self {
             functional: XcFunctional::B3lyp,
+            custom_xc: None,
             grid: GridLevel::UltraFine,
             max_cycles: 128,
             energy_tol: 1.0e-8,
@@ -246,7 +302,7 @@ where
             basis,
             &sph_mats,
             &grid.points,
-            config.functional.is_gga(),
+            config.xc_is_gga(),
             config.ao_screen_threshold.unwrap_or(1.0e-12),
             config.ao_cache_budget_bytes,
         )?
@@ -264,12 +320,12 @@ where
     let mut final_xc_energy = 0.0;
     let mut final_ne_grid = 0.0;
 
-    let c_hf = config.functional.hf_exchange_fraction();
-    let rsh = config.functional.rsh_params();
+    let c_hf = config.xc_hf_fraction();
+    let rsh = config.xc_rsh_params();
     if df.is_some() && rsh.is_some() {
         return Err(EngineError::UnsupportedFeature(format!(
             "density fitting is not yet supported for range-separated hybrid {}",
-            config.functional.name()
+            config.xc_name()
         )));
     }
     let eri_cache = if df.is_some() {
@@ -415,6 +471,7 @@ where
                 &sph_mats,
                 &density,
                 config.functional,
+                config.custom_xc.as_ref().map(|c| c.0.as_ref()),
                 backend,
             )?;
 
@@ -521,7 +578,7 @@ where
                             basis,
                             &sph_mats,
                             &grid.points,
-                            config.functional.is_gga(),
+                            config.xc_is_gga(),
                             config.ao_screen_threshold.unwrap_or(1.0e-12),
                             config.ao_cache_budget_bytes,
                         )?
@@ -692,7 +749,7 @@ where
             basis,
             &sph_mats,
             &grid.points,
-            config.functional.is_gga(),
+            config.xc_is_gga(),
             config.ao_screen_threshold.unwrap_or(1.0e-12),
             config.ao_cache_budget_bytes,
         )?
@@ -713,8 +770,8 @@ where
     let mut prev_energy = 0.0;
     let mut final_xc_energy = 0.0;
     let mut final_ne_grid = 0.0;
-    let c_hf = config.functional.hf_exchange_fraction();
-    let rsh = config.functional.rsh_params();
+    let c_hf = config.xc_hf_fraction();
+    let rsh = config.xc_rsh_params();
     let eri_cache = molecular_integrals::try_build_eri_cache(
         basis,
         &schwarz,
@@ -853,6 +910,7 @@ where
                 &pa,
                 &pb,
                 config.functional,
+                config.custom_xc.as_ref().map(|c| c.0.as_ref()),
                 backend,
             )?;
 
@@ -972,7 +1030,7 @@ where
                             basis,
                             &sph_mats,
                             &grid.points,
-                            config.functional.is_gga(),
+                            config.xc_is_gga(),
                             config.ao_screen_threshold.unwrap_or(1.0e-12),
                             config.ao_cache_budget_bytes,
                         )?
@@ -1554,14 +1612,16 @@ fn evaluate_vxc_restricted_pre(
     sph_mats: &[Option<(usize, usize, Vec<f64>)>],
     density: &Matrix64,
     func: XcFunctional,
+    custom: Option<&dyn XcFunctionalSpec>,
     _backend: &dyn ComputeBackend,
 ) -> Result<(f64, f64, Matrix64)> {
     let half_d = scale_mat(density, 0.5);
     let (e_xc, ne_grid, va, _) =
-        evaluate_vxc_spin_pair_pre(pre, basis, sph_mats, &half_d, &half_d, func, false)?;
+        evaluate_vxc_spin_pair_pre(pre, basis, sph_mats, &half_d, &half_d, func, custom, false)?;
     Ok((e_xc, ne_grid, va))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn evaluate_vxc_unrestricted_pre(
     pre: &PrecomputedGridAo,
     basis: &BasisSet,
@@ -1569,10 +1629,11 @@ fn evaluate_vxc_unrestricted_pre(
     pa: &Matrix64,
     pb: &Matrix64,
     func: XcFunctional,
+    custom: Option<&dyn XcFunctionalSpec>,
     _backend: &dyn ComputeBackend,
 ) -> Result<(f64, f64, Matrix64, Matrix64)> {
     let (e_xc, ne_grid, va, vb_opt) =
-        evaluate_vxc_spin_pair_pre(pre, basis, sph_mats, pa, pb, func, true)?;
+        evaluate_vxc_spin_pair_pre(pre, basis, sph_mats, pa, pb, func, custom, true)?;
     let vb = vb_opt.unwrap_or_else(|| Matrix64::zeros(pre.n_basis, pre.n_basis));
     Ok((e_xc, ne_grid, va, vb))
 }
@@ -1671,6 +1732,7 @@ fn eval_batch_vxc_into(
     da: &Matrix64,
     db: &Matrix64,
     func: XcFunctional,
+    custom: Option<&dyn XcFunctionalSpec>,
     polarized: bool,
     state: &mut XcThreadState,
 ) {
@@ -1686,6 +1748,7 @@ fn eval_batch_vxc_into(
                 da,
                 db,
                 func,
+                custom,
                 polarized,
                 state,
             );
@@ -1700,6 +1763,7 @@ fn eval_batch_vxc_into(
         da,
         db,
         func,
+        custom,
         polarized,
         state,
     );
@@ -1716,6 +1780,7 @@ unsafe fn eval_batch_vxc_into_avx2(
     da: &Matrix64,
     db: &Matrix64,
     func: XcFunctional,
+    custom: Option<&dyn XcFunctionalSpec>,
     polarized: bool,
     state: &mut XcThreadState,
 ) {
@@ -1727,6 +1792,7 @@ unsafe fn eval_batch_vxc_into_avx2(
         da,
         db,
         func,
+        custom,
         polarized,
         state,
     );
@@ -1742,11 +1808,12 @@ fn eval_batch_vxc_into_generic(
     da: &Matrix64,
     db: &Matrix64,
     func: XcFunctional,
+    custom: Option<&dyn XcFunctionalSpec>,
     polarized: bool,
     state: &mut XcThreadState,
 ) {
-    let need_grad = func.is_gga();
-    let is_meta = func.is_meta_gga();
+    let need_grad = custom.map_or_else(|| func.is_gga(), |c| c.is_gga());
+    let is_meta = custom.map_or_else(|| func.is_meta_gga(), |c| c.is_meta_gga());
     let sc = &mut state.scratch;
 
     let (weights, active_aos, p, phi, gx_opt, gy_opt, gz_opt) = match storage {
@@ -1923,6 +1990,43 @@ fn eval_batch_vxc_into_generic(
         quantum_types::stage_timers::record_ao_subnormals(ao_sub);
     }
 
+    let custom_batch: Option<Vec<XcPointOutput>> = custom.map(|c| {
+        let mut ra_b = vec![0.0_f64; p];
+        let mut rb_b = vec![0.0_f64; p];
+        let mut gaa_b = vec![0.0_f64; p];
+        let mut gab_b = vec![0.0_f64; p];
+        let mut gbb_b = vec![0.0_f64; p];
+        let mut ta_b = vec![0.0_f64; p];
+        let mut tb_b = vec![0.0_f64; p];
+        for g in 0..p {
+            let ra = sc.rho_a[g];
+            let rb = if polarized { sc.rho_b[g] } else { ra };
+            if ra + rb < rho_cutoff {
+                continue;
+            }
+            ra_b[g] = ra;
+            rb_b[g] = rb;
+            if need_grad {
+                let ga = [2.0 * sc.gax[g], 2.0 * sc.gay[g], 2.0 * sc.gaz[g]];
+                let gb = if polarized {
+                    [2.0 * sc.gbx[g], 2.0 * sc.gby[g], 2.0 * sc.gbz[g]]
+                } else {
+                    ga
+                };
+                gaa_b[g] = ga[0] * ga[0] + ga[1] * ga[1] + ga[2] * ga[2];
+                gab_b[g] = ga[0] * gb[0] + ga[1] * gb[1] + ga[2] * gb[2];
+                gbb_b[g] = gb[0] * gb[0] + gb[1] * gb[1] + gb[2] * gb[2];
+            }
+            if is_meta {
+                ta_b[g] = sc.tau_a[g];
+                tb_b[g] = if polarized { sc.tau_b[g] } else { ta_b[g] };
+            }
+        }
+        let mut out = vec![XcPointOutput::default(); p];
+        c.evaluate_batch(&ra_b, &rb_b, &gaa_b, &gab_b, &gbb_b, &ta_b, &tb_b, &mut out);
+        out
+    });
+
     for g in 0..p {
         let w = weights[g];
         let ra = sc.rho_a[g];
@@ -1981,7 +2085,10 @@ fn eval_batch_vxc_into_generic(
             0.0
         };
 
-        let xc = evaluate_xc_point_meta(func, ra, rb, gaa, gab, gbb, ta_val, tb_val);
+        let xc = match custom_batch {
+            Some(ref v) => v[g],
+            None => evaluate_xc_point_meta(func, ra, rb, gaa, gab, gbb, ta_val, tb_val),
+        };
         if stats_on {
             st_eval += 1;
             st_in_sub += u64::from(ra.is_subnormal())
@@ -2094,6 +2201,7 @@ fn eval_batch_vxc_into_generic(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn evaluate_vxc_spin_pair_pre(
     pre: &PrecomputedGridAo,
     _basis: &BasisSet,
@@ -2101,6 +2209,7 @@ fn evaluate_vxc_spin_pair_pre(
     da: &Matrix64,
     db: &Matrix64,
     func: XcFunctional,
+    custom: Option<&dyn XcFunctionalSpec>,
     polarized: bool,
 ) -> Result<(f64, f64, Matrix64, Option<Matrix64>)> {
     let _xc_stage = quantum_types::stage_timers::parallel_scope(
@@ -2126,6 +2235,7 @@ fn evaluate_vxc_spin_pair_pre(
                     da,
                     db,
                     func,
+                    custom,
                     polarized,
                     &mut state,
                 );

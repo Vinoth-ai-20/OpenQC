@@ -43,13 +43,35 @@ setx OPENQC_DFTD3_LIB "D:\Tools\miniforge3\envs\openqc-dftd3\Library\bin\libs-df
 
 Sibling DLLs required by `libs-dftd3-1.dll` (resolved via `LOAD_WITH_ALTERED_SEARCH_PATH`): `libgcc_s_seh-1.dll`, `libgfortran-5.dll`, `libgomp-1.dll`, `libmctc-lib-0.dll`.
 
+### Optional `libxc` and `dftd4` Libraries (`M3`, Same Conda Environment)
+
+`libxc` (`MPL-2.0`) and `dftd4` (`LGPL-3.0-or-later`) are also loaded dynamically at runtime and never bundled or linked. Installed locally into the existing isolated environment (`D:\Tools\miniforge3\envs\openqc-dftd3`, **no global PATH change**):
+
+```powershell
+D:\Tools\miniforge3\Scripts\conda.exe install -n openqc-dftd3 -c conda-forge --override-channels libxc-c dftd4 dftd4-python -y
+# Installed versions (2026-12-30): libxc-c 7.2.2, dftd4 4.3.1, dftd4-python 4.3.1, multicharge 0.6.0
+
+setx OPENQC_LIBXC_LIB "D:\Tools\miniforge3\envs\openqc-dftd3\Library\bin\xc.dll"
+setx OPENQC_DFTD4_LIB "D:\Tools\miniforge3\envs\openqc-dftd3\Library\bin\libdftd4-4.dll"
+```
+
+Exact Windows DLLs & siblings in `D:\Tools\miniforge3\envs\openqc-dftd3\Library\bin\`:
+
+- `xc.dll` (`libxc-c 7.2.2`, 51.9 MB; C headers: `xc.h`, `xc_version.h`)
+- `libdftd4-4.dll` (`dftd4 4.3.1`, 996 KB; C header: `dftd4.h`; siblings: `libmctc-lib-0.dll`, `libmulticharge-0.dll`, `libjonquil-0.dll`, `libtoml-f-0.dll`, `libgcc_s_seh-1.dll`, `libgfortran-5.dll`, `libgomp-1.dll`, `libquadmath-0.dll`, `libwinpthread-1.dll`)
+
 ### Undo Windows Setup
 
 ```powershell
-# Remove the user environment variable
+# Remove the user environment variables
 [Environment]::SetEnvironmentVariable("OPENQC_DFTD3_LIB", $null, "User")
+[Environment]::SetEnvironmentVariable("OPENQC_LIBXC_LIB", $null, "User")
+[Environment]::SetEnvironmentVariable("OPENQC_DFTD4_LIB", $null, "User")
 
-# Remove only the openqc-dftd3 environment (or delete D:\Tools\miniforge3 entirely)
+# Remove only the newly added packages (keeps simple-dftd3)
+D:\Tools\miniforge3\Scripts\conda.exe remove -n openqc-dftd3 libxc-c dftd4 dftd4-python -y
+
+# Or remove the entire openqc-dftd3 environment (or delete D:\Tools\miniforge3)
 D:\Tools\miniforge3\Scripts\conda.exe env remove -n openqc-dftd3 -y
 # Remove-Item -Recurse -Force D:\Tools\miniforge3
 ```

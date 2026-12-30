@@ -400,7 +400,14 @@ pub fn compute_nmr_shielding_giao_with_xc(
         let budget = std::env::var("OPENQC_NMR_ERI_CACHE_BUDGET_BYTES")
             .ok()
             .and_then(|s| s.parse::<u64>().ok())
-            .or(Some(2_u64 * 1024 * 1024 * 1024));
+            .or_else(|| {
+                let (host_mb, _) = compute_backend::host_ram_mb_and_physical_cores();
+                let bytes = match host_mb {
+                    Some(mb) if mb > 0.0 => ((mb * 1024.0 * 1024.0) * 0.5) as u64,
+                    _ => 2_u64 * 1024 * 1024 * 1024,
+                };
+                Some(bytes.max(64 * 1024 * 1024))
+            });
         try_build_eri_cache(basis, &schwarz, threshold, None, budget)?
     } else {
         None

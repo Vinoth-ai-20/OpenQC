@@ -50,6 +50,7 @@ pub fn export_dft_xc_grid_json(
     let mol_eff = molecule_with_ecps(&basis, &deck.molecule)?;
     let dft_cfg = DftConfig {
         functional,
+        custom_xc: None,
         grid: deck.dft_grid,
         energy_tol: deck.scf_config.energy_tol,
         density_rms_tol: deck.scf_config.density_rms_tol,
@@ -1942,6 +1943,7 @@ fn eval_static_polarizability_for_deck(
         } => {
             let dft_cfg = DftConfig {
                 functional,
+                custom_xc: None,
                 grid: deck.dft_grid,
                 max_cycles: deck.scf_config.max_cycles,
                 energy_tol: deck.scf_config.energy_tol,
@@ -2228,6 +2230,29 @@ fn evaluate_single_point_with_options(
     } else {
         None
     };
+    let d4_variant = match deck.dispersion_scheme.as_deref() {
+        Some("d4") => Some(dispersion::D4Variant::D4Atm),
+        Some("d4-2b") => Some(dispersion::D4Variant::D4TwoBody),
+        Some("d4s") => Some(dispersion::D4Variant::D4s),
+        _ => None,
+    };
+    let d4_backend = if d4_variant.is_some() {
+        Some(dispersion::Dftd4Backend::try_load()?)
+    } else {
+        None
+    };
+    if let Some(ref lx_spec) = deck.libxc_spec {
+        if need_grad || !matches!(deck.job_kind, JobKind::SinglePoint) {
+            return Err(EngineError::UnsupportedFeature(format!(
+                "libxc functional '{lx_spec}' currently supports single-point energies only (analytic XC gradients for libxc are not implemented yet)"
+            )));
+        }
+        if deck.nmr {
+            return Err(EngineError::UnsupportedFeature(format!(
+                "DFT GIAO NMR is not yet supported for libxc functional '{lx_spec}'"
+            )));
+        }
+    }
     if deck.nmr {
         match deck.method {
             CalculationMethod::Rhf => {}
@@ -2703,8 +2728,22 @@ fn evaluate_single_point_with_options(
             functional,
             unrestricted,
         } => {
+            let libxc_loaded = if let Some(ref lx_spec) = deck.libxc_spec {
+                let lx = std::sync::Arc::new(dft_core::LibxcFunctional::from_spec(lx_spec)?);
+                Some(lx)
+            } else {
+                None
+            };
+            let xc_display_name = libxc_loaded.as_ref().map_or_else(
+                || functional.name().to_string(),
+                |l| dft_core::XcFunctionalSpec::name(l.as_ref()).to_string(),
+            );
+            let libxc_ver = libxc_loaded.as_ref().map(|l| l.version().to_string());
+            let custom_xc = libxc_loaded
+                .map(|l| dft_core::CustomXc(l as std::sync::Arc<dyn dft_core::XcFunctionalSpec>));
             let dft_cfg = DftConfig {
                 functional,
+                custom_xc,
                 grid: deck.dft_grid,
                 max_cycles: deck.scf_config.max_cycles,
                 energy_tol: deck.scf_config.energy_tol,
@@ -2757,7 +2796,7 @@ fn evaluate_single_point_with_options(
                     }
                 }
                 use dispersion::DispersionBackend;
-                let sdftd3_key = dispersion::map_functional_for_sdftd3(functional.name(), damping)?;
+                let sdftd3_key = dispersion::map_functional_for_sdftd3(&xc_display_name, damping)?;
                 let out = d3b.energy_and_gradient(&nums, &pos, sdftd3_key, damping)?;
                 let mut full_grad = vec![[0.0_f64; 3]; mol_eff.atoms.len()];
                 for (ri, &ai) in real_idx.iter().enumerate() {
@@ -2767,8 +2806,38 @@ fn evaluate_single_point_with_options(
             } else {
                 None
             };
+            let d4 = if let (Some(d4b), Some(variant)) = (&d4_backend, d4_variant) {
+                let mut nums = Vec::with_capacity(mol_eff.atoms.len());
+                let mut pos = Vec::with_capacity(mol_eff.atoms.len());
+                let mut real_idx = Vec::with_capacity(mol_eff.atoms.len());
+                for (ai, a) in mol_eff.atoms.iter().enumerate() {
+                    if a.element.atomic_number > 0 {
+                        nums.push(i32::from(a.element.atomic_number));
+                        pos.push(a.position_bohr.0);
+                        real_idx.push(ai);
+                    }
+                }
+                let d4_key = dispersion::map_functional_for_dftd4(&xc_display_name)?;
+                let out = d4b.energy_and_gradient(
+                    &nums,
+                    &pos,
+                    f64::from(mol_eff.charge.0),
+                    d4_key,
+                    variant,
+                )?;
+                let mut full_grad = vec![[0.0_f64; 3]; mol_eff.atoms.len()];
+                for (ri, &ai) in real_idx.iter().enumerate() {
+                    full_grad[ai] = out.gradient_ha_per_bohr[ri];
+                }
+                Some((out, full_grad, variant))
+            } else {
+                None
+            };
             if let Some((ref d3_res, _)) = d3 {
                 dft.total_energy_ha += d3_res.energy_ha;
+            }
+            if let Some((ref d4_res, _, _)) = d4 {
+                dft.total_energy_ha += d4_res.energy_ha;
             }
             let mut energy_ha = dft.total_energy_ha;
             let mut gradient = if need_grad {
@@ -2789,6 +2858,15 @@ fn evaluate_single_point_with_options(
                     }
                     g = NuclearGradient::from_atom_grads(combined);
                 }
+                if let Some((_, ref d4_grad, _)) = d4 {
+                    let mut combined = g.gradient_ha_per_bohr;
+                    for (a, ga) in combined.iter_mut().enumerate() {
+                        ga[0] += d4_grad[a][0];
+                        ga[1] += d4_grad[a][1];
+                        ga[2] += d4_grad[a][2];
+                    }
+                    g = NuclearGradient::from_atom_grads(combined);
+                }
                 Some(g)
             } else {
                 None
@@ -2804,7 +2882,11 @@ fn evaluate_single_point_with_options(
                     None
                 };
                 let mut log_text = format_log_dft(&deck_mol, &basis, backend.capabilities(), &dft);
-                if matches!(functional, dft_core::XcFunctional::Wb97xd) {
+                if let Some(ref lv) = libxc_ver {
+                    log_text.push_str(&format!(
+                        "\nXC backend: libxc {lv} (functional: {xc_display_name})\n"
+                    ));
+                } else if matches!(functional, dft_core::XcFunctional::Wb97xd) {
                     log_text.push_str(
                         "\nwB97X-D: exchange-correlation part only; the empirical dispersion term is NOT included\n",
                     );
@@ -2816,6 +2898,19 @@ fn evaluate_single_point_with_options(
                         d3_res.damping.atm_note(),
                         d3_res.library_version,
                         d3_res.energy_ha
+                    ));
+                }
+                if let Some((ref d4_res, _, variant)) = d4 {
+                    log_text.push_str(&format!(
+                        "\nEmpirical dispersion: {}, {}, library dftd4 {}, E(disp) = {:.12} Eh\n",
+                        variant.label(),
+                        if variant.mbd() {
+                            "with three-body ATM term"
+                        } else {
+                            "no three-body term"
+                        },
+                        d4_res.library_version,
+                        d4_res.energy_ha
                     ));
                 }
                 if backend.capabilities().backend != compute_backend::BackendKind::CpuReference {
@@ -2864,6 +2959,18 @@ fn evaluate_single_point_with_options(
                     json_payload["dispersion_library_version"] = json!(d3_res.library_version);
                     json_payload["d3bj"] =
                         serde_json::to_value(d3_res).map_err(|e| EngineError::Io(e.to_string()))?;
+                }
+                if let Some((ref d4_res, ref d4_grad, variant)) = d4 {
+                    json_payload["dispersion_energy_ha"] = json!(d4_res.energy_ha);
+                    json_payload["dispersion_method"] = json!(variant.label());
+                    json_payload["dispersion_damping"] = json!(variant.label());
+                    json_payload["dispersion_atm"] = json!(variant.mbd());
+                    json_payload["dispersion_library_version"] = json!(d4_res.library_version);
+                    json_payload["dispersion_gradient_ha_per_bohr"] = json!(d4_grad);
+                }
+                if let Some(ref lv) = libxc_ver {
+                    json_payload["libxc_functional"] = json!(xc_display_name);
+                    json_payload["libxc_version"] = json!(lv);
                 }
                 if let Some(p) = &pcm_solver {
                     json_payload["pcm"] = json!({
@@ -3313,6 +3420,7 @@ fn evaluate_single_point_with_options(
             }
             let dft_cfg = DftConfig {
                 functional,
+                custom_xc: None,
                 grid: deck.dft_grid,
                 max_cycles: deck.scf_config.max_cycles,
                 energy_tol: deck.scf_config.energy_tol,

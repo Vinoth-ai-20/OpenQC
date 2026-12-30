@@ -257,14 +257,14 @@ fn build_gjf(row: &MatrixRow, mol: &MoleculeDef) -> String {
         "coarse_same_grid" => " Int=Grid=Coarse",
         _ => " Int=Grid=UltraFine",
     };
-    let disp_kw = if row.feature == "D3BJ" {
-        " EmpiricalDispersion=GD3BJ"
-    } else if row.feature == "D3ZERO" {
-        " EmpiricalDispersion=GD3"
-    } else if row.feature == "D3BJ_ATM" {
-        " EmpiricalDispersion=GD3BJ-ATM"
-    } else {
-        ""
+    let disp_kw = match row.feature.as_str() {
+        "D3BJ" => " EmpiricalDispersion=GD3BJ",
+        "D3ZERO" => " EmpiricalDispersion=GD3",
+        "D3BJ_ATM" => " EmpiricalDispersion=GD3BJ-ATM",
+        "D4" => " EmpiricalDispersion=D4",
+        "D4_2B" => " EmpiricalDispersion=D4(2B)",
+        "D4S" => " EmpiricalDispersion=D4S",
+        _ => "",
     };
     let scrf_kw = if row.reference_program == "PySCF-PCM" {
         let solvent = if row.id.ends_with("_chloroform") {
@@ -834,14 +834,18 @@ pub fn evaluate_row(
         let d3_res = match execute_deck(&deck, &backend, None, &mut |_| {}) {
             Ok(r) => r,
             Err(quantum_types::EngineError::UnsupportedFeature(msg))
-                if deck.empirical_dispersion_d3bj
-                    && msg.contains("s-dftd3 shared library not found") =>
+                if (deck.empirical_dispersion_d3bj
+                    && msg.contains("s-dftd3 shared library not found"))
+                    || msg.contains("dftd4 shared library not found")
+                    || msg.contains("libxc shared library not found") =>
             {
                 return RowResult {
                     row: row.clone(),
                     outcome: RowOutcome::PendingReference,
                     reference_summary: "-".into(),
-                    actual_summary: "SKIPPED: s-dftd3 not installed".into(),
+                    actual_summary: format!(
+                        "SKIPPED: optional runtime library not installed ({msg})"
+                    ),
                     abs_diff: None,
                     ref_version: ref_data.pyscf_version,
                 };
@@ -914,14 +918,18 @@ pub fn evaluate_row(
         match execute_deck(&deck, &backend, None, &mut |_| {}) {
             Ok(r) => (r.total_energy_ha, r.json_payload),
             Err(quantum_types::EngineError::UnsupportedFeature(msg))
-                if deck.empirical_dispersion_d3bj
-                    && msg.contains("s-dftd3 shared library not found") =>
+                if (deck.empirical_dispersion_d3bj
+                    && msg.contains("s-dftd3 shared library not found"))
+                    || msg.contains("dftd4 shared library not found")
+                    || msg.contains("libxc shared library not found") =>
             {
                 return RowResult {
                     row: row.clone(),
                     outcome: RowOutcome::PendingReference,
                     reference_summary: "-".into(),
-                    actual_summary: "SKIPPED: s-dftd3 not installed".into(),
+                    actual_summary: format!(
+                        "SKIPPED: optional runtime library not installed ({msg})"
+                    ),
                     abs_diff: None,
                     ref_version: ref_data.pyscf_version,
                 };
@@ -1347,10 +1355,8 @@ mod tests {
         //    - ECP/GenECP remains in EXPERIMENTAL_METHODS because only LANL2DZ s/p energies & 1e
         //      integrals are validated while d/f valence, spherical d, and ECP gradients remain
         //      experimental.
-        //    - HF GIAO NMR remains in EXPERIMENTAL_METHODS until all 28 rows pass (26/28 validated;
-        //      benzene def2-TZVP and cc-pVTZ still pending optimization/promotion).
         for exp in EXPERIMENTAL_METHODS {
-            if *exp == "ECP/GenECP" || *exp == "HF GIAO NMR" {
+            if *exp == "ECP/GenECP" {
                 continue;
             }
             assert!(

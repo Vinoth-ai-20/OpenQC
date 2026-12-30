@@ -5,6 +5,7 @@
 
 mod dynlib;
 mod sdftd3;
+mod sdftd4;
 
 use quantum_types::{EngineError, Result};
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,10 @@ use serde::{Deserialize, Serialize};
 pub use sdftd3::{
     PLATFORM_LIB_NAMES, SDftd3Backend, SDftd3Info, library_search_candidates, not_found_error,
     probe_sdftd3,
+};
+pub use sdftd4::{
+    D4_PLATFORM_LIB_NAMES, D4Output, D4Variant, Dftd4Backend, Dftd4Info,
+    d4_library_search_candidates, d4_not_found_error, map_functional_for_dftd4, probe_dftd4,
 };
 
 /// Supported D3 damping schemes.

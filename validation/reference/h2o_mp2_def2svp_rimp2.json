@@ -1,0 +1,14 @@
+{
+  "id": "h2o_mp2_def2svp_rimp2",
+  "property": "energy_ha",
+  "reference_value": -76.16449667618272,
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 24,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "5f7cbfe1cfb28ece3937fd58819bf9b392cf0844462af29594a85bed35bc6d96",
+  "auxbasis": "def2-svp-rifit",
+  "df_mode": "RI-MP2",
+  "hf_energy_ha": -75.9609851613508,
+  "mp2_corr_energy_ha": -0.20351151483192334
+}

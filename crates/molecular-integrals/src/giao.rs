@@ -34,7 +34,7 @@ use linear_algebra::Matrix64;
 use quantum_types::Result;
 use rayon::prelude::*;
 
-use crate::hermite::{HermiteCoulombTable, HermiteE1D, hermite_e_1d};
+use crate::hermite::{HermiteCoulombTable, HermiteE1D, hermite_e_1d, hermite_e_1d_into};
 use crate::spherical::cartesian_to_spherical_matrix;
 use crate::two_electron::SchwarzMatrix;
 
@@ -734,32 +734,67 @@ pub fn compute_giao_fock_deriv_exchange(
         })
         .collect::<Result<Vec<_>>>()?;
 
+    // Precompute bra and ket shell-pair Hermite tables ONCE (zero per-quartet Hermite allocations!)
+    let tuples_by_l: Vec<Vec<[u8; 3]>> = (0..=8u8).map(cartesian_tuples).collect();
+    let max_l = basis
+        .shells
+        .iter()
+        .map(|s| s.angular_momentum.0 as usize)
+        .max()
+        .unwrap_or(0);
+    let _ = max_l;
+
+    let ket_idx_pairs: Vec<(usize, usize)> = (0..ns)
+        .flat_map(|sk| (0..=sk).map(move |sl| (sk, sl)))
+        .collect();
+    let ket_pairs: Vec<GiaoKetPair> = ket_idx_pairs
+        .into_par_iter()
+        .map(|(sk, sl)| GiaoKetPair::build(&basis.shells[sk], &basis.shells[sl], &tuples_by_l))
+        .collect();
+
+    let bra_data: Vec<GiaoBraPair> = bra_pairs
+        .par_iter()
+        .map(|&(si, sj)| {
+            GiaoBraPair::build(
+                &basis.shells[si],
+                &basis.shells[sj],
+                gauge_origin_bohr,
+                &tuples_by_l,
+            )
+        })
+        .collect();
+
     let n2 = n * n;
+    let prim_tol = (threshold * 1.0e-5).min(1.0e-17);
     let accum = bra_pairs
+        .iter()
+        .zip(bra_data.iter())
+        .collect::<Vec<_>>()
         .into_par_iter()
         .try_fold(
-            || (vec![0.0_f64; 3 * n2], vec![0.0_f64; 3 * n2]),
-            |(mut j_acc, mut a_acc), (si, sj)| -> Result<_> {
-                let sa = &basis.shells[si];
-                let sb = &basis.shells[sj];
+            || {
+                (
+                    vec![0.0_f64; 3 * n2],
+                    vec![0.0_f64; 3 * n2],
+                    GiaoScratch::default(),
+                )
+            },
+            |(mut j_acc, mut a_acc, mut scratch), (&(si, sj), bra)| -> Result<_> {
                 let oi = basis.shell_ao_offsets[si];
                 let oj = basis.shell_ao_offsets[sj];
-                let ni = sa.n_functions();
-                let nj = sb.n_functions();
+                let ni = basis.shells[si].n_functions();
+                let nj = basis.shells[sj].n_functions();
                 let q_ij = schwarz.get(si, sj);
-                let ra = sa.center_bohr.0;
-                let rb = sb.center_bohr.0;
-                let rab = [ra[0] - rb[0], ra[1] - rb[1], ra[2] - rb[2]];
+                let rab = bra.rab;
                 let rab_norm = (rab[0] * rab[0] + rab[1] * rab[1] + rab[2] * rab[2]).sqrt();
 
                 for sk in 0..ns {
                     let ok = basis.shell_ao_offsets[sk];
-                    let sc = &basis.shells[sk];
-                    let nk = sc.n_functions();
+                    let nk = basis.shells[sk].n_functions();
+                    let ket_row = sk * (sk + 1) / 2;
                     for sl in 0..=sk {
                         let ol = basis.shell_ao_offsets[sl];
-                        let sd = &basis.shells[sl];
-                        let nl = sd.n_functions();
+                        let nl = basis.shells[sl].n_functions();
                         let q_kl = schwarz.get(sk, sl);
                         let p_max = p_shell_max[sk * ns + sl]
                             .max(p_shell_max[sj * ns + sl])
@@ -770,17 +805,16 @@ pub fn compute_giao_fock_deriv_exchange(
                         if q_ij * q_kl * p_max * rab_norm < threshold * 1.0e-3 {
                             continue;
                         }
-                        let w_blk = shell_quartet_giao_w(
-                            sa,
-                            sb,
-                            sc,
-                            sd,
-                            rab,
-                            gauge_origin_bohr,
+                        let ket = &ket_pairs[ket_row + sl];
+                        let w_blk = shell_quartet_giao_w_fast(
+                            bra,
+                            ket,
+                            prim_tol,
                             &sph_xforms[si],
                             &sph_xforms[sj],
                             &sph_xforms[sk],
                             &sph_xforms[sl],
+                            &mut scratch,
                         )?;
                         let stride_c = nl;
                         let stride_b = nk * nl;
@@ -821,21 +855,27 @@ pub fn compute_giao_fock_deriv_exchange(
                         }
                     }
                 }
-                Ok((j_acc, a_acc))
+                Ok((j_acc, a_acc, scratch))
             },
         )
         .try_reduce(
-            || (vec![0.0_f64; 3 * n2], vec![0.0_f64; 3 * n2]),
-            |(mut j1, mut a1), (j2, a2)| {
+            || {
+                (
+                    vec![0.0_f64; 3 * n2],
+                    vec![0.0_f64; 3 * n2],
+                    GiaoScratch::default(),
+                )
+            },
+            |(mut j1, mut a1, s1), (j2, a2, _)| {
                 for k in 0..(3 * n2) {
                     j1[k] += j2[k];
                     a1[k] += a2[k];
                 }
-                Ok((j1, a1))
+                Ok((j1, a1, s1))
             },
         )?;
 
-    let (j_tot, a_tot) = accum;
+    let (j_tot, a_tot, _) = accum;
     let mut out = std::array::from_fn(|_| Matrix64::zeros(n, n));
     for (beta, out_b) in out.iter_mut().enumerate() {
         let base = beta * n2;
@@ -850,179 +890,368 @@ pub fn compute_giao_fock_deriv_exchange(
     Ok(out)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn shell_quartet_giao_w(
-    sa: &ContractedShell,
-    sb: &ContractedShell,
-    sc: &ContractedShell,
-    sd: &ContractedShell,
+#[derive(Default)]
+struct GiaoScratch {
+    r_scratch: crate::hermite::HermiteRScratch,
+    cd_r: Vec<f64>,
+    mx: Vec<f64>,
+    my: Vec<f64>,
+    mz: Vec<f64>,
+    w_cart: [Vec<f64>; 3],
+    w_out: [Vec<f64>; 3],
+    sph_a: Vec<f64>,
+    sph_b: Vec<f64>,
+}
+
+struct GiaoBraPrim {
+    p: f64,
+    inv_p: f64,
+    px: f64,
+    py: f64,
+    pz: f64,
+    bound: f64,
+    ex: Vec<f64>,
+    ey: Vec<f64>,
+    ez: Vec<f64>,
+    norms: Vec<f64>,
+}
+
+struct GiaoBraPair {
+    la: usize,
+    lb: usize,
+    nca: usize,
+    ncb: usize,
+    j_dim: usize,
+    t_dim: usize,
     rab: [f64; 3],
-    gauge_o: [f64; 3],
+    bo: [f64; 3],
+    tuples_a: Vec<[u8; 3]>,
+    tuples_b: Vec<[u8; 3]>,
+    prims: Vec<GiaoBraPrim>,
+}
+
+impl GiaoBraPair {
+    fn build(
+        sa: &ContractedShell,
+        sb: &ContractedShell,
+        gauge_o: [f64; 3],
+        tuples_by_l: &[Vec<[u8; 3]>],
+    ) -> Self {
+        let la = sa.angular_momentum.0 as usize;
+        let lb = sb.angular_momentum.0 as usize;
+        let tuples_a = tuples_by_l[la].clone();
+        let tuples_b = tuples_by_l[lb].clone();
+        let nca = tuples_a.len();
+        let ncb = tuples_b.len();
+        let ra = sa.center_bohr.0;
+        let rb = sb.center_bohr.0;
+        let rab = [ra[0] - rb[0], ra[1] - rb[1], ra[2] - rb[2]];
+        let bo = [rb[0] - gauge_o[0], rb[1] - gauge_o[1], rb[2] - gauge_o[2]];
+        let j_dim = lb + 2;
+        let t_dim = la + lb + 2;
+        let mut prims = Vec::with_capacity(sa.primitives.len() * sb.primitives.len());
+        let ab2 = rab[0] * rab[0] + rab[1] * rab[1] + rab[2] * rab[2];
+        for pa in &sa.primitives {
+            let aa = pa.exponent;
+            for pb in &sb.primitives {
+                let ab = pb.exponent;
+                let p = aa + ab;
+                let mu = aa * ab / p;
+                let e_ab = (-mu * ab2).exp();
+                let mut ex = Vec::new();
+                let mut ey = Vec::new();
+                let mut ez = Vec::new();
+                hermite_e_1d_into(la, lb + 1, aa, ab, ra[0], rb[0], &mut ex);
+                hermite_e_1d_into(la, lb + 1, aa, ab, ra[1], rb[1], &mut ey);
+                hermite_e_1d_into(la, lb + 1, aa, ab, ra[2], rb[2], &mut ez);
+                let mut norms = Vec::with_capacity(nca * ncb);
+                let mut max_n = 0.0_f64;
+                let cp = pa.coefficient * pb.coefficient;
+                for &[ax, ay, az] in &tuples_a {
+                    let na = cartesian_normalization(aa, ax, ay, az);
+                    for &[bx, by, bz] in &tuples_b {
+                        let nb = cartesian_normalization(ab, bx, by, bz);
+                        let w = cp * na * nb;
+                        max_n = max_n.max(w.abs());
+                        norms.push(w);
+                    }
+                }
+                let bo_norm = (bo[0] * bo[0] + bo[1] * bo[1] + bo[2] * bo[2]).sqrt();
+                let bound = max_n * e_ab * (1.0 + bo_norm + (1.0 / p).sqrt());
+                prims.push(GiaoBraPrim {
+                    p,
+                    inv_p: 1.0 / p,
+                    px: (aa * ra[0] + ab * rb[0]) / p,
+                    py: (aa * ra[1] + ab * rb[1]) / p,
+                    pz: (aa * ra[2] + ab * rb[2]) / p,
+                    bound,
+                    ex,
+                    ey,
+                    ez,
+                    norms,
+                });
+            }
+        }
+        Self {
+            la,
+            lb,
+            nca,
+            ncb,
+            j_dim,
+            t_dim,
+            rab,
+            bo,
+            tuples_a,
+            tuples_b,
+            prims,
+        }
+    }
+}
+
+struct GiaoKetPrim {
+    q: f64,
+    inv_q: f64,
+    qx: f64,
+    qy: f64,
+    qz: f64,
+    bound: f64,
+    ex: Vec<f64>,
+    ey: Vec<f64>,
+    ez: Vec<f64>,
+    norms: Vec<f64>,
+}
+
+struct GiaoKetPair {
+    lc: usize,
+    ld: usize,
+    ncc: usize,
+    ncd: usize,
+    j_dim: usize,
+    t_dim: usize,
+    tuples_c: Vec<[u8; 3]>,
+    tuples_d: Vec<[u8; 3]>,
+    prims: Vec<GiaoKetPrim>,
+}
+
+impl GiaoKetPair {
+    fn build(sc: &ContractedShell, sd: &ContractedShell, tuples_by_l: &[Vec<[u8; 3]>]) -> Self {
+        let lc = sc.angular_momentum.0 as usize;
+        let ld = sd.angular_momentum.0 as usize;
+        let tuples_c = tuples_by_l[lc].clone();
+        let tuples_d = tuples_by_l[ld].clone();
+        let ncc = tuples_c.len();
+        let ncd = tuples_d.len();
+        let rc = sc.center_bohr.0;
+        let rd = sd.center_bohr.0;
+        let cd2 = (rc[0] - rd[0]).powi(2) + (rc[1] - rd[1]).powi(2) + (rc[2] - rd[2]).powi(2);
+        let j_dim = ld + 1;
+        let t_dim = lc + ld + 1;
+        let mut prims = Vec::with_capacity(sc.primitives.len() * sd.primitives.len());
+        for pc in &sc.primitives {
+            let ac = pc.exponent;
+            for pd in &sd.primitives {
+                let ad = pd.exponent;
+                let q = ac + ad;
+                let mu = ac * ad / q;
+                let e_cd = (-mu * cd2).exp();
+                let mut ex = Vec::new();
+                let mut ey = Vec::new();
+                let mut ez = Vec::new();
+                hermite_e_1d_into(lc, ld, ac, ad, rc[0], rd[0], &mut ex);
+                hermite_e_1d_into(lc, ld, ac, ad, rc[1], rd[1], &mut ey);
+                hermite_e_1d_into(lc, ld, ac, ad, rc[2], rd[2], &mut ez);
+                let mut norms = Vec::with_capacity(ncc * ncd);
+                let mut max_n = 0.0_f64;
+                let cp = pc.coefficient * pd.coefficient;
+                for &[cx, cy, cz] in &tuples_c {
+                    let nc = cartesian_normalization(ac, cx, cy, cz);
+                    for &[dx, dy, dz] in &tuples_d {
+                        let nd = cartesian_normalization(ad, dx, dy, dz);
+                        let w = cp * nc * nd;
+                        max_n = max_n.max(w.abs());
+                        norms.push(w);
+                    }
+                }
+                prims.push(GiaoKetPrim {
+                    q,
+                    inv_q: 1.0 / q,
+                    qx: (ac * rc[0] + ad * rd[0]) / q,
+                    qy: (ac * rc[1] + ad * rd[1]) / q,
+                    qz: (ac * rc[2] + ad * rd[2]) / q,
+                    bound: max_n * e_cd,
+                    ex,
+                    ey,
+                    ez,
+                    norms,
+                });
+            }
+        }
+        Self {
+            lc,
+            ld,
+            ncc,
+            ncd,
+            j_dim,
+            t_dim,
+            tuples_c,
+            tuples_d,
+            prims,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shell_quartet_giao_w_fast<'a>(
+    bra: &GiaoBraPair,
+    ket: &GiaoKetPair,
+    prim_tol: f64,
     xf_a: &Option<(usize, Vec<f64>)>,
     xf_b: &Option<(usize, Vec<f64>)>,
     xf_c: &Option<(usize, Vec<f64>)>,
     xf_d: &Option<(usize, Vec<f64>)>,
-) -> Result<[Vec<f64>; 3]> {
-    let la = sa.angular_momentum.0 as usize;
-    let lb = sb.angular_momentum.0 as usize;
-    let lc = sc.angular_momentum.0 as usize;
-    let ld = sd.angular_momentum.0 as usize;
-    let ta = cartesian_tuples(sa.angular_momentum.0);
-    let tb = cartesian_tuples(sb.angular_momentum.0);
-    let tc = cartesian_tuples(sc.angular_momentum.0);
-    let td = cartesian_tuples(sd.angular_momentum.0);
-    let (nca, ncb, ncc, ncd) = (ta.len(), tb.len(), tc.len(), td.len());
+    sc: &'a mut GiaoScratch,
+) -> Result<&'a [Vec<f64>; 3]> {
+    let l_ab_1 = bra.la + bra.lb + 1;
+    let l_tot_max = l_ab_1 + ket.lc + ket.ld;
+    let (nca, ncb, ncc, ncd) = (bra.nca, bra.ncb, ket.ncc, ket.ncd);
     let n_cart = nca * ncb * ncc * ncd;
-
-    let ra = sa.center_bohr.0;
-    let rb = sb.center_bohr.0;
-    let rc = sc.center_bohr.0;
-    let rd = sd.center_bohr.0;
-    let bo = [rb[0] - gauge_o[0], rb[1] - gauge_o[1], rb[2] - gauge_o[2]];
-    let l_tot_max = la + lb + lc + ld + 1;
+    let n_cd = ncc * ncd;
+    let dim_ab = l_ab_1 + 1;
+    let n_tuv = dim_ab * dim_ab * dim_ab;
+    let cd_len = n_cd * n_tuv;
     let two_pi_52 = 2.0 * PI.powf(2.5);
 
-    let mut w_cart = [
-        vec![0.0_f64; n_cart],
-        vec![0.0_f64; n_cart],
-        vec![0.0_f64; n_cart],
-    ];
+    sc.mx.clear();
+    sc.mx.resize(n_cart, 0.0);
+    sc.my.clear();
+    sc.my.resize(n_cart, 0.0);
+    sc.mz.clear();
+    sc.mz.resize(n_cart, 0.0);
+    if sc.cd_r.len() < cd_len {
+        sc.cd_r.resize(cd_len, 0.0);
+    }
+
+    let jab = bra.j_dim;
+    let tab = bra.t_dim;
+    let jcd = ket.j_dim;
+    let tcd = ket.t_dim;
+    let bo = bra.bo;
     let stride_c = ncd;
     let stride_b = ncc * ncd;
     let stride_a = ncb * ncc * ncd;
 
-    for pa in &sa.primitives {
-        let aa = pa.exponent;
-        for pb in &sb.primitives {
-            let ab = pb.exponent;
-            let p = aa + ab;
-            let px = (aa * ra[0] + ab * rb[0]) / p;
-            let py = (aa * ra[1] + ab * rb[1]) / p;
-            let pz = (aa * ra[2] + ab * rb[2]) / p;
+    for ab in &bra.prims {
+        for cd in &ket.prims {
+            let pq = ab.p + cd.q;
+            let pref = two_pi_52 * ab.inv_p * cd.inv_q / pq.sqrt();
+            if ab.bound * cd.bound * pref < prim_tol {
+                continue;
+            }
+            let alpha_pq = ab.p * cd.q / pq;
+            let r_dim = crate::hermite::HermiteCoulombTable::compute_into(
+                l_tot_max,
+                alpha_pq,
+                [ab.px - cd.qx, ab.py - cd.qy, ab.pz - cd.qz],
+                &mut sc.r_scratch,
+            );
+            let r_data = &sc.r_scratch.r0;
 
-            let ex_ab = hermite_e_1d(la, lb + 1, aa, ab, ra[0], rb[0]);
-            let ey_ab = hermite_e_1d(la, lb + 1, aa, ab, ra[1], rb[1]);
-            let ez_ab = hermite_e_1d(la, lb + 1, aa, ab, ra[2], rb[2]);
-
-            for pc in &sc.primitives {
-                let ac = pc.exponent;
-                for pd in &sd.primitives {
-                    let ad = pd.exponent;
-                    let q = ac + ad;
-                    let qx = (ac * rc[0] + ad * rd[0]) / q;
-                    let qy = (ac * rc[1] + ad * rd[1]) / q;
-                    let qz = (ac * rc[2] + ad * rd[2]) / q;
-
-                    let ex_cd = hermite_e_1d(lc, ld, ac, ad, rc[0], rd[0]);
-                    let ey_cd = hermite_e_1d(lc, ld, ac, ad, rc[1], rd[1]);
-                    let ez_cd = hermite_e_1d(lc, ld, ac, ad, rc[2], rd[2]);
-
-                    let alpha_pq = p * q / (p + q);
-                    let pref = two_pi_52 / (p * q * (p + q).sqrt())
-                        * pa.coefficient
-                        * pb.coefficient
-                        * pc.coefficient
-                        * pd.coefficient;
-                    let r_tab = HermiteCoulombTable::compute(
-                        l_tot_max,
-                        alpha_pq,
-                        [px - qx, py - qy, pz - qz],
-                    );
-
-                    // Pre-contract CD Hermite terms into flat table [c][d] -> sum_{t'u'v'} (-1)^{...} E_cd R
-                    let tx_max = la + lb + 1;
-                    let uy_max = la + lb + 1;
-                    let vz_max = la + lb + 1;
-                    let n_tuv = (tx_max + 1) * (uy_max + 1) * (vz_max + 1);
-                    let mut cd_r = vec![0.0_f64; ncc * ncd * n_tuv];
-                    for (ic, &[cx_u, cy_u, cz_u]) in tc.iter().enumerate() {
-                        let norm_c = cartesian_normalization(ac, cx_u, cy_u, cz_u);
-                        let (cx, cy, cz) = (cx_u as usize, cy_u as usize, cz_u as usize);
-                        for (id, &[dx_u, dy_u, dz_u]) in td.iter().enumerate() {
-                            let norm_d = cartesian_normalization(ad, dx_u, dy_u, dz_u);
-                            let w_cd = pref * norm_c * norm_d;
-                            let base = (ic * ncd + id) * n_tuv;
-                            let (dx, dy, dz) = (dx_u as usize, dy_u as usize, dz_u as usize);
-                            for t in 0..=tx_max {
-                                for u in 0..=uy_max {
-                                    for v in 0..=vz_max {
-                                        let mut acc = 0.0;
-                                        for tp in 0..=(cx + dx) {
-                                            let ec = ex_cd.get(cx, dx, tp);
-                                            for up in 0..=(cy + dy) {
-                                                let ecy = ec * ey_cd.get(cy, dy, up);
-                                                for vp in 0..=(cz + dz) {
-                                                    let sgn = if (tp + up + vp) & 1 == 1 {
-                                                        -1.0
-                                                    } else {
-                                                        1.0
-                                                    };
-                                                    acc += sgn
-                                                        * ecy
-                                                        * ez_cd.get(cz, dz, vp)
-                                                        * r_tab.get(t + tp, u + up, v + vp);
-                                                }
-                                            }
+            sc.cd_r[..cd_len].fill(0.0);
+            for (ic, &[cx_u, cy_u, cz_u]) in ket.tuples_c.iter().enumerate() {
+                let (cx, cy, cz) = (cx_u as usize, cy_u as usize, cz_u as usize);
+                for (id, &[dx_u, dy_u, dz_u]) in ket.tuples_d.iter().enumerate() {
+                    let (dx, dy, dz) = (dx_u as usize, dy_u as usize, dz_u as usize);
+                    let w_cd = pref * cd.norms[ic * ncd + id];
+                    let base_cd = (ic * ncd + id) * n_tuv;
+                    for tp in 0..=(cx + dx) {
+                        let sgn_t = if tp & 1 == 1 { -1.0 } else { 1.0 };
+                        let ec = sgn_t * cd.ex[(cx * jcd + dx) * tcd + tp];
+                        if ec.abs() < 1.0e-22 {
+                            continue;
+                        }
+                        for up in 0..=(cy + dy) {
+                            let sgn_u = if up & 1 == 1 { -1.0 } else { 1.0 };
+                            let ecy = ec * sgn_u * cd.ey[(cy * jcd + dy) * tcd + up];
+                            if ecy.abs() < 1.0e-22 {
+                                continue;
+                            }
+                            for vp in 0..=(cz + dz) {
+                                let sgn_v = if vp & 1 == 1 { -1.0 } else { 1.0 };
+                                let w_h = w_cd * ecy * sgn_v * cd.ez[(cz * jcd + dz) * tcd + vp];
+                                if w_h.abs() < 1.0e-22 {
+                                    continue;
+                                }
+                                for t in 0..=l_ab_1 {
+                                    for u in 0..=(l_ab_1 - t) {
+                                        let r_off = ((t + tp) * r_dim + (u + up)) * r_dim + vp;
+                                        let c_off = base_cd + (t * dim_ab + u) * dim_ab;
+                                        for v in 0..=(l_ab_1 - t - u) {
+                                            sc.cd_r[c_off + v] += w_h * r_data[r_off + v];
                                         }
-                                        cd_r[base + (t * (uy_max + 1) + u) * (vz_max + 1) + v] =
-                                            w_cd * acc;
                                     }
                                 }
                             }
                         }
                     }
+                }
+            }
 
-                    for (ia, &[ax_u, ay_u, az_u]) in ta.iter().enumerate() {
-                        let norm_a = cartesian_normalization(aa, ax_u, ay_u, az_u);
-                        let (ax, ay, az) = (ax_u as usize, ay_u as usize, az_u as usize);
-                        for (ib, &[bx_u, by_u, bz_u]) in tb.iter().enumerate() {
-                            let norm_b = cartesian_normalization(ab, bx_u, by_u, bz_u);
-                            let w_ab = 0.5 * norm_a * norm_b;
-                            let (bx, by, bz) = (bx_u as usize, by_u as usize, bz_u as usize);
-                            let ab_tx = ax + bx + 1;
-                            let ab_uy = ay + by + 1;
-                            let ab_vz = az + bz + 1;
-                            for ic in 0..ncc {
-                                for id in 0..ncd {
-                                    let base = (ic * ncd + id) * n_tuv;
-                                    let mut mx = 0.0;
-                                    let mut my = 0.0;
-                                    let mut mz = 0.0;
-                                    for t in 0..=ab_tx {
-                                        let ex0 = if t <= ax + bx {
-                                            ex_ab.get(ax, bx, t)
-                                        } else {
-                                            0.0
-                                        };
-                                        let ex_r = ex_ab.get(ax, bx + 1, t) + bo[0] * ex0;
-                                        for u in 0..=ab_uy {
-                                            let ey0 = if u <= ay + by {
-                                                ey_ab.get(ay, by, u)
-                                            } else {
-                                                0.0
-                                            };
-                                            let ey_r = ey_ab.get(ay, by + 1, u) + bo[1] * ey0;
-                                            let row_tu =
-                                                base + (t * (uy_max + 1) + u) * (vz_max + 1);
-                                            for v in 0..=ab_vz {
-                                                let ez0 = if v <= az + bz {
-                                                    ez_ab.get(az, bz, v)
-                                                } else {
-                                                    0.0
-                                                };
-                                                let ez_r = ez_ab.get(az, bz + 1, v) + bo[2] * ez0;
-                                                let rv = cd_r[row_tu + v];
-                                                mx += ex_r * ey0 * ez0 * rv;
-                                                my += ex0 * ey_r * ez0 * rv;
-                                                mz += ex0 * ey0 * ez_r * rv;
-                                            }
-                                        }
-                                    }
-                                    let wv = cross(rab, [mx, my, mz]);
-                                    let idx = ia * stride_a + ib * stride_b + ic * stride_c + id;
-                                    for beta in 0..3 {
-                                        w_cart[beta][idx] += w_ab * wv[beta];
-                                    }
+            for (ia, &[ax_u, ay_u, az_u]) in bra.tuples_a.iter().enumerate() {
+                let (ax, ay, az) = (ax_u as usize, ay_u as usize, az_u as usize);
+                for (ib, &[bx_u, by_u, bz_u]) in bra.tuples_b.iter().enumerate() {
+                    let (bx, by, bz) = (bx_u as usize, by_u as usize, bz_u as usize);
+                    let w_ab = ab.norms[ia * ncb + ib];
+                    let ab_base = ia * stride_a + ib * stride_b;
+                    let ab_tx = ax + bx + 1;
+                    let ab_uy = ay + by + 1;
+                    let ab_vz = az + bz + 1;
+                    for t in 0..=ab_tx {
+                        let ex0 = if t <= ax + bx {
+                            ab.ex[(ax * jab + bx) * tab + t]
+                        } else {
+                            0.0
+                        };
+                        let ex_r = ab.ex[(ax * jab + bx + 1) * tab + t] + bo[0] * ex0;
+                        if ex0 == 0.0 && ex_r == 0.0 {
+                            continue;
+                        }
+                        for u in 0..=ab_uy {
+                            let ey0 = if u <= ay + by {
+                                ab.ey[(ay * jab + by) * tab + u]
+                            } else {
+                                0.0
+                            };
+                            let ey_r = ab.ey[(ay * jab + by + 1) * tab + u] + bo[1] * ey0;
+                            if ey0 == 0.0 && ey_r == 0.0 {
+                                continue;
+                            }
+                            let c_rx = ex_r * ey0;
+                            let c_ry = ex0 * ey_r;
+                            let c_00 = ex0 * ey0;
+                            let row_tu = (t * dim_ab + u) * dim_ab;
+                            for v in 0..=ab_vz {
+                                if t + u + v > l_ab_1 {
+                                    break;
+                                }
+                                let ez0 = if v <= az + bz {
+                                    ab.ez[(az * jab + bz) * tab + v]
+                                } else {
+                                    0.0
+                                };
+                                let ez_r = ab.ez[(az * jab + bz + 1) * tab + v] + bo[2] * ez0;
+                                let wx = w_ab * c_rx * ez0;
+                                let wy = w_ab * c_ry * ez0;
+                                let wz = w_ab * c_00 * ez_r;
+                                if wx == 0.0 && wy == 0.0 && wz == 0.0 {
+                                    continue;
+                                }
+                                let tuv_off = row_tu + v;
+                                for icd in 0..n_cd {
+                                    let rv = sc.cd_r[icd * n_tuv + tuv_off];
+                                    let idx = ab_base + icd;
+                                    sc.mx[idx] += wx * rv;
+                                    sc.my[idx] += wy * rv;
+                                    sc.mz[idx] += wz * rv;
                                 }
                             }
                         }
@@ -1032,16 +1261,44 @@ fn shell_quartet_giao_w(
         }
     }
 
-    if xf_a.is_none() && xf_b.is_none() && xf_c.is_none() && xf_d.is_none() {
-        return Ok(w_cart);
+    let rab = bra.rab;
+    for w_b in &mut sc.w_cart {
+        w_b.clear();
+        w_b.resize(n_cart, 0.0);
     }
-    Ok(std::array::from_fn(|beta| {
-        apply_sph_4(&w_cart[beta], nca, ncb, ncc, ncd, xf_a, xf_b, xf_c, xf_d)
-    }))
+    for idx in 0..n_cart {
+        let m = [sc.mx[idx], sc.my[idx], sc.mz[idx]];
+        let wv = cross(rab, m);
+        sc.w_cart[0][idx] = 0.5 * wv[0];
+        sc.w_cart[1][idx] = 0.5 * wv[1];
+        sc.w_cart[2][idx] = 0.5 * wv[2];
+    }
+
+    let _ = stride_c;
+    if xf_a.is_none() && xf_b.is_none() && xf_c.is_none() && xf_d.is_none() {
+        return Ok(&sc.w_cart);
+    }
+    for beta in 0..3 {
+        apply_sph_4_into(
+            &sc.w_cart[beta],
+            nca,
+            ncb,
+            ncc,
+            ncd,
+            xf_a,
+            xf_b,
+            xf_c,
+            xf_d,
+            &mut sc.sph_a,
+            &mut sc.sph_b,
+            &mut sc.w_out[beta],
+        );
+    }
+    Ok(&sc.w_out)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn apply_sph_4(
+fn apply_sph_4_into(
     src: &[f64],
     nca: usize,
     ncb: usize,
@@ -1051,30 +1308,45 @@ fn apply_sph_4(
     xf_b: &Option<(usize, Vec<f64>)>,
     xf_c: &Option<(usize, Vec<f64>)>,
     xf_d: &Option<(usize, Vec<f64>)>,
-) -> Vec<f64> {
-    let mut cur = src.to_vec();
+    buf_a: &mut Vec<f64>,
+    buf_b: &mut Vec<f64>,
+    out: &mut Vec<f64>,
+) {
+    buf_a.clear();
+    buf_a.extend_from_slice(src);
     let (mut na, mut nb, mut nc, nd) = (nca, ncb, ncc, ncd);
+    let mut use_a = true;
 
     if let Some((ra, ma)) = xf_a {
-        let mut next = vec![0.0_f64; ra * nb * nc * nd];
+        let (cur, next) = (&*buf_a, &mut *buf_b);
         let rest = nb * nc * nd;
+        next.clear();
+        next.resize(ra * rest, 0.0);
         for i in 0..*ra {
             for ia in 0..na {
                 let w = ma[i * na + ia];
                 if w == 0.0 {
                     continue;
                 }
+                let s = &cur[ia * rest..(ia + 1) * rest];
+                let d = &mut next[i * rest..(i + 1) * rest];
                 for k in 0..rest {
-                    next[i * rest + k] += w * cur[ia * rest + k];
+                    d[k] += w * s[k];
                 }
             }
         }
-        cur = next;
         na = *ra;
+        use_a = false;
     }
     if let Some((rb, mb)) = xf_b {
-        let mut next = vec![0.0_f64; na * rb * nc * nd];
+        let (cur, next): (&[f64], &mut Vec<f64>) = if use_a {
+            (&*buf_a, &mut *buf_b)
+        } else {
+            (&*buf_b, &mut *buf_a)
+        };
         let cd = nc * nd;
+        next.clear();
+        next.resize(na * rb * cd, 0.0);
         for a in 0..na {
             for i in 0..*rb {
                 for ib in 0..nb {
@@ -1090,11 +1362,17 @@ fn apply_sph_4(
                 }
             }
         }
-        cur = next;
         nb = *rb;
+        use_a = !use_a;
     }
     if let Some((rc, mc)) = xf_c {
-        let mut next = vec![0.0_f64; na * nb * rc * nd];
+        let (cur, next): (&[f64], &mut Vec<f64>) = if use_a {
+            (&*buf_a, &mut *buf_b)
+        } else {
+            (&*buf_b, &mut *buf_a)
+        };
+        next.clear();
+        next.resize(na * nb * rc * nd, 0.0);
         for ab in 0..(na * nb) {
             for i in 0..*rc {
                 for ic in 0..nc {
@@ -1110,11 +1388,13 @@ fn apply_sph_4(
                 }
             }
         }
-        cur = next;
         nc = *rc;
+        use_a = !use_a;
     }
     if let Some((rd, md)) = xf_d {
-        let mut next = vec![0.0_f64; na * nb * nc * rd];
+        let cur: &[f64] = if use_a { buf_a } else { buf_b };
+        out.clear();
+        out.resize(na * nb * nc * rd, 0.0);
         for abc in 0..(na * nb * nc) {
             let s_off = abc * nd;
             let d_off = abc * rd;
@@ -1123,10 +1403,12 @@ fn apply_sph_4(
                 for id in 0..nd {
                     acc += md[i * nd + id] * cur[s_off + id];
                 }
-                next[d_off + i] = acc;
+                out[d_off + i] = acc;
             }
         }
-        cur = next;
+    } else {
+        let cur: &[f64] = if use_a { buf_a } else { buf_b };
+        out.clear();
+        out.extend_from_slice(cur);
     }
-    cur
 }

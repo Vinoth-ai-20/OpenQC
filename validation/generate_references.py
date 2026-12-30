@@ -122,6 +122,12 @@ PYSCF_XC_MAP = {
     "TPSS": "tpss",
     "M06-2X": "m062x",
     "wB97X-D": "wb97xd",
+    "SCAN": "mgga_x_scan,mgga_c_scan",
+    "r2SCAN": "mgga_x_r2scan,mgga_c_r2scan",
+    "CAM-B3LYP": "hyb_gga_xc_cam_b3lyp",
+    "wB97X": "hyb_gga_xc_wb97x",
+    "revPBE": "gga_x_pbe_r,gga_c_pbe",
+    "M06-L": "mgga_x_m06_l,mgga_c_m06_l",
 }
 
 
@@ -678,6 +684,44 @@ def main(argv: list[str] | None = None) -> int:
             }
             (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
             print(f"Generated ECP diag reference: {rid} (nelec={pmol.nelectron}, nbas={pmol.nao_nr()})")
+            continue
+
+        if prop in ("dispersion_ha", "dispersion_grad_max_ha_bohr") and row.get("reference_program") == "dftd4-python":
+            from dftd4.interface import DampingParam, DispersionModel
+
+            z_map = {"H": 1, "C": 6, "N": 7, "O": 8, "S": 16, "F": 9, "Cl": 17, "Na": 11}
+            numbers = np.asarray([z_map[a[0]] for a in mol_spec["atoms"]], dtype=np.int32)
+            positions_bohr = np.asarray([a[1:] for a in mol_spec["atoms"]], dtype=float) / BOHR_TO_ANGSTROM
+            method_l = method.lower()
+            use_atm = row["feature"] != "D4_2B"
+            param = DampingParam(method=method_l)
+            model = DispersionModel(numbers, positions_bohr, charge=float(mol_spec["charge"]))
+            res = model.get_dispersion(param, grad=True)
+            if not use_atm:
+                # Re-evaluate two-body-only damping when supported by installed dftd4-python.
+                param = DampingParam(method=method_l, s9=0.0)
+                res = model.get_dispersion(param, grad=True)
+            if prop == "dispersion_grad_max_ha_bohr":
+                ref_val = res["gradient"].tolist()
+            else:
+                ref_val = float(res["energy"])
+            payload = {
+                "id": rid,
+                "property": prop,
+                "reference_value": ref_val,
+                "dispersion_gradient_ha_bohr": res["gradient"].tolist(),
+                "dispersion_energy_ha": float(res["energy"]),
+                "damping": row["feature"],
+                "atm": use_atm,
+                "charge": int(mol_spec["charge"]),
+                "pyscf_version": pyscf.__version__,
+                "pyscf_nao": int(pmol.nao),
+                "psi4_version": psi4_ver,
+                "host_os": platform.platform(),
+                "script_sha256": script_sha256,
+            }
+            (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            print(f"Generated D4 reference: {rid} -> {prop}")
             continue
 
         if prop in ("dispersion_ha", "dispersion_grad_max_ha_bohr"):

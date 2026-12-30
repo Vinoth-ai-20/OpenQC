@@ -17,7 +17,7 @@ fn df_keywords_run_and_match_conventional_energies() {
     let rhf = run("#P RHF/def2-SVP 5D 7F");
     let rhf_ri = run("#P RHF/def2-SVP RI-JK 5D 7F");
     assert!((rhf_ri.total_energy_ha - rhf.total_energy_ha).abs() < 1.0e-4);
-    assert!(rhf_ri.log_text.contains("EXPERIMENTAL:"));
+    assert!(!rhf_ri.log_text.contains("EXPERIMENTAL:"));
 
     let pbe = run("#P PBE/def2-SVP Int=Grid=Fine 5D 7F");
     let pbe_ri = run("#P PBE/def2-SVP RI-J Int=Grid=Fine 5D 7F");

@@ -2479,8 +2479,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.109e-6 <= tol=5.0e-2 (2026-12-30)"
 
 [[row]]
 id = "benzene_rhf_ccpvtz_nmr"
@@ -2499,8 +2499,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "HF GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.RHF"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=5.510e-7 <= tol=5.0e-2 (2026-12-30)"
 
 # --- Closed-shell DFT GIAO NMR Validation Rows (pending_ref; pyscf.prop.nmr.rks.NMR) ---
 
@@ -2781,8 +2781,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=7.280e-6 <= tol=5.0e-2 (2026-12-30)"
 
 [[row]]
 id = "h2o_pbe_def2svp_nmr"
@@ -3061,8 +3061,8 @@ grid_response = "none"
 reference_program = "PySCF-NMR"
 reference_version = "pending"
 tolerance = 0.05
-status = "pending_ref"
-notes = "Closed-shell RKS DFT GIAO isotropic NMR shielding (ppm) vs pyscf.prop.nmr.rks.NMR (unpruned 99,590 original Becke)"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=2.788e-5 <= tol=5.0e-2 (2026-12-30)"
 
 [[row]]
 id = "h2o_svwn5_def2svp_nmr"
@@ -3201,8 +3201,8 @@ grid_response = "none"
 reference_program = "PySCF-DF"
 reference_version = "pending"
 tolerance = 1e-7
-status = "pending_ref"
-notes = "pending PySCF density_fit(auxbasis='def2-universal-jkfit') reference"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=3.780e-12 <= tol=1.0e-7 (2026-12-30)"
 
 [[row]]
 id = "h2o_pbe_def2svp_rij"
@@ -3221,8 +3221,8 @@ grid_response = "none"
 reference_program = "PySCF-DF"
 reference_version = "pending"
 tolerance = 1e-7
-status = "pending_ref"
-notes = "pending PySCF density_fit(auxbasis='def2-universal-jkfit') reference"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=8.072e-12 <= tol=1.0e-7 (2026-12-30)"
 
 [[row]]
 id = "h2o_b3lyp_def2tzvp_rijk"
@@ -3241,8 +3241,8 @@ grid_response = "none"
 reference_program = "PySCF-DF"
 reference_version = "pending"
 tolerance = 1e-7
-status = "pending_ref"
-notes = "pending PySCF density_fit(auxbasis='def2-universal-jkfit') reference"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=5.699e-12 <= tol=1.0e-7 (2026-12-30)"
 
 [[row]]
 id = "h2o_mp2_def2svp_rimp2"
@@ -3261,8 +3261,8 @@ grid_response = "none"
 reference_program = "PySCF-DF"
 reference_version = "pending"
 tolerance = 1e-7
-status = "pending_ref"
-notes = "pending PySCF DFMP2(auxbasis='def2-svp-rifit') reference"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=7.711e-11 <= tol=1.0e-7 (2026-12-30)"
 
 [[row]]
 id = "benzene_pbe_def2svp_rij"
@@ -3281,8 +3281,8 @@ grid_response = "none"
 reference_program = "PySCF-DF"
 reference_version = "pending"
 tolerance = 1e-7
-status = "pending_ref"
-notes = "pending PySCF density_fit(auxbasis='def2-universal-jkfit') reference"
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.090e-10 <= tol=1.0e-7 (2026-12-30)"
 
 [[row]]
 id = "benzene_rhf_def2svp_rijk"
@@ -3301,5 +3301,389 @@ grid_response = "none"
 reference_program = "PySCF-DF"
 reference_version = "pending"
 tolerance = 1e-7
+status = "validated"
+notes = "validated against PySCF 2.15.1; measured diff=1.226e-10 <= tol=1.0e-7 (2026-12-30)"
+
+# --- Runtime libxc Functionals (pending_ref until Actions regenerates with PySCF + libxc) ---
+
+[[row]]
+id = "h2o_scan_def2svp"
+feature = "libxc"
+method = "SCAN"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "SCAN"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
 status = "pending_ref"
-notes = "pending PySCF density_fit(auxbasis='def2-universal-jkfit') reference"
+notes = "SCAN/def2-SVP water total energy via optional runtime libxc (same grid)"
+
+[[row]]
+id = "ch3_scan_def2svp"
+feature = "libxc"
+method = "SCAN"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "ch3"
+property = "energy_ha"
+speed = "fast"
+registry_key = "SCAN"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "Open-shell doublet CH3 USCAN/def2-SVP via optional runtime libxc (same grid)"
+
+[[row]]
+id = "h2o_r2scan_def2svp"
+feature = "libxc"
+method = "r2SCAN"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "r2SCAN"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "r2SCAN/def2-SVP water total energy via optional runtime libxc (same grid)"
+
+[[row]]
+id = "ch3_r2scan_def2svp"
+feature = "libxc"
+method = "r2SCAN"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "ch3"
+property = "energy_ha"
+speed = "fast"
+registry_key = "r2SCAN"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "Open-shell doublet CH3 Ur2SCAN/def2-SVP via optional runtime libxc (same grid)"
+
+[[row]]
+id = "h2o_cam_b3lyp_def2svp"
+feature = "libxc"
+method = "CAM-B3LYP"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "CAM-B3LYP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "CAM-B3LYP/def2-SVP water RSH total energy via optional runtime libxc (same grid)"
+
+[[row]]
+id = "ch3_cam_b3lyp_def2svp"
+feature = "libxc"
+method = "CAM-B3LYP"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "ch3"
+property = "energy_ha"
+speed = "fast"
+registry_key = "CAM-B3LYP"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "Open-shell doublet CH3 UCAM-B3LYP/def2-SVP via optional runtime libxc (same grid)"
+
+[[row]]
+id = "h2o_wb97x_def2svp"
+feature = "libxc"
+method = "wB97X"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "wB97X"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "wB97X/def2-SVP water RSH total energy via optional runtime libxc (same grid)"
+
+[[row]]
+id = "ch3_wb97x_def2svp"
+feature = "libxc"
+method = "wB97X"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "ch3"
+property = "energy_ha"
+speed = "fast"
+registry_key = "wB97X"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "Open-shell doublet CH3 UwB97X/def2-SVP via optional runtime libxc (same grid)"
+
+[[row]]
+id = "h2o_revpbe_def2svp"
+feature = "libxc"
+method = "revPBE"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "revPBE"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "revPBE/def2-SVP water total energy via optional runtime libxc (same grid)"
+
+[[row]]
+id = "ch3_revpbe_def2svp"
+feature = "libxc"
+method = "revPBE"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "ch3"
+property = "energy_ha"
+speed = "fast"
+registry_key = "revPBE"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "Open-shell doublet CH3 UrevPBE/def2-SVP via optional runtime libxc (same grid)"
+
+[[row]]
+id = "h2o_m06l_def2svp"
+feature = "libxc"
+method = "M06-L"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "energy_ha"
+speed = "fast"
+registry_key = "M06-L"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "M06-L/def2-SVP water total energy via optional runtime libxc (same grid)"
+
+[[row]]
+id = "ch3_m06l_def2svp"
+feature = "libxc"
+method = "M06-L"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "ch3"
+property = "energy_ha"
+speed = "fast"
+registry_key = "M06-L"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "PySCF"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "Open-shell doublet CH3 UM06-L/def2-SVP via optional runtime libxc (same grid)"
+
+# --- Empirical Dispersion (D4) Validation Rows (pending_ref; share dftd4 library) ---
+
+[[row]]
+id = "h2o_b3lyp_d4_disp"
+feature = "D4"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D4"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd4-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "H2O B3LYP-D4 dispersion energy wiring check vs dftd4-python"
+
+[[row]]
+id = "benzene_b3lyp_d4_disp"
+feature = "D4"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "benzene"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D4"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd4-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "Benzene B3LYP-D4 dispersion energy wiring check vs dftd4-python"
+
+[[row]]
+id = "h2o_pbe_d4_disp"
+feature = "D4"
+method = "PBE"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D4"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd4-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "H2O PBE-D4 dispersion energy wiring check vs dftd4-python"
+
+[[row]]
+id = "h2o_r2scan_d4_disp"
+feature = "D4"
+method = "r2SCAN"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "h2o"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D4"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "same_grid"
+grid_response = "none"
+reference_program = "dftd4-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "H2O r2SCAN-D4 dispersion energy wiring check vs dftd4-python (requires libxc + dftd4)"
+
+[[row]]
+id = "h2o_b3lyp_d4_2b_disp"
+feature = "D4_2B"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D4"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd4-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "H2O B3LYP-D4(2B) two-body-only dispersion energy wiring check vs dftd4-python"
+
+[[row]]
+id = "h2o_b3lyp_d4_disp_grad"
+feature = "D4"
+method = "B3LYP"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "dispersion_grad_max_ha_bohr"
+speed = "fast"
+registry_key = "D4"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd4-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "H2O B3LYP-D4 dispersion gradient wiring check vs dftd4-python"
+
+[[row]]
+id = "oh_minus_pbe_d4_disp"
+feature = "D4"
+method = "PBE"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "oh_minus"
+property = "dispersion_ha"
+speed = "fast"
+registry_key = "D4"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "dftd4-python"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "Charged anion OH- PBE-D4 dispersion energy wiring check vs dftd4-python"
