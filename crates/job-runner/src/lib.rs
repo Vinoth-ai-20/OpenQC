@@ -1582,6 +1582,40 @@ fn execute_deck_with_control(
             &executed.final_molecule,
         );
     }
+    let sym_mode = deck
+        .symmetry_mode
+        .as_deref()
+        .and_then(molecule_model::SymmetryMode::from_keyword)
+        .unwrap_or(molecule_model::SymmetryMode::Standard);
+    let mut sym_report = if deck.symm_symmetrize {
+        let (_, r) = molecule_model::symmetrize_molecule(&executed.final_molecule, sym_mode);
+        r
+    } else if deck.symm_reorient {
+        let (_, r) = molecule_model::reorient_molecule(&executed.final_molecule, sym_mode);
+        r
+    } else {
+        molecule_model::analyze_symmetry(&executed.final_molecule, sym_mode)
+    };
+    if sym_mode == molecule_model::SymmetryMode::Off {
+        sym_report.mode = "off".to_string();
+    }
+    let irrep_hint = molecule_model::default_irrep_label_for_group(&sym_report.point_group);
+    executed.log_text.push_str(&format!(
+        "\nPoint group: {} (mode={}, tol={:.1e} A, linear={}, inversion={}, sigma={}, principal_irrep={})\n",
+        sym_report.point_group,
+        sym_report.mode,
+        sym_report.tolerance_ang,
+        sym_report.is_linear,
+        sym_report.has_inversion,
+        sym_report.symmetry_number,
+        irrep_hint,
+    ));
+    if executed.json_payload.is_object() {
+        let mut sym_json =
+            serde_json::to_value(&sym_report).map_err(|e| EngineError::Io(e.to_string()))?;
+        sym_json["principal_irrep"] = json!(irrep_hint);
+        executed.json_payload["symmetry"] = sym_json;
+    }
     Ok(executed)
 }
 
@@ -2833,11 +2867,27 @@ fn evaluate_single_point_with_options(
             } else {
                 None
             };
+            let wb97xd_disp_res = if matches!(functional, dft_core::XcFunctional::Wb97xd)
+                && std::env::var_os("OPENQC_WB97XD_DISP").is_some_and(|v| v == "1")
+            {
+                let zs: Vec<u8> = mol_eff
+                    .atoms
+                    .iter()
+                    .map(|a| a.element.atomic_number)
+                    .collect();
+                let pos: Vec<[f64; 3]> = mol_eff.atoms.iter().map(|a| a.position_bohr.0).collect();
+                Some(dft_core::compute_wb97xd_dispersion(&zs, &pos)?)
+            } else {
+                None
+            };
             if let Some((ref d3_res, _)) = d3 {
                 dft.total_energy_ha += d3_res.energy_ha;
             }
             if let Some((ref d4_res, _, _)) = d4 {
                 dft.total_energy_ha += d4_res.energy_ha;
+            }
+            if let Some(ref wd) = wb97xd_disp_res {
+                dft.total_energy_ha += wd.energy_ha;
             }
             let mut energy_ha = dft.total_energy_ha;
             let mut gradient = if need_grad {
@@ -2867,6 +2917,15 @@ fn evaluate_single_point_with_options(
                     }
                     g = NuclearGradient::from_atom_grads(combined);
                 }
+                if let Some(ref wd) = wb97xd_disp_res {
+                    let mut combined = g.gradient_ha_per_bohr;
+                    for (a, ga) in combined.iter_mut().enumerate() {
+                        ga[0] += wd.gradient_ha_per_bohr[a][0];
+                        ga[1] += wd.gradient_ha_per_bohr[a][1];
+                        ga[2] += wd.gradient_ha_per_bohr[a][2];
+                    }
+                    g = NuclearGradient::from_atom_grads(combined);
+                }
                 Some(g)
             } else {
                 None
@@ -2885,6 +2944,11 @@ fn evaluate_single_point_with_options(
                 if let Some(ref lv) = libxc_ver {
                     log_text.push_str(&format!(
                         "\nXC backend: libxc {lv} (functional: {xc_display_name})\n"
+                    ));
+                } else if let Some(ref wd) = wb97xd_disp_res {
+                    log_text.push_str(&format!(
+                        "\nwB97X-D empirical dispersion (Chai & Head-Gordon 2008, OPENQC_WB97XD_DISP=1): E(disp) = {:.12} Eh\n",
+                        wd.energy_ha
                     ));
                 } else if matches!(functional, dft_core::XcFunctional::Wb97xd) {
                     log_text.push_str(

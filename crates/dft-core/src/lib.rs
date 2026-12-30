@@ -9,6 +9,7 @@ pub mod grid;
 pub mod ks;
 pub mod libxc;
 pub mod nmr_giao;
+pub mod wb97xd_disp;
 pub mod xc;
 pub mod xc_meta;
 
@@ -26,6 +27,10 @@ pub use libxc::{
     probe_libxc, resolve_libxc_terms,
 };
 pub use nmr_giao::{compute_rks_nmr_shielding_giao, compute_vxc_giao_b};
+pub use wb97xd_disp::{
+    GRIMME_D2_C6_JNM6, GRIMME_D2_R0_SCALED_ANG, J_NM6_MOL_TO_AU, WB97XD_A, WB97XD_S6,
+    Wb97xdDispResult, compute_wb97xd_dispersion,
+};
 pub use xc::{
     XcFunctional, XcFunctionalSpec, XcPointOutput, evaluate_xc_point, evaluate_xc_point_meta,
 };

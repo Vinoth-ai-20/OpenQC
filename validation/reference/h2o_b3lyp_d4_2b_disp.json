@@ -1,0 +1,31 @@
+{
+  "id": "h2o_b3lyp_d4_2b_disp",
+  "property": "dispersion_ha",
+  "reference_value": -0.0003094967316041685,
+  "dispersion_gradient_ha_bohr": [
+    [
+      0.0,
+      0.0,
+      -9.305458816950131e-05
+    ],
+    [
+      0.0,
+      -3.759945287517545e-05,
+      4.6527294084750655e-05
+    ],
+    [
+      0.0,
+      3.759945287517547e-05,
+      4.6527294084750655e-05
+    ]
+  ],
+  "dispersion_energy_ha": -0.0003094967316041685,
+  "damping": "D4_2B",
+  "atm": false,
+  "charge": 0,
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 19,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1021-aws-x86_64-with-glibc2.43",
+  "script_sha256": "898c7ed7b840c9f6670805a850f1c569d02a0c5ea103bd197dc03aa081dd1a0c"
+}

@@ -760,6 +760,163 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Generated D3 reference: {rid} -> {prop}")
             continue
 
+        if row.get("reference_program") == "PySCF-TD":
+            from pyscf import tdscf
+
+            nstates = int(row.get("n_states", 5))
+            if method.startswith("CIS"):
+                mf = scf.RHF(pmol)
+                mf.conv_tol = 1e-12
+                mf.kernel()
+                assert mf.converged, f"PySCF RHF failed for {rid}"
+                td = tdscf.TDA(mf)
+            else:
+                xc_base = method.split()[0]
+                is_tda = "TDA" in method
+                mf = dft.RKS(pmol)
+                mf.xc = PYSCF_XC_MAP[xc_base]
+                mf.grids.atom_grid = (99, 590)
+                mf.grids.prune = None
+                mf.grids.becke_scheme = dft.gen_grid.original_becke
+                mf.conv_tol = 1e-12
+                mf.kernel()
+                assert mf.converged, f"PySCF RKS failed for {rid}"
+                td = tdscf.TDA(mf) if is_tda else tdscf.TDDFT(mf)
+            td.nstates = nstates
+            td.singlet = True
+            e_exc, _ = td.kernel()
+            osc = td.oscillator_strength(gauge="length")
+            payload = {
+                "id": rid,
+                "property": prop,
+                "reference_value": [float(x) for x in e_exc[:nstates]],
+                "oscillator_strengths": [float(x) for x in osc[:nstates]],
+                "pyscf_version": pyscf.__version__,
+                "pyscf_nao": int(pmol.nao),
+                "psi4_version": psi4_ver,
+                "host_os": platform.platform(),
+                "script_sha256": script_sha256,
+            }
+            (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            print(f"Generated TD reference: {rid} (nstates={nstates})")
+            continue
+
+        if row.get("reference_program") == "PySCF-CASSCF":
+            from pyscf import mcscf
+
+            ncas = int(row.get("ncas", 4))
+            nelecas = int(row.get("nelecas", 4))
+            mf = scf.RHF(pmol)
+            mf.conv_tol = 1e-12
+            mf.kernel()
+            assert mf.converged, f"PySCF RHF failed for {rid}"
+            mc = mcscf.CASSCF(mf, ncas, nelecas)
+            mc.conv_tol = 1e-10
+            e_cas = float(mc.kernel()[0])
+            payload = {
+                "id": rid,
+                "property": prop,
+                "reference_value": e_cas,
+                "ncas": ncas,
+                "nelecas": nelecas,
+                "pyscf_version": pyscf.__version__,
+                "pyscf_nao": int(pmol.nao),
+                "psi4_version": psi4_ver,
+                "host_os": platform.platform(),
+                "script_sha256": script_sha256,
+            }
+            (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            print(f"Generated CASSCF({nelecas},{ncas}) reference: {rid} -> {e_cas:.10f}")
+            continue
+
+        if row.get("reference_program") == "PySCF-geomeTRIC":
+            from pyscf.geomopt.geometric_solver import optimize
+
+            mf = scf.RHF(pmol)
+            mf.conv_tol = 1e-12
+            mol_eq = optimize(mf, maxsteps=100)
+            mf_eq = scf.RHF(mol_eq)
+            mf_eq.conv_tol = 1e-12
+            e_opt = float(mf_eq.kernel())
+            payload = {
+                "id": rid,
+                "property": prop,
+                "reference_value": e_opt,
+                "optimized_coords_ang": (mol_eq.atom_coords(unit="Angstrom")).tolist(),
+                "pyscf_version": pyscf.__version__,
+                "pyscf_nao": int(pmol.nao),
+                "psi4_version": psi4_ver,
+                "host_os": platform.platform(),
+                "script_sha256": script_sha256,
+            }
+            (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            print(f"Generated geomeTRIC opt reference: {rid} -> {e_opt:.10f}")
+            continue
+
+        if row.get("reference_program") == "PySCF-Thermo":
+            from pyscf.hessian import thermo
+
+            mf = scf.RHF(pmol)
+            mf.conv_tol = 1e-12
+            mf.kernel()
+            h = mf.Hessian().kernel()
+            freq_info = thermo.harmonic_analysis(mf.mol, h)
+            th = thermo.thermo(mf, freq_info["freq_au"], 298.15, 101325.0)
+            payload = {
+                "id": rid,
+                "property": prop,
+                "reference_value": float(th["ZPE"][0]),
+                "thermal_energy_ha": float(th["E_tot"][0]),
+                "entropy_ha_per_k": float(th["S_tot"][0]),
+                "freq_wavenumber_cm1": [float(x) for x in freq_info["freq_wavenumber"]],
+                "pyscf_version": pyscf.__version__,
+                "pyscf_nao": int(pmol.nao),
+                "psi4_version": psi4_ver,
+                "host_os": platform.platform(),
+                "script_sha256": script_sha256,
+            }
+            (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            print(f"Generated Thermo reference: {rid} -> ZPE={th['ZPE'][0]:.10f}")
+            continue
+
+        if row.get("reference_program") == "Psi4-wB97XD":
+            if not HAS_PSI4:
+                print(f"SKIP {rid}: Psi4 not installed")
+                continue
+            psi4.core.clean()
+            atom_lines = [f"{mol_spec['charge']} {mol_spec['multiplicity']}"]
+            for sym, x, y, z in mol_spec["atoms"]:
+                atom_lines.append(f"{sym} {x:.12f} {y:.12f} {z:.12f}")
+            atom_lines.append("symmetry c1")
+            atom_lines.append("no_reorient")
+            atom_lines.append("no_com")
+            psi4.geometry("\n".join(atom_lines))
+            ref_kind = "uks" if int(mol_spec["multiplicity"]) > 1 else "rks"
+            psi4.set_options({
+                "basis": row["basis"],
+                "puream": row["convention"] == "spherical",
+                "reference": ref_kind,
+                "e_convergence": 1e-11,
+                "d_convergence": 1e-10,
+                "dft_radial_points": 99,
+                "dft_spherical_points": 590,
+                "dft_pruning_scheme": "none",
+            })
+            e_tot = float(psi4.energy("wb97x-d"))
+            payload = {
+                "id": rid,
+                "property": prop,
+                "reference_value": e_tot,
+                "psi4_version": psi4_ver,
+                "pyscf_version": pyscf.__version__,
+                "pyscf_nao": int(pmol.nao),
+                "host_os": platform.platform(),
+                "script_sha256": script_sha256,
+            }
+            (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            print(f"Generated Psi4 wB97X-D total-energy reference: {rid} -> {e_tot:.12f}")
+            continue
+
         if row.get("reference_program") == "PySCF-DF":
             feat = row["feature"]
             is_dft = method not in ("RHF", "UHF", "ROHF", "MP2", "UMP2")

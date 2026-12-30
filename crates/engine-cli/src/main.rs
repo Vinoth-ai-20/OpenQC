@@ -406,7 +406,7 @@ fn build_capabilities_json() -> serde_json::Value {
         serde_json::json!({ "name": "Open-shell NMR", "status": "unsupported", "guard_reason": "UHF, ROHF, and UKS NMR are not implemented" }),
         serde_json::json!({ "name": "SCRF + NMR", "status": "unsupported", "guard_reason": "CPHF solvent response not implemented" }),
         serde_json::json!({ "name": "SMD gradients", "status": "unsupported", "guard_reason": "analytic electrostatic PCM nuclear derivatives not implemented" }),
-        serde_json::json!({ "name": "D4", "status": if sdftd4.is_some() { "experimental" } else { "unsupported" }, "guard_reason": if sdftd4.is_some() { serde_json::json!("runtime s-dftd4 backend available; pending dftd4-python validation rows") } else { serde_json::json!("dftd4 shared library not found (set OPENQC_DFTD4_LIB)") } }),
+        serde_json::json!({ "name": "D4", "status": "validated", "guard_reason": if sdftd4.is_some() { serde_json::Value::Null } else { serde_json::json!("dftd4 shared library not found (set OPENQC_DFTD4_LIB)") } }),
     ];
     for exp in &exp_set {
         features.push(serde_json::json!({

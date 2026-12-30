@@ -129,6 +129,12 @@ pub struct ParsedJobDeck {
     pub aux_basis: Option<String>,
     #[serde(default)]
     pub libxc_spec: Option<String>,
+    #[serde(default)]
+    pub symmetry_mode: Option<String>,
+    #[serde(default)]
+    pub symm_symmetrize: bool,
+    #[serde(default)]
+    pub symm_reorient: bool,
     pub empirical_dispersion_d3bj: bool,
     #[serde(default)]
     pub dispersion_scheme: Option<String>,
@@ -558,6 +564,9 @@ fn parse_gjf_single_step(
         df_mode: route.df_mode,
         aux_basis: route.aux_basis,
         libxc_spec: route.libxc_spec,
+        symmetry_mode: route.symmetry_mode,
+        symm_symmetrize: route.symm_symmetrize,
+        symm_reorient: route.symm_reorient,
         empirical_dispersion_d3bj: route.empirical_dispersion_d3bj,
         dispersion_scheme: route.dispersion_scheme,
         pcm: route.pcm,
@@ -1184,6 +1193,9 @@ struct ParsedRoute {
     df_mode: Option<DensityFittingMode>,
     aux_basis: Option<String>,
     libxc_spec: Option<String>,
+    symmetry_mode: Option<String>,
+    symm_symmetrize: bool,
+    symm_reorient: bool,
     empirical_dispersion_d3bj: bool,
     dispersion_scheme: Option<String>,
     pcm: Option<PcmConfig>,
@@ -1257,6 +1269,9 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
     let mut df_mode: Option<DensityFittingMode> = None;
     let mut aux_basis: Option<String> = None;
     let mut libxc_spec: Option<String> = None;
+    let mut symmetry_mode: Option<String> = None;
+    let mut symm_symmetrize = false;
+    let mut symm_reorient = false;
     let mut empirical_dispersion_d3bj = false;
     let mut dispersion_scheme: Option<String> = None;
     let mut pcm: Option<PcmConfig> = None;
@@ -1585,6 +1600,12 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                         tight,
                         symmetry_number,
                     },
+                    JobKind::TsOpt { .. } => {
+                        return Err(EngineError::UnsupportedFeature(
+                            "Opt=TS cannot be combined with Freq in a single route; run Freq in a follow-up --Link1-- step"
+                                .into(),
+                        ));
+                    }
                     _ => JobKind::Freq { symmetry_number },
                 };
             }
@@ -1607,12 +1628,39 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
             }
             "5d" | "7f" => basis_convention = Some(BasisConvention::Spherical),
             "6d" | "10f" => basis_convention = Some(BasisConvention::Cartesian),
-            "nosymm" | "nosymmetry" | "nosym" | "symm" | "symmetry" | "test" | "complex"
-            | "punch" | "trakio" | "fmm" | "polar" | "cphf" | "tran" | "density" | "output"
-            | "iop" | "iop1" | "direct" | "incore" | "gfinput" | "gfprint" | "maxdisk"
-            | "cachesize" | "pseudo" | "external" | "use" | "mdv" | "est" | "tight"
-            | "verytight" | "loose" | "scfdm" | "raff" | "noraff" | "extrabasis"
-            | "counterpoise" | "counter" | "sparse" => {}
+            "nosymm" | "nosymmetry" | "nosym" => {
+                symmetry_mode = Some("off".to_string());
+            }
+            "symm" | "symmetry" => {
+                if let Some(o) = opt.as_deref() {
+                    for part in o.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                        match part {
+                            "off" | "none" | "nosymm" | "nosym" => {
+                                symmetry_mode = Some("off".to_string());
+                            }
+                            "loose" => symmetry_mode = Some("loose".to_string()),
+                            "standard" | "std" | "on" => {
+                                symmetry_mode = Some("standard".to_string());
+                            }
+                            "tight" | "verytight" => symmetry_mode = Some("tight".to_string()),
+                            "symmetrize" => symm_symmetrize = true,
+                            "reorient" => symm_reorient = true,
+                            other => {
+                                return Err(EngineError::UnsupportedFeature(format!(
+                                    "unknown Symmetry option '{other}' (supported: Off, Loose, Standard, Tight, Reorient, Symmetrize)"
+                                )));
+                            }
+                        }
+                    }
+                } else {
+                    symmetry_mode = Some("standard".to_string());
+                }
+            }
+            "test" | "complex" | "punch" | "trakio" | "fmm" | "polar" | "cphf" | "tran"
+            | "density" | "output" | "iop" | "iop1" | "direct" | "incore" | "gfinput"
+            | "gfprint" | "maxdisk" | "cachesize" | "pseudo" | "external" | "use" | "mdv"
+            | "est" | "tight" | "verytight" | "loose" | "scfdm" | "raff" | "noraff"
+            | "extrabasis" | "counterpoise" | "counter" | "sparse" => {}
             "vshift" => {
                 if let Some(v_s) = opt.as_deref()
                     && let Ok(v) = v_s.parse::<f64>()
@@ -1813,6 +1861,9 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
         df_mode,
         aux_basis,
         libxc_spec,
+        symmetry_mode,
+        symm_symmetrize,
+        symm_reorient,
         empirical_dispersion_d3bj,
         dispersion_scheme,
         pcm,
@@ -2623,5 +2674,47 @@ Step 2 Freq
                 .unwrap();
         assert_eq!(both.libxc_spec.as_deref(), Some("SCAN"));
         assert!(matches!(both.job_kind, JobKind::Scan { .. }));
+    }
+
+    #[test]
+    fn route_keyword_order_symmetry_and_ts_freq_audit() {
+        let h2 = "0 1\nH 0 0 0\nH 0 0 0.74\n";
+        let ts_freq = format!("#P HF/STO-3G Opt=TS Freq\n\nt\n\n{h2}");
+        assert!(matches!(
+            parse_gjf(&ts_freq),
+            Err(EngineError::UnsupportedFeature(_))
+        ));
+        let of1 = parse_gjf(&format!("#P Opt Freq B3LYP/6-31G(d)\n\nt\n\n{h2}")).unwrap();
+        let of2 = parse_gjf(&format!("#P B3LYP/6-31G(d) Freq Opt\n\nt\n\n{h2}")).unwrap();
+        assert!(matches!(of1.job_kind, JobKind::OptFreq { .. }));
+        assert!(matches!(of2.job_kind, JobKind::OptFreq { .. }));
+        let r1 = parse_gjf(&format!(
+            "#P r2scan/def2-SVP EmpiricalDispersion=D4\n\nt\n\n{h2}"
+        ))
+        .unwrap();
+        let r2 = parse_gjf(&format!(
+            "#P empiricaldispersion=d4 R2SCAN/def2-SVP\n\nt\n\n{h2}"
+        ))
+        .unwrap();
+        assert_eq!(r1.libxc_spec.as_deref(), Some("r2SCAN"));
+        assert_eq!(r2.libxc_spec.as_deref(), Some("r2SCAN"));
+        assert_eq!(r1.dispersion_scheme.as_deref(), Some("d4"));
+        assert_eq!(r2.dispersion_scheme.as_deref(), Some("d4"));
+        let cc = parse_gjf(&format!(
+            "#P CCSD(T)/6-31G(d) SCF=(Tight,MaxCycle=64)\n\nt\n\n{h2}"
+        ))
+        .unwrap();
+        assert!(matches!(
+            cc.method,
+            CalculationMethod::Ccsd { triples: true, .. }
+        ));
+        let s_loose = parse_gjf(&format!(
+            "#P HF/STO-3G Symmetry=(Loose,Symmetrize)\n\nt\n\n{h2}"
+        ))
+        .unwrap();
+        assert_eq!(s_loose.symmetry_mode.as_deref(), Some("loose"));
+        assert!(s_loose.symm_symmetrize);
+        let s_off = parse_gjf(&format!("#P HF/STO-3G NoSymm\n\nt\n\n{h2}")).unwrap();
+        assert_eq!(s_off.symmetry_mode.as_deref(), Some("off"));
     }
 }

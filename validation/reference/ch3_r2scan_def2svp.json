@@ -1,0 +1,25 @@
+{
+  "id": "ch3_r2scan_def2svp",
+  "property": "energy_ha",
+  "reference_value": -39.78028371829045,
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 29,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1021-aws-x86_64-with-glibc2.43",
+  "script_sha256": "898c7ed7b840c9f6670805a850f1c569d02a0c5ea103bd197dc03aa081dd1a0c",
+  "scf_summary": {
+    "e1": -71.60036407332295,
+    "coul": 28.60671699295805,
+    "exc": -6.463954152113891,
+    "nuc": 9.677317514188347,
+    "e_disp": 0.0
+  },
+  "real_density_xc_check": {
+    "n_points": 230892,
+    "openqc_xc_energy_ha": -6.418478675275707,
+    "libxc_xc_energy_ha": -6.654892891924829,
+    "abs_diff_ha": 0.23641421664912254,
+    "openqc_nuclear_repulsion_ha": 9.67731751387746,
+    "openqc_total_energy_ha": -39.73959605190125
+  }
+}

@@ -11,5 +11,6 @@ Setup.exe
 tests/local-fixtures/
 
 __pycache__/
+*.pyc
 desktop.ini
 Thumbs.db

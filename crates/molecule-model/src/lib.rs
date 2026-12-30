@@ -1,11 +1,16 @@
 //! Molecular geometry representation, spin validation, nuclear electrostatic properties,
 //! and internal coordinate (`NewZMat`) transformations.
 
+pub mod symmetry;
 pub mod zmatrix;
 
 use quantum_types::{Bohr3, Charge, Element, EngineError, Result, SpinMultiplicity};
 use serde::{Deserialize, Serialize};
 
+pub use symmetry::{
+    SymmetryMode, SymmetryReport, analyze_symmetry, default_irrep_label_for_group,
+    reorient_molecule, symmetrize_molecule,
+};
 pub use zmatrix::{
     cartesian_to_zmatrix, molecule_to_gjf_coords, molecule_to_pdb, molecule_to_xyz,
     zmatrix_to_cartesian,

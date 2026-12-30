@@ -67,3 +67,28 @@ OpenQC loads `s-dftd3` (`LGPL-3.0-or-later`) dynamically at runtime when empiric
 - **Functionals:** `B3LYP`, `PBE`, `PBE0`, `BLYP`, `TPSS`, and `HF` support both `D3(BJ)` and `D3(0)`; `M06-2X` supports `D3(0)` only; `SVWN5` has no parameters; `wB97X-D` uses its own dispersion definition (XC-only in OpenQC; not mapped to standalone D3).
 - **Library discovery:** `OPENQC_DFTD3_LIB`, executable directory, `CONDA_PREFIX` (`lib/` on Linux, `Library\bin\` on Windows), then system loader names (`libs-dftd3.so.1` / `libs-dftd3-1.dll`).
 - **Missing library:** Fails before SCF with `UnsupportedFeature` and install instructions (`conda install -c conda-forge simple-dftd3`, meson source build, or `OPENQC_DFTD3_LIB`).
+
+## Empirical Dispersion (Optional `dftd4` / D4) and Runtime `libxc`
+
+- **D4 keywords:** `EmpiricalDispersion=D4` (`GD4`, `D4(ATM)`), `D4(2B)`, `D4S`, route words `D4` / `D4-2B` / `D4S`, or `-D4` suffixes (e.g. `r2SCAN-D4/def2-SVP`). Uses `OPENQC_DFTD4_LIB` (`openqc dispersion-info`).
+- **Runtime `libxc`:** Curated aliases `SCAN`, `r2SCAN`, `CAM-B3LYP`, `wB97X`, `revPBE`, `M06-L` (written with `/basis`, e.g. `SCAN/def2-SVP`) or explicit `libxc:<name>` / `libxc:<x>+<c>`. Uses `OPENQC_LIBXC_LIB` (`openqc libxc-info`). Single-point energies only.
+- **wB97X-D dispersion (opt-in):** Built-in `wB97X-D` stays XC-only by default (preserving PySCF XC-only parity and printing the warning) until Psi4 total-energy rows are validated. Set `OPENQC_WB97XD_DISP=1` to include the published Chai & Head-Gordon (2008) damped `C6/R^6` pair term (energy and analytic gradient).
+
+## Symmetry Keywords (Additive Schema-1 `symmetry` Field)
+
+- **Default:** Point-group detection runs at `Symmetry=Standard` (`tol = 1e-4 Å`) without altering input coordinates. Logs print `Point group: ...` and `results.json` includes an additive `symmetry` object (`point_group`, `mode`, `tolerance_ang`, `is_linear`, `has_inversion`, `principal_axis_order`, `symmetry_number`, `reoriented`, `symmetrized`, `standard_axes`, `center_of_mass_bohr`, `principal_irrep`).
+- **Keywords:** `Symmetry=Off` (`NoSymm`/`NoSymmetry`/`NoSym`), `Symmetry=Loose` (`1e-2 Å`), `Symmetry=Standard` (`1e-4 Å`), `Symmetry=Tight` (`1e-6 Å`), `Symmetry=Reorient`, `Symmetry=Symmetrize`.
+
+## Route Keyword Precedence & Collision Rules
+
+| Keyword | With `/basis` | Standalone (no `/basis`) | Notes |
+| :--- | :--- | :--- | :--- |
+| `SCAN` / `Scan` | `libxc` `SCAN` meta-GGA | `JobKind::Scan` PES scan | Case-insensitive; always use `SCAN/<basis>` for the functional |
+| `Opt`, `Freq` | — | Combine in either order → `OptFreq` | `Opt=TS` + `Freq` returns `UnsupportedFeature` instead of silently overwriting `TsOpt` |
+| `SP`, `Force`, `IRC`, `NMR` | — | Job / property keywords | `NMR` supports closed-shell `RHF`, `SVWN5`, `PBE`, `BLYP`, `B3LYP`, `PBE0` |
+| `TS` | — | Use `Opt=TS` | Standalone `TS` is rejected |
+| `Stable`, `B97D` | — | Rejected (not implemented) | Explicit error rather than silent ignore |
+| `HF`, `MP2`, `CCSD`, `CCSD(T)` | Method + basis | Standalone method | `CCSD(T)/6-31G(d)` keeps parenthesized `(T)` intact before splitting `/` |
+| `D3` / `D3BJ` / `D3ZERO` | `-D3` / `-D3BJ` suffix | Use `D3BJ`, `D3ZERO`, or `EmpiricalDispersion=GD3\|GD3BJ` | Bare `D3` is rejected (ambiguous between zero and BJ damping) |
+| `D4` / `D4(2B)` / `D4S` | `-D4` suffix | `D4` / `D4-2B` / `D4S` or `EmpiricalDispersion=D4` | Nested parentheses like `GD3BJ(ATM)` and `D4(2B)` are preserved |
+| `r2SCAN`, `CAM-B3LYP`, `wB97X`, `revPBE`, `M06-L` | `libxc` functional alias | `libxc` functional alias | Checked before stripping optional `R`/`U` spin prefixes so `r2SCAN` is intact |

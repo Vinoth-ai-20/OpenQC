@@ -21,6 +21,7 @@ Both commands emit the exact same JSON object to stdout for host UIs and orchest
 | `features` | Array of `{ name, status, guard_reason }` (`validated`, `experimental`, `unsupported`), synced with `input_parser::EXPERIMENTAL_METHODS` |
 | `optional_libraries` | Live runtime probe status for `s-dftd3`, `s-dftd4` (`dftd4`), and `libxc` (aliases + functional count) |
 | `nmr_status` | Machine-readable NMR GIAO status (`hf_giao`, `dft_giao_lda_gga_hybrid`, supported/unsupported functionals, `open_shell_nmr`) |
+| `symmetry` (in `results.json`) | Additive schema-1 field reporting detected `point_group`, `mode`, `tolerance_ang`, `is_linear`, `has_inversion`, `principal_axis_order`, `symmetry_number`, `reoriented`, `symmetrized`, `standard_axes`, `center_of_mass_bohr`, and `principal_irrep` |
 | `backend` | Active default compute backend capability summary |
 | `available_backends` | All detected compute backends (CPU, optional CUDA) |
 

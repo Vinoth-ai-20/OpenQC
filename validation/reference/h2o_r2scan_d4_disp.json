@@ -1,0 +1,31 @@
+{
+  "id": "h2o_r2scan_d4_disp",
+  "property": "dispersion_ha",
+  "reference_value": -4.6739821694084716e-05,
+  "dispersion_gradient_ha_bohr": [
+    [
+      0.0,
+      8.470329472543003e-22,
+      -1.4231941475883746e-05
+    ],
+    [
+      0.0,
+      -5.80673272948774e-06,
+      7.115970737941872e-06
+    ],
+    [
+      0.0,
+      5.806732729487742e-06,
+      7.115970737941872e-06
+    ]
+  ],
+  "dispersion_energy_ha": -4.6739821694084716e-05,
+  "damping": "D4",
+  "atm": true,
+  "charge": 0,
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 24,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1021-aws-x86_64-with-glibc2.43",
+  "script_sha256": "898c7ed7b840c9f6670805a850f1c569d02a0c5ea103bd197dc03aa081dd1a0c"
+}

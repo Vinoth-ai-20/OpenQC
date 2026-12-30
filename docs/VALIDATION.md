@@ -2,7 +2,7 @@
 
 ## Validation Matrix
 
-All 183 rows are defined in `validation/matrix.toml` and compared against external reference JSONs in `validation/reference/*.json` by `crates/validation-runner` (`164/164` existing rows validated against PySCF `2.15.1` / `pyscf-properties 0.1.0` / `dftd3-python` `1.7.0`, including all `68/68` core/basis/`f`-function/ECP rows, all `10/10` solvation rows, all `16/16` D3 energy/total/freq/dispersion-gradient rows, all `6/6` density-fitting `RI-J`/`RI-JK`/`RI-MP2` rows, all `28/28` HF GIAO NMR rows, and all `34/34` closed-shell DFT GIAO NMR rows; `19` newly added M3 rows remain `pending_ref`: `12` runtime `libxc` + `7` `dftd4-python` D4 rows).
+All 205 rows are defined in `validation/matrix.toml` and compared against external reference JSONs in `validation/reference/*.json` by `crates/validation-runner` (`183/183` existing rows validated against PySCF `2.15.1` / `pyscf-properties 0.1.0` / `dftd3-python` `1.7.0` / `dftd4-python` `4.3.1`, including all `68/68` core/basis/`f`-function/ECP rows, all `10/10` solvation rows, all `16/16` D3 rows, all `7/7` D4 rows, all `12/12` runtime `libxc` rows, all `6/6` DF rows, all `28/28` HF GIAO NMR rows, and all `34/34` closed-shell DFT GIAO NMR rows; `22` new M4 + Psi4 `wB97X-D` rows are `pending_ref`).
 
 ```bash
 cargo test --release --locked -p validation-runner

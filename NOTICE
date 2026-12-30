@@ -40,3 +40,26 @@ D3(BJ)/D3(0) empirical dispersion (`crates/dispersion`). `s-dftd3` is licensed
 under `LGPL-3.0-or-later`, is loaded dynamically at runtime via OS APIs, and is
 NOT bundled or distributed with OpenQC.
 Source: https://github.com/dftd3/simple-dftd3
+
+================================================================================
+Optional Runtime Dependencies: dftd4 (s-dftd4) and libxc
+================================================================================
+
+OpenQC can optionally load the `dftd4` shared library (`LGPL-3.0-or-later`,
+https://github.com/dftd4/dftd4) for Grimme D4 dispersion and the `libxc` shared
+library (`MPL-2.0`, https://libxc.gitlab.io/) for additional XC functionals at
+runtime via OS APIs. Neither library is linked, bundled, or distributed with
+OpenQC.
+
+================================================================================
+wB97X-D Empirical Dispersion Parameters (crates/dft-core/src/wb97xd_disp.rs)
+================================================================================
+
+The Grimme DFT-D2 atomic C6 and R0 parameters (Z = 1..54) and Chai & Head-Gordon
+damping parameters (s6 = 1, a = 6, exponent 12) follow the published papers:
+- S. Grimme, J. Comput. Chem. 27, 1787-1799 (2006), Table 1.
+- J.-D. Chai and M. Head-Gordon, Phys. Chem. Chem. Phys. 10, 6615-6620 (2008).
+
+Values were cross-checked programmatically (zero discrepancies across Z = 1..54)
+against Psi4 (`psi4/src/psi4/libdisp/dispersion_defines.h`, LGPL-3.0) and
+NWChem (`src/nwdft/xc/xc_vdw_init.F`, ECL-2.0).
