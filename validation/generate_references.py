@@ -165,7 +165,7 @@ def build_pyscf_mol(
 
 
 def run_psi4_energy(mol_spec: dict, basis_name: str, method: str, convention: str) -> float | None:
-    if not HAS_PSI4 or method not in ("RHF", "UHF", "ROHF", "MP2", "UMP2", "CCSD"):
+    if not HAS_PSI4 or method not in ("RHF", "UHF", "ROHF", "MP2", "UMP2", "CCSD", "CCSD(T)"):
         return None
     if basis_name not in ("STO-3G", "6-31G(d)", "6-31+G(d)", "def2-SVP"):
         return None
@@ -177,7 +177,7 @@ def run_psi4_energy(mol_spec: dict, basis_name: str, method: str, convention: st
         geom_lines.append(f"{s} {x:.15f} {y:.15f} {z:.15f}")
     geom_lines.append("symmetry c1")
     psi4.geometry("\n".join(geom_lines))
-    ref_map = {"RHF": "rhf", "UHF": "uhf", "ROHF": "rohf", "MP2": "rhf", "UMP2": "uhf", "CCSD": "rhf"}
+    ref_map = {"RHF": "rhf", "UHF": "uhf", "ROHF": "rohf", "MP2": "rhf", "UMP2": "uhf", "CCSD": "rhf", "CCSD(T)": "rhf"}
     psi4.set_options({
         "basis": basis_name.lower(),
         "reference": ref_map[method],
@@ -189,7 +189,7 @@ def run_psi4_energy(mol_spec: dict, basis_name: str, method: str, convention: st
         "mp2_type": "conv",
         "cc_type": "conv",
     })
-    target = {"RHF": "scf", "UHF": "scf", "ROHF": "scf", "MP2": "mp2", "UMP2": "mp2", "CCSD": "ccsd"}[method]
+    target = {"RHF": "scf", "UHF": "scf", "ROHF": "scf", "MP2": "mp2", "UMP2": "mp2", "CCSD": "ccsd", "CCSD(T)": "ccsd(t)"}[method]
     return float(psi4.energy(target))
 
 
@@ -530,13 +530,22 @@ def main(argv: list[str] | None = None) -> int:
         mult = int(mol_spec["multiplicity"])
 
         is_dft = False
-        if method == "RHF":
+        custom_ref_prog = row.get("reference_program")
+        if custom_ref_prog in (
+            "PySCF-TD",
+            "PySCF-CASSCF",
+            "PySCF-geomeTRIC",
+            "PySCF-Thermo",
+            "Psi4-wB97XD",
+        ):
+            mf = None
+        elif method == "RHF":
             mf = scf.RHF(pmol)
         elif method == "UHF":
             mf = scf.UHF(pmol)
         elif method == "ROHF":
             mf = scf.ROHF(pmol)
-        elif method in ("MP2", "UMP2", "CCSD"):
+        elif method in ("MP2", "UMP2", "CCSD", "CCSD(T)"):
             mf = scf.UHF(pmol) if method == "UMP2" else scf.RHF(pmol)
         else:
             is_dft = True
@@ -802,10 +811,13 @@ def main(argv: list[str] | None = None) -> int:
             continue
 
         if row.get("reference_program") == "PySCF-CASSCF":
+            import re
+
             from pyscf import mcscf
 
-            ncas = int(row.get("ncas", 4))
-            nelecas = int(row.get("nelecas", 4))
+            m_cas = re.match(r"CASSCF\((\d+)\s*,\s*(\d+)\)", method, re.IGNORECASE)
+            nelecas = int(row["nelecas"]) if "nelecas" in row else (int(m_cas.group(1)) if m_cas else 4)
+            ncas = int(row["ncas"]) if "ncas" in row else (int(m_cas.group(2)) if m_cas else 4)
             mf = scf.RHF(pmol)
             mf.conv_tol = 1e-12
             mf.kernel()
@@ -861,14 +873,18 @@ def main(argv: list[str] | None = None) -> int:
             mf.kernel()
             h = mf.Hessian().kernel()
             freq_info = thermo.harmonic_analysis(mf.mol, h)
-            th = thermo.thermo(mf, freq_info["freq_au"], 298.15, 101325.0)
+            th = thermo.thermo(mf, freq_info["freq_au"], temp=298.15, pressure=101325.0)
+            freq_cm1 = [
+                float(np.real(x)) if np.isreal(x) else -float(abs(x))
+                for x in freq_info["freq_wavenumber"]
+            ]
             payload = {
                 "id": rid,
                 "property": prop,
                 "reference_value": float(th["ZPE"][0]),
                 "thermal_energy_ha": float(th["E_tot"][0]),
                 "entropy_ha_per_k": float(th["S_tot"][0]),
-                "freq_wavenumber_cm1": [float(x) for x in freq_info["freq_wavenumber"]],
+                "freq_wavenumber_cm1": freq_cm1,
                 "pyscf_version": pyscf.__version__,
                 "pyscf_nao": int(pmol.nao),
                 "psi4_version": psi4_ver,
@@ -1156,6 +1172,12 @@ def main(argv: list[str] | None = None) -> int:
                 cc_res.conv_tol = 1e-10
                 cc_res.kernel()
                 ref_val = float(cc_res.e_tot)
+            elif method == "CCSD(T)":
+                cc_res = cc.CCSD(mf)
+                cc_res.conv_tol = 1e-10
+                cc_res.kernel()
+                e_t = float(cc_res.ccsd_t())
+                ref_val = float(cc_res.e_tot + e_t)
             else:
                 ref_val = e_scf
             if row["feature"] in ("D3BJ", "D3ZERO", "D3BJ_ATM"):
