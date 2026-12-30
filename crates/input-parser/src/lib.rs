@@ -1383,7 +1383,11 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
 
         let (kw, opt) = split_keyword_option(&lower);
 
-        if let Some((parsed_m, expl_r, lx_spec, disp_opt)) = try_parse_libxc_method(&token) {
+        // Standalone `Scan` (without `/basis`) is always the Gaussian PES scan job keyword;
+        // select the SCAN meta-GGA functional with `SCAN/<basis>` (e.g. `SCAN/def2-SVP`).
+        if kw != "scan"
+            && let Some((parsed_m, expl_r, lx_spec, disp_opt)) = try_parse_libxc_method(&token)
+        {
             method = Some((parsed_m, expl_r));
             libxc_spec = Some(lx_spec);
             if let Some(ds) = disp_opt {
@@ -2586,5 +2590,38 @@ Step 2 Freq
             parse_gjf("#P libxc:gga_x_pbe+gga_c_pbe/def2-SVP\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n")
                 .unwrap();
         assert_eq!(lx.libxc_spec.as_deref(), Some("libxc:gga_x_pbe+gga_c_pbe"));
+    }
+
+    #[test]
+    fn scan_job_keyword_does_not_collide_with_scan_functional() {
+        let hf_scan =
+            parse_gjf("#P HF/STO-3G Scan\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\nB 1 2 S 2 0.1\n")
+                .unwrap();
+        assert_eq!(hf_scan.method, CalculationMethod::Rhf);
+        assert_eq!(hf_scan.libxc_spec, None);
+        assert!(matches!(hf_scan.job_kind, JobKind::Scan { .. }));
+
+        let scan_before =
+            parse_gjf("#P Scan B3LYP/6-31G(d)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\nB 1 2 S 2 0.1\n")
+                .unwrap();
+        assert!(matches!(
+            scan_before.method,
+            CalculationMethod::Dft {
+                functional: XcFunctional::B3lyp,
+                ..
+            }
+        ));
+        assert_eq!(scan_before.libxc_spec, None);
+        assert!(matches!(scan_before.job_kind, JobKind::Scan { .. }));
+
+        let scan_func = parse_gjf("#P SCAN/def2-SVP\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n").unwrap();
+        assert_eq!(scan_func.libxc_spec.as_deref(), Some("SCAN"));
+        assert!(matches!(scan_func.job_kind, JobKind::SinglePoint));
+
+        let both =
+            parse_gjf("#P SCAN/def2-SVP Scan\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\nB 1 2 S 2 0.1\n")
+                .unwrap();
+        assert_eq!(both.libxc_spec.as_deref(), Some("SCAN"));
+        assert!(matches!(both.job_kind, JobKind::Scan { .. }));
     }
 }
