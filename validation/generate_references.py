@@ -694,13 +694,9 @@ def main(argv: list[str] | None = None) -> int:
             positions_bohr = np.asarray([a[1:] for a in mol_spec["atoms"]], dtype=float) / BOHR_TO_ANGSTROM
             method_l = method.lower()
             use_atm = row["feature"] != "D4_2B"
-            param = DampingParam(method=method_l)
+            param = DampingParam(method=method_l, atm=use_atm)
             model = DispersionModel(numbers, positions_bohr, charge=float(mol_spec["charge"]))
             res = model.get_dispersion(param, grad=True)
-            if not use_atm:
-                # Re-evaluate two-body-only damping when supported by installed dftd4-python.
-                param = DampingParam(method=method_l, s9=0.0)
-                res = model.get_dispersion(param, grad=True)
             if prop == "dispersion_grad_max_ha_bohr":
                 ref_val = res["gradient"].tolist()
             else:
