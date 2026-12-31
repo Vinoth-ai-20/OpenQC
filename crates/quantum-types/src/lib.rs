@@ -3,6 +3,7 @@
 pub mod constants;
 pub mod element;
 pub mod error;
+pub mod heartbeat;
 pub mod stage_timers;
 pub mod units;
 

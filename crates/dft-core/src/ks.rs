@@ -401,10 +401,12 @@ where
 
         for cycle in 1..=max_attempt_cycles {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                quantum_types::heartbeat::clear_active_scf_cycle();
                 return Err(EngineError::Numerical(
                     "calculation cancelled by caller".into(),
                 ));
             }
+            quantum_types::heartbeat::set_active_scf_cycle(cycle);
             quantum_types::stage_timers::inc_scf_cycles(1);
 
             let need_k = c_hf.abs() > 1.0e-15 || rsh.is_some_and(|(_, sr, _)| sr.abs() > 1.0e-15);
@@ -532,7 +534,14 @@ where
                 let _diag = quantum_types::stage_timers::scope(
                     quantum_types::stage_timers::Stage::Diagonalization,
                 );
-                backend.symmetric_eigh(&f_orth)?
+                let hb_d = quantum_types::heartbeat::StageHeartbeat::start(
+                    "Diagonalization",
+                    None,
+                    &format!("N={n_indep}"),
+                );
+                let res = backend.symmetric_eigh(&f_orth)?;
+                hb_d.finish(&format!("N={n_indep}"));
+                res
             };
             let (new_mo, new_density) = {
                 let _dens = quantum_types::stage_timers::scope(
@@ -621,6 +630,7 @@ where
             config.max_cycles
         )));
     }
+    quantum_types::heartbeat::clear_active_scf_cycle();
 
     let ps = density.matmul(&one_e.overlap)?;
     let mut mulliken_charges: Vec<f64> = molecule.atoms.iter().map(|a| a.nuclear_charge).collect();
@@ -857,10 +867,12 @@ where
 
         for cycle in 1..=max_attempt_cycles {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                quantum_types::heartbeat::clear_active_scf_cycle();
                 return Err(EngineError::Numerical(
                     "calculation cancelled by caller".into(),
                 ));
             }
+            quantum_types::heartbeat::set_active_scf_cycle(cycle);
             quantum_types::stage_timers::inc_scf_cycles(1);
 
             let need_k = c_hf.abs() > 1.0e-15 || rsh.is_some_and(|(_, sr, _)| sr.abs() > 1.0e-15);
@@ -1435,6 +1447,15 @@ impl PrecomputedGridAo {
             msg
         };
 
+        let hb_ao = quantum_types::heartbeat::StageHeartbeat::start(
+            "AO cache decision & build",
+            Some(total_batches as u64),
+            &format!(
+                "{cached_count}/{total_batches} cached, need {:.1} MB / budget {:.1} MB",
+                total_needed as f64 / (1024.0 * 1024.0),
+                budget as f64 / (1024.0 * 1024.0)
+            ),
+        );
         let batches: Vec<GridBatchStorage> = plans
             .into_par_iter()
             .zip(cache_flags.into_par_iter())
@@ -1442,6 +1463,7 @@ impl PrecomputedGridAo {
                 let _ao_busy = quantum_types::stage_timers::thread_busy_scope(
                     quantum_types::stage_timers::Stage::AoValuesOnGrid,
                 );
+                hb_ao.inc(1);
                 let p = pl.pts.len();
                 let m = pl.active_aos.len();
                 if do_cache {
@@ -2216,6 +2238,11 @@ fn evaluate_vxc_spin_pair_pre(
         quantum_types::stage_timers::Stage::XcEvaluation,
     );
     let n = pre.n_basis;
+    let hb_xc = quantum_types::heartbeat::StageHeartbeat::start(
+        "XC pass",
+        Some(pre.batches.len() as u64),
+        &format!("{} batches", pre.batches.len()),
+    );
     let combined = pre
         .batches
         .par_iter()
@@ -2239,6 +2266,7 @@ fn evaluate_vxc_spin_pair_pre(
                     polarized,
                     &mut state,
                 );
+                hb_xc.inc(1);
                 Ok(state)
             },
         )

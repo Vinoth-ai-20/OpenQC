@@ -42,6 +42,11 @@ impl SchwarzMatrix {
         let ns = basis.shells.len();
         let pairs: Vec<(usize, usize)> =
             (0..ns).flat_map(|i| (0..=i).map(move |j| (i, j))).collect();
+        let hb = quantum_types::heartbeat::StageHeartbeat::start(
+            "Schwarz & screening",
+            Some(pairs.len() as u64),
+            &format!("{} shell pairs", pairs.len()),
+        );
 
         let pair_vals: Result<Vec<(usize, usize, f64)>> = pairs
             .into_par_iter()
@@ -61,6 +66,7 @@ impl SchwarzMatrix {
                         max_diag = max_diag.max(eri[idx].abs());
                     }
                 }
+                hb.inc(1);
                 Ok((i, j, max_diag.sqrt()))
             })
             .collect();
@@ -72,6 +78,7 @@ impl SchwarzMatrix {
             values[j * ns + i] = q;
             max_q = max_q.max(q);
         }
+        hb.finish(&format!("max_Q={max_q:.3e}"));
 
         Ok(Self {
             n_shells: ns,
@@ -1229,6 +1236,12 @@ fn build_jk_direct_omega(
         chunks.push(&quartets[start..]);
     }
 
+    let hb = quantum_types::heartbeat::StageHeartbeat::start(
+        "Direct J/K build",
+        Some(chunks.len() as u64),
+        &format!("{computed} quartets, {} batches", chunks.len()),
+    );
+
     let (j_flat, k_flat, _scratch_final) = chunks
         .into_par_iter()
         .try_fold(
@@ -1239,6 +1252,7 @@ fn build_jk_direct_omega(
                 let _busy = quantum_types::stage_timers::thread_busy_scope(
                     quantum_types::stage_timers::Stage::EriJkBuild,
                 );
+                hb.inc(1);
                 for &(i, j, k, l) in chunk {
                     quantum_types::check_cancelled(None)?;
                     let si = &basis.shells[i];
@@ -2938,13 +2952,30 @@ pub fn try_build_eri_cache(
     let Some(budget) = budget_bytes else {
         return Ok(None);
     };
+    let hb = quantum_types::heartbeat::StageHeartbeat::start(
+        "ERI cache estimate",
+        None,
+        &format!("budget {:.1} MB", budget as f64 / (1024.0 * 1024.0)),
+    );
     match InCoreEriCache::try_build(basis, schwarz, eri_threshold, omega, budget)? {
-        EriCacheOutcome::Cached(cache) => Ok(Some(cache)),
+        EriCacheOutcome::Cached(cache) => {
+            hb.finish(&format!(
+                "cached {:.1} MB",
+                cache.bytes_used as f64 / (1024.0 * 1024.0)
+            ));
+            Ok(Some(cache))
+        }
         EriCacheOutcome::Disabled {
             needed_bytes,
             budget_bytes,
         } => {
             quantum_types::stage_timers::record_eri_cache_disabled(needed_bytes, budget_bytes);
+            let msg = format!(
+                "disabled: needs {:.2} MB > budget {:.2} MB (direct SCF)",
+                needed_bytes as f64 / (1024.0 * 1024.0),
+                budget_bytes as f64 / (1024.0 * 1024.0)
+            );
+            hb.finish(&msg);
             eprintln!("ERI cache disabled: needs {needed_bytes}, budget {budget_bytes}");
             Ok(None)
         }

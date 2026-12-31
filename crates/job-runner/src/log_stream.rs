@@ -22,7 +22,31 @@ pub struct StreamingLogWriter {
     handle: Option<JoinHandle<()>>,
 }
 
+/// Cloneable handle for sending heartbeat lines to a [`StreamingLogWriter`] from worker threads.
+#[derive(Clone)]
+pub struct LogLineSender {
+    tx: SyncSender<LogMsg>,
+}
+
+impl LogLineSender {
+    pub fn write_line(&self, line: impl Into<String>) {
+        let _ = self.tx.try_send(LogMsg::Line(line.into()));
+    }
+
+    pub fn flush(&self) {
+        let _ = self.tx.try_send(LogMsg::Flush);
+    }
+}
+
 impl StreamingLogWriter {
+    /// Return a cloneable handle suitable for `Send + Sync` heartbeat sinks.
+    #[must_use]
+    pub fn line_sender(&self) -> LogLineSender {
+        LogLineSender {
+            tx: self.tx.clone(),
+        }
+    }
+
     /// Open or truncate `path` at job start and spawn the dedicated writer thread.
     pub fn create(path: &Path, echo_stdout: bool) -> Result<Self> {
         if let Some(parent) = path.parent()

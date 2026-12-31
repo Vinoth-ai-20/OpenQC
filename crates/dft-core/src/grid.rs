@@ -151,6 +151,11 @@ impl MolecularGrid {
             }
         }
 
+        let hb = quantum_types::heartbeat::StageHeartbeat::start(
+            "DFT grid build",
+            Some(n_atoms as u64),
+            &format!("{n_atoms} atoms, ({n_rad},{n_ang})"),
+        );
         let atom_grids: Vec<Vec<GridPoint>> = (0..n_atoms)
             .into_par_iter()
             .map(|atom_idx| {
@@ -177,11 +182,13 @@ impl MolecularGrid {
                     }
                 }
                 sort_points_morton(&mut atom_points);
+                hb.inc(1);
                 atom_points
             })
             .collect();
 
         let total_pts: usize = atom_grids.iter().map(Vec::len).sum();
+        hb.finish(&format!("{total_pts} points"));
         let mut points = Vec::with_capacity(total_pts);
         for mut ap in atom_grids {
             points.append(&mut ap);

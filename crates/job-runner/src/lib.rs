@@ -695,6 +695,30 @@ pub fn execute_multi_step_deck_with_options(
                 on_progress(ProgressEvent::Counters(&counters));
             };
 
+            let hb_events: std::sync::Arc<
+                std::sync::Mutex<Vec<quantum_types::heartbeat::HeartbeatEvent>>,
+            > = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let hb_lw = log_writer.as_ref().map(|lw| lw.line_sender());
+            let hb_cap = std::sync::Arc::clone(&hb_events);
+            let hb_guard = quantum_types::heartbeat::install_heartbeat_sink(Some(
+                std::sync::Arc::new(move |ev| {
+                    if let Some(ref lw) = hb_lw {
+                        let emit = ev.phase == "progress"
+                            || ev.message.contains("Cycle 1 in progress")
+                            || ev.elapsed_secs >= 0.5
+                            || (ev.phase == "start" && ev.stage != "Diagonalization");
+                        if emit {
+                            lw.write_line(ev.message.clone());
+                            if ev.phase == "progress" {
+                                lw.flush();
+                            }
+                        }
+                    }
+                    if let Ok(mut q) = hb_cap.lock() {
+                        q.push(ev.clone());
+                    }
+                }),
+            ));
             let job = execute_deck_with_control(
                 &step_deck,
                 backend,
@@ -702,6 +726,21 @@ pub fn execute_multi_step_deck_with_options(
                 cancel_flag,
                 &mut stream_progress,
             )?;
+            drop(hb_guard);
+            if let Ok(drained) = hb_events.lock() {
+                for ev in drained.iter() {
+                    on_progress(ProgressEvent::Progress(ProgressPayload {
+                        stage: ev.stage.clone(),
+                        stage_index: stage_idx,
+                        stage_count: stage_cnt,
+                        index: ev.done as usize,
+                        total: ev.total.map(|t| t as usize),
+                        fraction: ev.fraction,
+                        eta_secs: ev.eta_secs,
+                        message: ev.message.clone(),
+                    }));
+                }
+            }
 
             if let (Some(op), Some(chk)) = (&opts.ochk_path, &job.checkpoint)
                 && let Ok(json_bytes) = serde_json::to_vec_pretty(chk)

@@ -282,7 +282,12 @@ pub fn dft_gradient_with_artifacts(
             let _g2 = quantum_types::stage_timers::parallel_scope(
                 quantum_types::stage_timers::Stage::Gradient2e,
             );
-            if let Some((omega, cx_sr, cx_lr)) = dft.functional.rsh_params() {
+            let hb = quantum_types::heartbeat::StageHeartbeat::start(
+                "Gradient 2e",
+                None,
+                &format!("{} atoms", molecule.atoms.len()),
+            );
+            let res = if let Some((omega, cx_sr, cx_lr)) = dft.functional.rsh_params() {
                 two_electron_gradient_contraction_rsh(
                     molecule.atoms.len(),
                     basis,
@@ -304,13 +309,23 @@ pub fn dft_gradient_with_artifacts(
                     cx,
                     eri_threshold,
                 )?
-            }
+            };
+            hb.finish("");
+            res
         };
         let g_xc = {
             let _gxc = quantum_types::stage_timers::parallel_scope(
                 quantum_types::stage_timers::Stage::GradientXc,
             );
-            xc_gradient_contraction(molecule, basis, grid, dft.functional, &pa, Some(&pb))
+            let hb = quantum_types::heartbeat::StageHeartbeat::start(
+                "Gradient XC",
+                None,
+                &format!("{} points", grid.points.len()),
+            );
+            let res =
+                xc_gradient_contraction(molecule, basis, grid, dft.functional, &pa, Some(&pb));
+            hb.finish("");
+            res
         };
         Ok(combine_grads(&[&g_nn, &g_1e, &g_2e, &g_xc]))
     } else {
@@ -334,7 +349,12 @@ pub fn dft_gradient_with_artifacts(
             let _g2 = quantum_types::stage_timers::parallel_scope(
                 quantum_types::stage_timers::Stage::Gradient2e,
             );
-            if let Some((omega, cx_sr, cx_lr)) = dft.functional.rsh_params() {
+            let hb = quantum_types::heartbeat::StageHeartbeat::start(
+                "Gradient 2e",
+                None,
+                &format!("{} atoms", molecule.atoms.len()),
+            );
+            let res = if let Some((omega, cx_sr, cx_lr)) = dft.functional.rsh_params() {
                 two_electron_gradient_contraction_rsh(
                     molecule.atoms.len(),
                     basis,
@@ -356,13 +376,22 @@ pub fn dft_gradient_with_artifacts(
                     cx,
                     eri_threshold,
                 )?
-            }
+            };
+            hb.finish("");
+            res
         };
         let g_xc = {
             let _gxc = quantum_types::stage_timers::parallel_scope(
                 quantum_types::stage_timers::Stage::GradientXc,
             );
-            xc_gradient_contraction(molecule, basis, grid, dft.functional, &p_half, None)
+            let hb = quantum_types::heartbeat::StageHeartbeat::start(
+                "Gradient XC",
+                None,
+                &format!("{} points", grid.points.len()),
+            );
+            let res = xc_gradient_contraction(molecule, basis, grid, dft.functional, &p_half, None);
+            hb.finish("");
+            res
         };
         Ok(combine_grads(&[&g_nn, &g_1e, &g_2e, &g_xc]))
     }
