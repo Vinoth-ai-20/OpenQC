@@ -1551,6 +1551,31 @@ pub fn build_jk_direct_screened(
     compute_j: bool,
     compute_k: bool,
 ) -> Result<(Matrix64, Matrix64)> {
+    build_jk_direct_screened_filtered(
+        basis,
+        schwarz,
+        density,
+        eri_threshold,
+        omega,
+        compute_j,
+        compute_k,
+        None,
+    )
+}
+
+/// Streaming, parallel, density-weighted Schwarz-screened direct $J$/$K$ builder,
+/// optionally skipping shell quartets already resident in a [`SemiDirectEriCache`].
+#[allow(clippy::too_many_arguments)]
+pub fn build_jk_direct_screened_filtered(
+    basis: &BasisSet,
+    schwarz: &SchwarzMatrix,
+    density: &Matrix64,
+    eri_threshold: f64,
+    omega: Option<f64>,
+    compute_j: bool,
+    compute_k: bool,
+    skip_cached: Option<SemiDirectFilter>,
+) -> Result<(Matrix64, Matrix64)> {
     let _stage =
         quantum_types::stage_timers::parallel_scope(quantum_types::stage_timers::Stage::EriJkBuild);
     let n = basis.n_basis();
@@ -1660,11 +1685,17 @@ pub fn build_jk_direct_screened(
                             }
                             continue;
                         }
-                        let (i, j, k, l) = if ij0 >= kl0 {
-                            (i0, j0, k0, l0)
+                        let (i, j, ij, k, l, kl) = if ij0 >= kl0 {
+                            (i0, j0, ij0, k0, l0, kl0)
                         } else {
-                            (k0, l0, i0, j0)
+                            (k0, l0, kl0, i0, j0, ij0)
                         };
+                        if let Some(flt) = skip_cached {
+                            let score = quartet_cost_per_byte_score(basis, i, j, k, l);
+                            if flt.is_cached(score, ij, kl) {
+                                continue;
+                            }
+                        }
                         loc_comp += 1;
                         let si = &basis.shells[i];
                         let sj = &basis.shells[j];
@@ -3703,6 +3734,472 @@ fn contract_block_boundary_jk(
     }
 }
 
+/// Filter specifying which shell quartets are already resident in a [`SemiDirectEriCache`].
+#[derive(Debug, Clone, Copy)]
+pub struct SemiDirectFilter {
+    pub cutoff_score: u64,
+    pub boundary_ij: usize,
+    pub boundary_kl: usize,
+}
+
+impl SemiDirectFilter {
+    #[inline(always)]
+    #[must_use]
+    pub fn is_cached(&self, score: u64, ij: usize, kl: usize) -> bool {
+        score > self.cutoff_score
+            || (score == self.cutoff_score && (ij, kl) < (self.boundary_ij, self.boundary_kl))
+    }
+}
+
+/// Estimated evaluation cost per stored byte (higher = better ROI to cache in RAM).
+#[inline(always)]
+fn quartet_cost_per_byte_score(basis: &BasisSet, i: usize, j: usize, k: usize, l: usize) -> u64 {
+    let sa = &basis.shells[i];
+    let sb = &basis.shells[j];
+    let sc = &basis.shells[k];
+    let sd = &basis.shells[l];
+    let prims =
+        (sa.primitives.len() * sb.primitives.len() * sc.primitives.len() * sd.primitives.len())
+            as u64;
+    let l_tot = (sa.angular_momentum.0
+        + sb.angular_momentum.0
+        + sc.angular_momentum.0
+        + sd.angular_momentum.0) as u64;
+    let n_out = (sa.n_functions() * sb.n_functions() * sc.n_functions() * sd.n_functions()) as u64;
+    let bytes = n_out
+        .saturating_mul(8)
+        .saturating_add(std::mem::size_of::<CachedQuartetBlock>() as u64);
+    prims.saturating_mul(l_tot + 1).saturating_mul(1024) / bytes.max(1)
+}
+
+/// Outcome of attempting to build a full or semi-direct ERI cache within `budget_bytes`.
+pub enum EriCacheMode {
+    Full(InCoreEriCache),
+    SemiDirect(SemiDirectEriCache),
+    Disabled {
+        needed_bytes: u64,
+        budget_bytes: u64,
+    },
+}
+
+/// Semi-direct ERI cache storing the highest `(eval_cost / byte)` unique shell quartets up to
+/// `budget_bytes`; remaining quartets are evaluated directly each SCF cycle using [`SemiDirectFilter`].
+#[derive(Debug, Clone)]
+pub struct SemiDirectEriCache {
+    pub cached: InCoreEriCache,
+    pub filter: SemiDirectFilter,
+    pub total_surviving_quartets: u64,
+    pub total_needed_bytes: u64,
+    pub budget_bytes: u64,
+    pub est_saved_cost_fraction: f64,
+}
+
+impl SemiDirectEriCache {
+    /// Contract $J$ and $K$ from cached blocks plus the uncached direct residual.
+    pub fn contract_jk(
+        &self,
+        basis: &BasisSet,
+        schwarz: &SchwarzMatrix,
+        density: &Matrix64,
+        eri_threshold: f64,
+        omega: Option<f64>,
+        compute_j: bool,
+        compute_k: bool,
+    ) -> Result<(Matrix64, Matrix64)> {
+        let n = basis.n_basis();
+        let (mut j_mat, mut k_mat) = if compute_j && compute_k {
+            self.cached.contract_jk(basis, density)?
+        } else if compute_j {
+            (
+                self.cached.contract_j(basis, density)?,
+                Matrix64::zeros(n, n),
+            )
+        } else if compute_k {
+            self.cached.contract_jk(basis, density)?
+        } else {
+            return Ok((Matrix64::zeros(n, n), Matrix64::zeros(n, n)));
+        };
+        let (dj, dk) = build_jk_direct_screened_filtered(
+            basis,
+            schwarz,
+            density,
+            eri_threshold,
+            omega,
+            compute_j,
+            compute_k,
+            Some(self.filter),
+        )?;
+        if compute_j {
+            for r in 0..n {
+                for c in 0..n {
+                    j_mat.set(r, c, j_mat.get(r, c) + dj.get(r, c));
+                }
+            }
+        }
+        if compute_k {
+            for r in 0..n {
+                for c in 0..n {
+                    k_mat.set(r, c, k_mat.get(r, c) + dk.get(r, c));
+                }
+            }
+        }
+        Ok((j_mat, k_mat))
+    }
+
+    /// Build a full cache if it fits, else a semi-direct cache of highest `(eval_cost / byte)`
+    /// quartets up to `budget_bytes`, using a single preallocated data buffer (no double-buffering).
+    pub fn try_build_mode(
+        basis: &BasisSet,
+        schwarz: &SchwarzMatrix,
+        eri_threshold: f64,
+        omega: Option<f64>,
+        budget_bytes: u64,
+    ) -> Result<EriCacheMode> {
+        let env_disabled = std::env::var("OPENQC_ERI_CACHE").ok().as_deref() == Some("0");
+        if env_disabled || budget_bytes == 0 {
+            quantum_types::stage_timers::record_eri_cache_decision(0, budget_bytes);
+            return Ok(EriCacheMode::Disabled {
+                needed_bytes: 0,
+                budget_bytes,
+            });
+        }
+        let allow_semi = std::env::var("OPENQC_SEMI_DIRECT_ERI").ok().as_deref() != Some("0");
+
+        let ns = basis.shells.len();
+        let n_pairs = ns * (ns + 1) / 2;
+        let total_8fold = (n_pairs * (n_pairs + 1) / 2) as u64;
+        let block_meta_bytes = std::mem::size_of::<CachedQuartetBlock>() as u64;
+
+        let mut sig_pairs: Vec<(usize, usize, usize, f64, u64)> = Vec::new();
+        for i in 0..ns {
+            let ni = basis.shells[i].n_functions() as u64;
+            for j in 0..=i {
+                let q_ij = schwarz.get(i, j);
+                if q_ij * schwarz.max_q >= eri_threshold {
+                    let nj = basis.shells[j].n_functions() as u64;
+                    let ij = i * (i + 1) / 2 + j;
+                    sig_pairs.push((i, j, ij, q_ij, ni * nj));
+                }
+            }
+        }
+        sig_pairs.sort_by(|a, b| b.3.total_cmp(&a.3));
+
+        // Zero-allocation parallel histogram of (count, bytes, work_est) by cost/byte score.
+        let (total_q, total_bytes, hist): (
+            u64,
+            u64,
+            std::collections::BTreeMap<u64, (u64, u64, u64)>,
+        ) = (0..sig_pairs.len())
+            .into_par_iter()
+            .map(|a| {
+                let (i0, j0, ij0, q_ij, nf_ij) = sig_pairs[a];
+                let mut loc_q = 0_u64;
+                let mut loc_b = 0_u64;
+                let mut loc_h: std::collections::BTreeMap<u64, (u64, u64, u64)> =
+                    std::collections::BTreeMap::new();
+                for &(k0, l0, kl0, q_kl, nf_kl) in &sig_pairs[a..] {
+                    if q_ij * q_kl < eri_threshold {
+                        break;
+                    }
+                    let (i, j, k, l) = if ij0 >= kl0 {
+                        (i0, j0, k0, l0)
+                    } else {
+                        (k0, l0, i0, j0)
+                    };
+                    let nf = nf_ij.saturating_mul(nf_kl);
+                    let bytes = nf.saturating_mul(8).saturating_add(block_meta_bytes);
+                    let score = quartet_cost_per_byte_score(basis, i, j, k, l);
+                    let work = score.saturating_mul(bytes);
+                    loc_q += 1;
+                    loc_b = loc_b.saturating_add(bytes);
+                    let e = loc_h.entry(score).or_insert((0, 0, 0));
+                    e.0 += 1;
+                    e.1 = e.1.saturating_add(bytes);
+                    e.2 = e.2.saturating_add(work);
+                }
+                (loc_q, loc_b, loc_h)
+            })
+            .reduce(
+                || (0, 0, std::collections::BTreeMap::new()),
+                |(qa, ba, mut ha), (qb, bb, hb)| {
+                    for (k, v) in hb {
+                        let e = ha.entry(k).or_insert((0, 0, 0));
+                        e.0 += v.0;
+                        e.1 = e.1.saturating_add(v.1);
+                        e.2 = e.2.saturating_add(v.2);
+                    }
+                    (qa + qb, ba.saturating_add(bb), ha)
+                },
+            );
+
+        quantum_types::stage_timers::record_eri_cache_decision(total_bytes, budget_bytes);
+        if total_bytes <= budget_bytes {
+            return match InCoreEriCache::try_build(
+                basis,
+                schwarz,
+                eri_threshold,
+                omega,
+                budget_bytes,
+            )? {
+                EriCacheOutcome::Cached(c) => Ok(EriCacheMode::Full(c)),
+                EriCacheOutcome::Disabled {
+                    needed_bytes,
+                    budget_bytes,
+                } => Ok(EriCacheMode::Disabled {
+                    needed_bytes,
+                    budget_bytes,
+                }),
+            };
+        }
+        if !allow_semi || total_q == 0 {
+            return Ok(EriCacheMode::Disabled {
+                needed_bytes: total_bytes,
+                budget_bytes,
+            });
+        }
+
+        // Select highest cost/byte buckets fitting inside budget_bytes.
+        let total_work: u64 = hist.values().map(|v| v.2).sum();
+        let mut rem_bytes = budget_bytes;
+        let mut cutoff_score = u64::MAX;
+        let mut full_above_bytes = 0_u64;
+        let mut full_above_work = 0_u64;
+        let mut need_partial_bucket = false;
+        for (&score, &(_cnt, b, w)) in hist.iter().rev() {
+            if b <= rem_bytes {
+                cutoff_score = score;
+                rem_bytes = rem_bytes.saturating_sub(b);
+                full_above_bytes = full_above_bytes.saturating_add(b);
+                full_above_work = full_above_work.saturating_add(w);
+            } else {
+                cutoff_score = score;
+                need_partial_bucket = rem_bytes > 0;
+                break;
+            }
+        }
+        if full_above_bytes == 0 && !need_partial_bucket {
+            return Ok(EriCacheMode::Disabled {
+                needed_bytes: total_bytes,
+                budget_bytes,
+            });
+        }
+
+        // Find exact (boundary_ij, boundary_kl) for the single partial tie bucket (if any).
+        let (boundary_ij, boundary_kl) = if need_partial_bucket {
+            let mut ties: Vec<(usize, usize, u64)> = Vec::new();
+            for a in 0..sig_pairs.len() {
+                let (i0, j0, ij0, q_ij, nf_ij) = sig_pairs[a];
+                for &(k0, l0, kl0, q_kl, nf_kl) in &sig_pairs[a..] {
+                    if q_ij * q_kl < eri_threshold {
+                        break;
+                    }
+                    let (i, j, ij, k, l, kl) = if ij0 >= kl0 {
+                        (i0, j0, ij0, k0, l0, kl0)
+                    } else {
+                        (k0, l0, kl0, i0, j0, ij0)
+                    };
+                    if quartet_cost_per_byte_score(basis, i, j, k, l) == cutoff_score {
+                        let bytes = nf_ij
+                            .saturating_mul(nf_kl)
+                            .saturating_mul(8)
+                            .saturating_add(block_meta_bytes);
+                        ties.push((ij, kl, bytes));
+                    }
+                }
+            }
+            ties.sort_unstable_by_key(|&(ij, kl, _)| (ij, kl));
+            let mut acc = 0_u64;
+            let mut bkey = (usize::MAX, usize::MAX);
+            for (ij, kl, bytes) in ties {
+                if acc.saturating_add(bytes) <= rem_bytes {
+                    acc = acc.saturating_add(bytes);
+                } else {
+                    bkey = (ij, kl);
+                    break;
+                }
+            }
+            bkey
+        } else {
+            // Strictly keep score > cutoff_score if we didn't include the tie bucket.
+            (0, 0)
+        };
+        let filter = SemiDirectFilter {
+            cutoff_score,
+            boundary_ij,
+            boundary_kl,
+        };
+
+        // Build exact quartet list for the cached subset only.
+        let mut quartets: Vec<(usize, usize, usize, usize)> = Vec::new();
+        let mut total_f64: u64 = 0;
+        let mut cached_work: u64 = 0;
+        for a in 0..sig_pairs.len() {
+            let (i0, j0, ij0, q_ij, nf_ij) = sig_pairs[a];
+            for &(k0, l0, kl0, q_kl, nf_kl) in &sig_pairs[a..] {
+                if q_ij * q_kl < eri_threshold {
+                    break;
+                }
+                let (i, j, ij, k, l, kl) = if ij0 >= kl0 {
+                    (i0, j0, ij0, k0, l0, kl0)
+                } else {
+                    (k0, l0, kl0, i0, j0, ij0)
+                };
+                let score = quartet_cost_per_byte_score(basis, i, j, k, l);
+                if filter.is_cached(score, ij, kl) {
+                    let nf = nf_ij.saturating_mul(nf_kl);
+                    quartets.push((i, j, k, l));
+                    total_f64 = total_f64.saturating_add(nf);
+                    cached_work =
+                        cached_work.saturating_add(score.saturating_mul(nf * 8 + block_meta_bytes));
+                }
+            }
+        }
+        if quartets.is_empty() {
+            return Ok(EriCacheMode::Disabled {
+                needed_bytes: total_bytes,
+                budget_bytes,
+            });
+        }
+
+        let _stage = quantum_types::stage_timers::parallel_scope(
+            quantum_types::stage_timers::Stage::EriCacheBuild,
+        );
+        let t0 = std::time::Instant::now();
+        let mut blocks = Vec::with_capacity(quartets.len());
+        let mut off = 0usize;
+        for &(i, j, k, l) in &quartets {
+            let len = basis.shells[i].n_functions()
+                * basis.shells[j].n_functions()
+                * basis.shells[k].n_functions()
+                * basis.shells[l].n_functions();
+            blocks.push(CachedQuartetBlock {
+                i,
+                j,
+                k,
+                l,
+                data_offset: off,
+                data_len: len,
+            });
+            off += len;
+        }
+        let mut data = vec![0.0_f64; total_f64 as usize];
+        // Split data buffer into disjoint mutable slices per chunk: ZERO double-buffering!
+        let chunk_sz = (blocks.len() / (rayon::current_num_threads() * 16).max(1)).clamp(64, 1024);
+        let mut slice_jobs: Vec<(&[CachedQuartetBlock], &mut [f64], usize)> = Vec::new();
+        let mut rem_data = data.as_mut_slice();
+        for blk_chunk in blocks.chunks(chunk_sz) {
+            let start_off = blk_chunk[0].data_offset;
+            let end_blk = blk_chunk[blk_chunk.len() - 1];
+            let chunk_len = end_blk.data_offset + end_blk.data_len - start_off;
+            let (head, tail) = rem_data.split_at_mut(chunk_len);
+            slice_jobs.push((blk_chunk, head, start_off));
+            rem_data = tail;
+        }
+        let pair_table = ShellPairTable::build(basis);
+        let hb = quantum_types::heartbeat::StageHeartbeat::start(
+            "Semi-direct ERI cache build",
+            Some(slice_jobs.len() as u64),
+            &format!(
+                "{} quartets, {:.2} GB / {:.2} GB",
+                quartets.len(),
+                (total_f64 * 8 + quartets.len() as u64 * block_meta_bytes) as f64 / 1.073_741_824e9,
+                total_bytes as f64 / 1.073_741_824e9
+            ),
+        );
+        slice_jobs.into_par_iter().try_for_each(
+            |(blk_chunk, dst_slice, base_off)| -> Result<()> {
+                let _busy = quantum_types::stage_timers::thread_busy_scope(
+                    quantum_types::stage_timers::Stage::EriCacheBuild,
+                );
+                let mut scratch = EriScratch::default();
+                for blk in blk_chunk {
+                    quantum_types::check_cancelled(None)?;
+                    let eri = shell_quartet_from_pairs_into(
+                        &basis.shells[blk.i],
+                        &basis.shells[blk.j],
+                        &basis.shells[blk.k],
+                        &basis.shells[blk.l],
+                        pair_table.get(blk.i, blk.j),
+                        pair_table.get(blk.k, blk.l),
+                        omega,
+                        &mut scratch,
+                    )?;
+                    let rel = blk.data_offset - base_off;
+                    dst_slice[rel..rel + blk.data_len].copy_from_slice(eri);
+                }
+                hb.inc(1);
+                Ok(())
+            },
+        )?;
+        let build_ns = t0.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
+        let build_secs = build_ns as f64 / 1.0e9;
+        let bytes_used = (blocks.len() * std::mem::size_of::<CachedQuartetBlock>()
+            + data.len() * std::mem::size_of::<f64>()) as u64;
+        let saved_frac = if total_work > 0 {
+            (cached_work as f64 / total_work as f64).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let _ = full_above_work;
+        quantum_types::stage_timers::record_eri_cache(bytes_used, build_ns);
+        quantum_types::stage_timers::record_eri_cache_integrals(data.len() as u64);
+        hb.finish(&format!(
+            "cached {:.1}% quartets ({:.1}% bytes, {:.2}/{:.2} GB) in {:.2} s",
+            100.0 * quartets.len() as f64 / total_q as f64,
+            100.0 * bytes_used as f64 / total_bytes as f64,
+            bytes_used as f64 / 1.073_741_824e9,
+            total_bytes as f64 / 1.073_741_824e9,
+            build_secs
+        ));
+
+        Ok(EriCacheMode::SemiDirect(Self {
+            cached: InCoreEriCache {
+                blocks,
+                data,
+                total_8fold,
+                screened: total_8fold.saturating_sub(total_q),
+                computed: quartets.len() as u64,
+                bytes_used,
+                build_secs,
+            },
+            filter,
+            total_surviving_quartets: total_q,
+            total_needed_bytes: total_bytes,
+            budget_bytes,
+            est_saved_cost_fraction: saved_frac,
+        }))
+    }
+}
+
+/// Build an [`EriCacheMode`] (`Full`, `SemiDirect`, or `Disabled`) within `budget_bytes`.
+pub fn try_build_eri_cache_mode(
+    basis: &BasisSet,
+    schwarz: &SchwarzMatrix,
+    eri_threshold: f64,
+    omega: Option<f64>,
+    budget_bytes: Option<u64>,
+) -> Result<EriCacheMode> {
+    let Some(budget) = budget_bytes else {
+        return Ok(EriCacheMode::Disabled {
+            needed_bytes: 0,
+            budget_bytes: 0,
+        });
+    };
+    let mode = SemiDirectEriCache::try_build_mode(basis, schwarz, eri_threshold, omega, budget)?;
+    if let EriCacheMode::SemiDirect(ref sd) = mode {
+        eprintln!(
+            "Semi-direct ERI cache: cached {:.1}% quartets ({:.1}% bytes, {:.2}/{:.2} GB, est {:.0}% eval work) in {:.2} s; remaining quartets direct",
+            100.0 * sd.cached.computed as f64 / sd.total_surviving_quartets.max(1) as f64,
+            100.0 * sd.cached.bytes_used as f64 / sd.total_needed_bytes.max(1) as f64,
+            sd.cached.bytes_used as f64 / 1.073_741_824e9,
+            sd.total_needed_bytes as f64 / 1.073_741_824e9,
+            100.0 * sd.est_saved_cost_fraction,
+            sd.cached.build_secs
+        );
+    }
+    Ok(mode)
+}
+
 /// Try to build an [`InCoreEriCache`] within `budget_bytes`. When `budget_bytes` is `None` or
 /// smaller than the estimated cache size, records `"ERI cache disabled: needs X, budget Y"` and
 /// returns `Ok(None)` so the caller falls back to direct J/K.
@@ -4136,5 +4633,64 @@ mod step_j_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn semi_direct_eri_cache_matches_full_and_direct_and_tiny_budget_safe() {
+        let benzene = mol_from_angstrom(&[
+            ("C", 0.000000, 1.396000, 0.0),
+            ("C", 1.208971, 0.698000, 0.0),
+            ("C", 1.208971, -0.698000, 0.0),
+            ("C", 0.000000, -1.396000, 0.0),
+            ("C", -1.208971, -0.698000, 0.0),
+            ("C", -1.208971, 0.698000, 0.0),
+            ("H", 0.000000, 2.482000, 0.0),
+            ("H", 2.149475, 1.241000, 0.0),
+            ("H", 2.149475, -1.241000, 0.0),
+            ("H", 0.000000, -2.482000, 0.0),
+            ("H", -2.149475, -1.241000, 0.0),
+            ("H", -2.149475, 1.241000, 0.0),
+        ]);
+        let basis = basis_sets::load_builtin_basis("6-31G(d)", &benzene, None).expect("basis");
+        let schwarz = SchwarzMatrix::compute(&basis).expect("schwarz");
+        let n = basis.n_basis();
+        let p = synth_sym_density(n, 0.42);
+        let (j_dir, k_dir) =
+            build_jk_direct_screened(&basis, &schwarz, &p, 1.0e-12, None, true, true)
+                .expect("direct");
+        let full_mode =
+            SemiDirectEriCache::try_build_mode(&basis, &schwarz, 1.0e-12, None, 1 << 29)
+                .expect("full mode");
+        let EriCacheMode::Full(full_cache) = full_mode else {
+            panic!("expected Full mode for 512 MB budget");
+        };
+        let (j_full, k_full) = full_cache.contract_jk(&basis, &p).expect("full jk");
+        assert!(max_rel_diff(&j_full, &j_dir) <= 1.0e-11);
+        assert!(max_rel_diff(&k_full, &k_dir) <= 1.0e-11);
+
+        // Partial budget (~35% of full bytes) triggers SemiDirect mode and matches within 1e-11.
+        let partial_budget = (full_cache.bytes_used / 3).max(65_536);
+        let sd_mode =
+            SemiDirectEriCache::try_build_mode(&basis, &schwarz, 1.0e-12, None, partial_budget)
+                .expect("semi direct mode");
+        let EriCacheMode::SemiDirect(sd) = sd_mode else {
+            panic!("expected SemiDirect mode for partial budget {partial_budget}");
+        };
+        assert!(sd.cached.bytes_used <= partial_budget + 4096);
+        let (j_sd, k_sd) = sd
+            .contract_jk(&basis, &schwarz, &p, 1.0e-12, None, true, true)
+            .expect("sd jk");
+        let ej = max_rel_diff(&j_sd, &j_full);
+        let ek = max_rel_diff(&k_sd, &k_full);
+        assert!(ej <= 1.0e-11, "semi-direct J rel diff {ej:.3e}");
+        assert!(ek <= 1.0e-11, "semi-direct K rel diff {ek:.3e}");
+
+        // Tiny budget (1 KB) falls back safely to Disabled without error or OOM.
+        let tiny_mode = SemiDirectEriCache::try_build_mode(&basis, &schwarz, 1.0e-12, None, 1024)
+            .expect("tiny mode");
+        assert!(
+            !matches!(tiny_mode, EriCacheMode::Full(_)),
+            "tiny budget must not build Full cache"
+        );
     }
 }

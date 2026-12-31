@@ -10,6 +10,7 @@ Every variable and flag below is verified against the codebase by `scripts/check
 | `OPENQC_DFTD3_LIB` | unset | Full path to optional runtime `s-dftd3` shared library (`libs-dftd3.so.1` on Linux, `libs-dftd3-1.dll` on Windows). |
 | `OPENQC_ECHO_STDOUT` | unset | Mirror job log output to stdout when set (also enabled when `KUBERNETES_SERVICE_HOST` is set). |
 | `OPENQC_ERI_CACHE` | enabled | Set to `0` to disable the in-core ERI cache and force direct J/K evaluation. |
+| `OPENQC_SEMI_DIRECT_ERI` | enabled | Set to `0` to disable semi-direct ERI caching when the full cache exceeds budget. |
 | `OPENQC_FTZ` | off | On `x86_64`, set to `1` to enable MXCSR FTZ and DAZ on rayon worker threads. Default off (see `DIAGNOSTICS.md`). |
 | `OPENQC_GUESS_REUSE` | enabled | Set to `0` to disable overlap-projected orbital guess reuse across geometries (`Opt`, `Freq`, `IRC`, `Scan`). |
 | `OPENQC_NO_AVX2` | off | Set to `1` to force generic scalar kernels instead of runtime AVX2+FMA dispatch. |

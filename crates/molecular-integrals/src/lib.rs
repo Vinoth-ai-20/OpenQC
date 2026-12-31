@@ -33,7 +33,9 @@ pub use one_electron::{
 };
 pub use spherical::cartesian_to_spherical_matrix;
 pub use two_electron::{
-    InCoreEriCache, SchwarzMatrix, build_jk_direct, build_jk_direct_screened,
+    EriCacheMode, InCoreEriCache, SchwarzMatrix, SemiDirectEriCache, SemiDirectFilter,
+    build_jk_direct, build_jk_direct_screened, build_jk_direct_screened_filtered,
     build_k_antisym_direct_batch, build_k_lr_direct, compute_eri_tensor, compute_eri_tensor_omega,
     probe_avx2_eri_kernel, shell_quartet_eri, shell_quartet_eri_omega, try_build_eri_cache,
+    try_build_eri_cache_mode,
 };

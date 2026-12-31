@@ -328,10 +328,13 @@ where
             config.xc_name()
         )));
     }
-    let eri_cache = if df.is_some() {
-        None
+    let eri_cache_mode = if df.is_some() {
+        molecular_integrals::EriCacheMode::Disabled {
+            needed_bytes: 0,
+            budget_bytes: 0,
+        }
     } else {
-        molecular_integrals::try_build_eri_cache(
+        molecular_integrals::try_build_eri_cache_mode(
             basis,
             &schwarz,
             config.eri_threshold,
@@ -341,7 +344,11 @@ where
     };
     let rsh_eri_cache = match (rsh, config.eri_cache_budget_bytes) {
         (Some((omega, cx_sr, cx_lr)), Some(total_budget)) if (cx_lr - cx_sr).abs() > 1.0e-15 => {
-            let used = eri_cache.as_ref().map_or(0, |c| c.bytes_used);
+            let used = match eri_cache_mode {
+                molecular_integrals::EriCacheMode::Full(ref c) => c.bytes_used,
+                molecular_integrals::EriCacheMode::SemiDirect(ref sd) => sd.cached.bytes_used,
+                molecular_integrals::EriCacheMode::Disabled { .. } => 0,
+            };
             let rem = total_budget.saturating_sub(used);
             molecular_integrals::try_build_eri_cache(
                 basis,
@@ -399,7 +406,7 @@ where
             config.max_cycles
         };
 
-        let use_inc_direct = eri_cache.is_none()
+        let use_inc_direct = !matches!(eri_cache_mode, molecular_integrals::EriCacheMode::Full(_))
             && df.is_none()
             && std::env::var("OPENQC_DIRECT_NON_INCREMENTAL")
                 .ok()
@@ -457,7 +464,7 @@ where
                     )?;
                     (j_df, k_ex)
                 }
-            } else if let Some(ref cache) = eri_cache {
+            } else if let molecular_integrals::EriCacheMode::Full(ref cache) = eri_cache_mode {
                 if need_k {
                     cache.contract_jk(basis, &density)?
                 } else {
@@ -465,6 +472,51 @@ where
                         cache.contract_j(basis, &density)?,
                         Matrix64::zeros(n_basis, n_basis),
                     )
+                }
+            } else if let molecular_integrals::EriCacheMode::SemiDirect(ref sd) = eri_cache_mode {
+                if use_inc_direct
+                    && let Some((ref prev_p, ref prev_j, ref prev_k)) = prev_direct
+                    && !force_verify_full
+                    && !(cycle - 1).is_multiple_of(8)
+                {
+                    used_full_jk = false;
+                    let dp = sub_mats(&density, prev_p);
+                    let (dj, dk) = sd.contract_jk(
+                        basis,
+                        &schwarz,
+                        &dp,
+                        config.eri_threshold,
+                        None,
+                        true,
+                        need_k,
+                    )?;
+                    let mut j_cur = prev_j.clone();
+                    let mut k_cur = prev_k.clone();
+                    for r in 0..n_basis {
+                        for c in 0..n_basis {
+                            j_cur.set(r, c, j_cur.get(r, c) + dj.get(r, c));
+                            if need_k {
+                                k_cur.set(r, c, k_cur.get(r, c) + dk.get(r, c));
+                            }
+                        }
+                    }
+                    prev_direct = Some((density.clone(), j_cur.clone(), k_cur.clone()));
+                    (j_cur, k_cur)
+                } else {
+                    force_verify_full = false;
+                    let (j_full, k_full) = sd.contract_jk(
+                        basis,
+                        &schwarz,
+                        &density,
+                        config.eri_threshold,
+                        None,
+                        true,
+                        need_k,
+                    )?;
+                    if use_inc_direct {
+                        prev_direct = Some((density.clone(), j_full.clone(), k_full.clone()));
+                    }
+                    (j_full, k_full)
                 }
             } else if use_inc_direct
                 && let Some((ref prev_p, ref prev_j, ref prev_k)) = prev_direct
