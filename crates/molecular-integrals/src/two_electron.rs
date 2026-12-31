@@ -1629,6 +1629,14 @@ pub fn build_jk_direct_screened_filtered(
     let next_row = std::sync::atomic::AtomicUsize::new(0);
     let m_pairs = sig_pairs.len();
     let n_workers = rayon::current_num_threads().max(1);
+    type WorkerAcc = (
+        Vec<f64>,
+        Vec<f64>,
+        u64,
+        DirectJkProf,
+        EriScratch,
+        BlockContractScratch,
+    );
     let (j_half, k_half, computed_count, prof_stats) = (0..n_workers)
         .into_par_iter()
         .try_fold(
@@ -1644,14 +1652,7 @@ pub fn build_jk_direct_screened_filtered(
             },
             |(mut j_acc, mut k_acc, mut loc_comp, mut prof, mut scratch, mut blk_sc),
              _worker_id|
-             -> Result<(
-                Vec<f64>,
-                Vec<f64>,
-                u64,
-                DirectJkProf,
-                EriScratch,
-                BlockContractScratch,
-            )> {
+             -> Result<WorkerAcc> {
                 let _busy = quantum_types::stage_timers::thread_busy_scope(
                     quantum_types::stage_timers::Stage::EriJkBuild,
                 );
@@ -2005,10 +2006,10 @@ impl InCoreEriCache {
         let mut sig_pairs: Vec<(usize, usize, usize, f64, u64)> = Vec::new();
         for i in 0..ns {
             let ni = basis.shells[i].n_functions() as u64;
-            for j in 0..=i {
+            for (j, sj) in basis.shells.iter().enumerate().take(i + 1) {
                 let q_ij = schwarz.get(i, j);
                 if q_ij * schwarz.max_q >= eri_threshold {
-                    let nj = basis.shells[j].n_functions() as u64;
+                    let nj = sj.n_functions() as u64;
                     let ij = i * (i + 1) / 2 + j;
                     sig_pairs.push((i, j, ij, q_ij, ni * nj));
                 }
@@ -2371,6 +2372,7 @@ impl InCoreEriCache {
     }
 
     /// Contract Coulomb ($J$) and Exchange ($K$) matrices from cached shell-quartet blocks.
+    #[allow(clippy::too_many_arguments)]
     pub fn contract_jk(
         &self,
         basis: &BasisSet,
@@ -3796,6 +3798,7 @@ pub struct SemiDirectEriCache {
 
 impl SemiDirectEriCache {
     /// Contract $J$ and $K$ from cached blocks plus the uncached direct residual.
+    #[allow(clippy::too_many_arguments)]
     pub fn contract_jk(
         &self,
         basis: &BasisSet,
@@ -3873,10 +3876,10 @@ impl SemiDirectEriCache {
         let mut sig_pairs: Vec<(usize, usize, usize, f64, u64)> = Vec::new();
         for i in 0..ns {
             let ni = basis.shells[i].n_functions() as u64;
-            for j in 0..=i {
+            for (j, sj) in basis.shells.iter().enumerate().take(i + 1) {
                 let q_ij = schwarz.get(i, j);
                 if q_ij * schwarz.max_q >= eri_threshold {
-                    let nj = basis.shells[j].n_functions() as u64;
+                    let nj = sj.n_functions() as u64;
                     let ij = i * (i + 1) / 2 + j;
                     sig_pairs.push((i, j, ij, q_ij, ni * nj));
                 }
