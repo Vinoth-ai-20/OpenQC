@@ -4151,8 +4151,8 @@ grid_response = "none"
 reference_program = "Psi4-wB97XD"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "H2O wB97X-D Chai & Head-Gordon (2008) dispersion energy alone vs Psi4 DISPERSION CORRECTION ENERGY (grid-independent; OPENQC_WB97XD_DISP=1)"
+status = "validated"
+notes = "validated against Psi4 1.11 DISPERSION CORRECTION ENERGY; measured diff=1.451e-11 <= tol=1.0e-9 (2026-12-31)"
 
 [[row]]
 id = "ch3_wb97xd_631gd_psi4_disp"
@@ -4171,8 +4171,8 @@ grid_response = "none"
 reference_program = "Psi4-wB97XD"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "CH3 wB97X-D dispersion energy alone vs Psi4 DISPERSION CORRECTION ENERGY (grid-independent; OPENQC_WB97XD_DISP=1)"
+status = "validated"
+notes = "validated against Psi4 1.11 DISPERSION CORRECTION ENERGY; measured diff=1.536e-10 <= tol=1.0e-9 (2026-12-31)"
 
 [[row]]
 id = "glycine_wb97xd_631gd_psi4_disp"
@@ -4191,5 +4191,5 @@ grid_response = "none"
 reference_program = "Psi4-wB97XD"
 reference_version = "pending"
 tolerance = 1e-9
-status = "pending_ref"
-notes = "Glycine wB97X-D dispersion energy alone vs Psi4 DISPERSION CORRECTION ENERGY (grid-independent; OPENQC_WB97XD_DISP=1)"
+status = "known_mismatch"
+notes = "measured diff=2.741e-9 > tol=1.0e-9 (2026-12-31, rel=9.48e-7); Psi4 dispersion_defines.h rounds J->Eh*bohr^6 factor to 17.34525495 vs OpenQC CODATA 2018; h2o/ch3 pass at 1.451e-11/1.536e-10 Eh"

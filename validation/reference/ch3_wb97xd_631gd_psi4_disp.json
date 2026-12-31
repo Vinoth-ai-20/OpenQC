@@ -1,0 +1,20 @@
+{
+  "id": "ch3_wb97xd_631gd_psi4_disp",
+  "property": "wb97xd_dispersion_ha",
+  "reference_value": -0.0002585201729818011,
+  "psi4_total_energy_ha": -39.82004565144762,
+  "psi4_xc_only_energy_ha": -39.81978713127464,
+  "psi4_grid": {
+    "dft_radial_points": 99,
+    "dft_spherical_points": 590,
+    "dft_pruning_scheme": "none",
+    "dft_radial_scheme": "TREUTLER",
+    "dft_spherical_scheme": "LEBEDEV",
+    "dft_nuclear_scheme": "TREUTLER"
+  },
+  "psi4_version": "1.11",
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 21,
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "fa01fb1d2dcc2a756d41d8092050d1ee1019bb38280d49eb47fdd51f553d2af0"
+}
