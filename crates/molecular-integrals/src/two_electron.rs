@@ -1142,15 +1142,14 @@ fn set_8fold(t: &mut [f64], n: usize, p: usize, q: usize, r: usize, s: usize, va
 }
 
 /// Build integral-direct Coulomb ($J$) and Exchange ($K$) matrices in parallel using
-/// Schwarz screening and 8-fold shell symmetry:
-/// $$J_{\mu\nu} = \sum_{\lambda\sigma} P_{\lambda\sigma} (\mu\nu|\lambda\sigma), \qquad K_{\mu\nu} = \sum_{\lambda\sigma} P_{\lambda\sigma} (\mu\lambda|\nu\sigma)$$
+/// density-weighted Schwarz screening (separate bounds for $J$ and $K$) and 8-fold symmetry.
 pub fn build_jk_direct(
     basis: &BasisSet,
     schwarz: &SchwarzMatrix,
     density: &Matrix64,
     eri_threshold: f64,
 ) -> Result<(Matrix64, Matrix64)> {
-    build_jk_direct_omega(basis, schwarz, density, eri_threshold, None)
+    build_jk_direct_screened(basis, schwarz, density, eri_threshold, None, true, true)
 }
 
 /// Build long-range $\text{erf}(\omega r_{12})/r_{12}$ Exchange matrix $K^{\text{LR}}(\omega)$
@@ -1162,101 +1161,148 @@ pub fn build_k_lr_direct(
     eri_threshold: f64,
     omega: f64,
 ) -> Result<Matrix64> {
-    let (_, k_lr) = build_jk_direct_omega(basis, schwarz, density, eri_threshold, Some(omega))?;
+    let (_, k_lr) = build_jk_direct_screened(
+        basis,
+        schwarz,
+        density,
+        eri_threshold,
+        Some(omega),
+        false,
+        true,
+    )?;
     Ok(k_lr)
 }
 
-fn build_jk_direct_omega(
+/// Compute symmetric shell-block density maxima `d_max[i * ns + j] = max |P_{mu,nu}|`.
+fn shell_block_max_density(basis: &BasisSet, density: &Matrix64) -> (Vec<f64>, f64) {
+    let ns = basis.shells.len();
+    let mut d_max = vec![0.0_f64; ns * ns];
+    let mut global_max = 0.0_f64;
+    for i in 0..ns {
+        let oi = basis.shell_ao_offsets[i];
+        let ni = basis.shells[i].n_functions();
+        for j in 0..=i {
+            let oj = basis.shell_ao_offsets[j];
+            let nj = basis.shells[j].n_functions();
+            let mut m = 0.0_f64;
+            for a in 0..ni {
+                let p = oi + a;
+                for b in 0..nj {
+                    let v = density.get(p, oj + b).abs();
+                    if v > m {
+                        m = v;
+                    }
+                }
+            }
+            d_max[i * ns + j] = m;
+            d_max[j * ns + i] = m;
+            if m > global_max {
+                global_max = m;
+            }
+        }
+    }
+    (d_max, global_max)
+}
+
+/// Streaming, parallel, density-weighted Schwarz-screened direct $J$/$K$ builder.
+///
+/// Uses separate upper bounds for Coulomb ($J$) and Exchange ($K$) from shell-block maxima of
+/// `density`, avoids materializing the full quartet list in memory, and supports selective
+/// `compute_j` / `compute_k` evaluation.
+pub fn build_jk_direct_screened(
     basis: &BasisSet,
     schwarz: &SchwarzMatrix,
     density: &Matrix64,
     eri_threshold: f64,
     omega: Option<f64>,
+    compute_j: bool,
+    compute_k: bool,
 ) -> Result<(Matrix64, Matrix64)> {
     let _stage =
         quantum_types::stage_timers::parallel_scope(quantum_types::stage_timers::Stage::EriJkBuild);
     let n = basis.n_basis();
     let ns = basis.shells.len();
     let n_pairs = ns * (ns + 1) / 2;
-    let total_8fold = (n_pairs * (n_pairs + 1) / 2) as u64;
-    let mut quartets = Vec::new();
+    let total_8fold = (n_pairs as u64).saturating_mul((n_pairs + 1) as u64) / 2;
+    if (!compute_j && !compute_k) || n == 0 || ns == 0 {
+        return Ok((Matrix64::zeros(n, n), Matrix64::zeros(n, n)));
+    }
+
+    let (d_max, global_d_max) = shell_block_max_density(basis, density);
+    if global_d_max * schwarz.max_q * schwarz.max_q < eri_threshold {
+        quantum_types::stage_timers::inc_eri_quartets(total_8fold, total_8fold, 0);
+        return Ok((Matrix64::zeros(n, n), Matrix64::zeros(n, n)));
+    }
+
+    // Collect only significant shell pairs (O(ns^2), tiny even for N_basis > 1500)
+    let mut sig_pairs: Vec<(usize, usize, usize, f64, f64)> = Vec::with_capacity(n_pairs);
     for i in 0..ns {
         for j in 0..=i {
-            let ij = i * (i + 1) / 2 + j;
             let q_ij = schwarz.get(i, j);
-            if q_ij * schwarz.max_q < eri_threshold {
-                continue;
-            }
-            for k in 0..ns {
-                for l in 0..=k {
-                    let kl = k * (k + 1) / 2 + l;
-                    if kl > ij {
-                        continue;
-                    }
-                    if q_ij * schwarz.get(k, l) >= eri_threshold {
-                        quartets.push((i, j, k, l));
-                    }
-                }
+            if q_ij * schwarz.max_q * global_d_max >= eri_threshold {
+                let ij = i * (i + 1) / 2 + j;
+                sig_pairs.push((i, j, ij, q_ij, d_max[i * ns + j]));
             }
         }
     }
     let pair_table = ShellPairTable::build(basis);
-    let computed = quartets.len() as u64;
-    let screened = total_8fold.saturating_sub(computed);
-    quantum_types::stage_timers::inc_eri_quartets(total_8fold, screened, computed);
-
-    // Partition quartets into cost-balanced chunks (weighted by primitive * angular quartet size)
-    let quartet_cost = |&(i, j, k, l): &(usize, usize, usize, usize)| -> u64 {
-        let sa = &basis.shells[i];
-        let sb = &basis.shells[j];
-        let sc = &basis.shells[k];
-        let sd = &basis.shells[l];
-        let prims =
-            (sa.primitives.len() * sb.primitives.len() * sc.primitives.len() * sd.primitives.len())
-                as u64;
-        let funcs =
-            (sa.n_cartesian() * sb.n_cartesian() * sc.n_cartesian() * sd.n_cartesian()) as u64;
-        prims.saturating_mul(funcs).max(1)
-    };
-    let total_cost: u64 = quartets.iter().map(quartet_cost).sum();
-    let n_chunks_target = (rayon::current_num_threads() * 16).max(1) as u64;
-    let target_cost = (total_cost / n_chunks_target).max(1);
-    let mut chunks: Vec<&[(usize, usize, usize, usize)]> = Vec::new();
-    let mut start = 0usize;
-    let mut acc_cost = 0u64;
-    for (idx, q) in quartets.iter().enumerate() {
-        acc_cost = acc_cost.saturating_add(quartet_cost(q));
-        if acc_cost >= target_cost || idx - start + 1 >= 512 {
-            chunks.push(&quartets[start..=idx]);
-            start = idx + 1;
-            acc_cost = 0;
-        }
-    }
-    if start < quartets.len() {
-        chunks.push(&quartets[start..]);
-    }
-
     let hb = quantum_types::heartbeat::StageHeartbeat::start(
         "Direct J/K build",
-        Some(chunks.len() as u64),
-        &format!("{computed} quartets, {} batches", chunks.len()),
+        Some(sig_pairs.len() as u64),
+        &format!("{} sig pairs, max|P|={global_d_max:.2e}", sig_pairs.len()),
     );
 
-    let (j_flat, k_flat, _scratch_final) = chunks
-        .into_par_iter()
+    let (j_flat, k_flat, computed_count, _scratch_final) = sig_pairs
+        .par_iter()
+        .enumerate()
         .try_fold(
-            || (vec![0.0; n * n], vec![0.0; n * n], EriScratch::default()),
-            |(mut j_acc, mut k_acc, mut scratch),
-             chunk|
-             -> Result<(Vec<f64>, Vec<f64>, EriScratch)> {
+            || {
+                (
+                    vec![0.0_f64; n * n],
+                    vec![0.0_f64; n * n],
+                    0_u64,
+                    EriScratch::default(),
+                )
+            },
+            |(mut j_acc, mut k_acc, mut loc_comp, mut scratch),
+             (p_idx, &(i, j, ij, q_ij, d_ij))|
+             -> Result<(Vec<f64>, Vec<f64>, u64, EriScratch)> {
                 let _busy = quantum_types::stage_timers::thread_busy_scope(
                     quantum_types::stage_timers::Stage::EriJkBuild,
                 );
-                hb.inc(1);
-                for &(i, j, k, l) in chunk {
-                    quantum_types::check_cancelled(None)?;
-                    let si = &basis.shells[i];
-                    let sj = &basis.shells[j];
+                quantum_types::check_cancelled(None)?;
+                let si = &basis.shells[i];
+                let sj = &basis.shells[j];
+                let oi = basis.shell_ao_offsets[i];
+                let oj = basis.shell_ao_offsets[j];
+                let ni = si.n_functions();
+                let nj = sj.n_functions();
+                let ij_eq = i == j;
+                let pair_ij = pair_table.get(i, j);
+                // Safe lower bound for skipping inner loop on pure J/K
+                let row_d_base = if compute_j { d_ij } else { 0.0 };
+
+                for &(k, l, kl, q_kl, d_kl) in &sig_pairs {
+                    if kl > ij {
+                        continue;
+                    }
+                    let q_prod = q_ij * q_kl;
+                    if q_prod * global_d_max < eri_threshold {
+                        continue;
+                    }
+                    let need_j = compute_j && q_prod * row_d_base.max(d_kl) >= eri_threshold;
+                    let need_k = compute_k && {
+                        let d_k = d_max[i * ns + k]
+                            .max(d_max[i * ns + l])
+                            .max(d_max[j * ns + k])
+                            .max(d_max[j * ns + l]);
+                        // Exchange carries a 0.5 factor relative to J in RHF/RKS, keep conservative 1.0 factor
+                        q_prod * d_k >= eri_threshold
+                    };
+                    if !need_j && !need_k {
+                        continue;
+                    }
+                    loc_comp += 1;
                     let sk = &basis.shells[k];
                     let sl = &basis.shells[l];
                     let block = shell_quartet_from_pairs_into(
@@ -1264,22 +1310,15 @@ fn build_jk_direct_omega(
                         sj,
                         sk,
                         sl,
-                        pair_table.get(i, j),
+                        pair_ij,
                         pair_table.get(k, l),
                         omega,
                         &mut scratch,
                     )?;
-
-                    let oi = basis.shell_ao_offsets[i];
-                    let oj = basis.shell_ao_offsets[j];
                     let ok = basis.shell_ao_offsets[k];
                     let ol = basis.shell_ao_offsets[l];
-                    let ni = si.n_functions();
-                    let nj = sj.n_functions();
                     let nk = sk.n_functions();
                     let nl = sl.n_functions();
-
-                    let ij_eq = i == j;
                     let kl_eq = k == l;
                     let ij_kl_eq = (i == k) && (j == l);
 
@@ -1291,8 +1330,10 @@ fn build_jk_direct_omega(
                                 continue;
                             }
                             let pq = p * (p + 1) / 2 + q;
+                            let base_ab = (a * nj + b) * nk;
                             for c in 0..nk {
                                 let r = ok + c;
+                                let base_abc = (base_ab + c) * nl;
                                 for d in 0..nl {
                                     let s = ol + d;
                                     if kl_eq && s > r {
@@ -1302,31 +1343,45 @@ fn build_jk_direct_omega(
                                     if ij_kl_eq && rs > pq {
                                         continue;
                                     }
-                                    let eri = block[((a * nj + b) * nk + c) * nl + d];
+                                    let eri = block[base_abc + d];
                                     if eri.abs() < 1.0e-18 {
                                         continue;
                                     }
-                                    accumulate_jk_8fold(
+                                    accumulate_jk_8fold_selective(
                                         &mut j_acc, &mut k_acc, density, n, p, q, r, s, eri,
+                                        need_j, need_k,
                                     );
                                 }
                             }
                         }
                     }
                 }
-                Ok((j_acc, k_acc, scratch))
+                let _ = p_idx;
+                hb.inc(1);
+                Ok((j_acc, k_acc, loc_comp, scratch))
             },
         )
         .try_reduce(
-            || (vec![0.0; n * n], vec![0.0; n * n], EriScratch::default()),
-            |(mut ja, mut ka, sa), (jb, kb, _sb)| {
+            || {
+                (
+                    vec![0.0_f64; n * n],
+                    vec![0.0_f64; n * n],
+                    0_u64,
+                    EriScratch::default(),
+                )
+            },
+            |(mut ja, mut ka, ca, sa), (jb, kb, cb, _sb)| {
                 for idx in 0..ja.len() {
                     ja[idx] += jb[idx];
                     ka[idx] += kb[idx];
                 }
-                Ok((ja, ka, sa))
+                Ok((ja, ka, ca + cb, sa))
             },
         )?;
+
+    let screened = total_8fold.saturating_sub(computed_count);
+    quantum_types::stage_timers::inc_eri_quartets(total_8fold, screened, computed_count);
+    hb.finish(&format!("{computed_count} computed / {total_8fold} 8-fold"));
 
     Ok((
         Matrix64::from_row_major(n, n, &j_flat)?,
@@ -1335,6 +1390,71 @@ fn build_jk_direct_omega(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[inline]
+fn accumulate_jk_8fold_selective(
+    j_mat: &mut [f64],
+    k_mat: &mut [f64],
+    d: &Matrix64,
+    n: usize,
+    p: usize,
+    q: usize,
+    r: usize,
+    s: usize,
+    eri: f64,
+    need_j: bool,
+    need_k: bool,
+) {
+    let pq_ne = p != q;
+    let rs_ne = r != s;
+    let same_pair = (p == r) && (q == s);
+
+    if need_j {
+        let rs_deg = if rs_ne { 2.0 } else { 1.0 };
+        let j_pq = rs_deg * d.get(r, s) * eri;
+        j_mat[p * n + q] += j_pq;
+        if pq_ne {
+            j_mat[q * n + p] += j_pq;
+        }
+        if !same_pair {
+            let pq_deg = if pq_ne { 2.0 } else { 1.0 };
+            let j_rs = pq_deg * d.get(p, q) * eri;
+            j_mat[r * n + s] += j_rs;
+            if rs_ne {
+                j_mat[s * n + r] += j_rs;
+            }
+        }
+    }
+
+    if need_k {
+        // Exact duplicate-free 8-fold orbit for canonical p>=q, r>=s, (pq)>=(rs)
+        // Mirrors original tuples[..idx].contains(&tup) without linear scans.
+        k_mat[p * n + r] += d.get(q, s) * eri;
+        if pq_ne {
+            k_mat[q * n + r] += d.get(p, s) * eri;
+        }
+        if rs_ne {
+            k_mat[p * n + s] += d.get(q, r) * eri;
+            if pq_ne {
+                k_mat[q * n + s] += d.get(p, r) * eri;
+            }
+        }
+        if !same_pair {
+            k_mat[r * n + p] += d.get(s, q) * eri;
+            if rs_ne {
+                k_mat[s * n + p] += d.get(r, q) * eri;
+            }
+            if pq_ne {
+                k_mat[r * n + q] += d.get(s, p) * eri;
+                if rs_ne {
+                    k_mat[s * n + q] += d.get(r, p) * eri;
+                }
+            }
+        }
+    }
+}
+
+/// Legacy wrapper retained for callers; delegates to [`accumulate_jk_8fold_selective`].
+#[allow(dead_code, clippy::too_many_arguments)]
 #[inline]
 fn accumulate_jk_8fold(
     j_mat: &mut [f64],
@@ -1347,43 +1467,7 @@ fn accumulate_jk_8fold(
     s: usize,
     eri: f64,
 ) {
-    //Canonical unique index symmetries for p>=q, r>=s, (pq)>=(rs)
-    let pq_deg = if p == q { 1.0 } else { 2.0 };
-    let rs_deg = if r == s { 1.0 } else { 2.0 };
-    let same_pair = (p == r) && (q == s);
-
-    // Coulomb J: J_pq += D_rs * (pq|rs)
-    j_mat[p * n + q] += rs_deg * d.get(r, s) * eri;
-    if p != q {
-        j_mat[q * n + p] += rs_deg * d.get(r, s) * eri;
-    }
-    if !same_pair {
-        j_mat[r * n + s] += pq_deg * d.get(p, q) * eri;
-        if r != s {
-            j_mat[s * n + r] += pq_deg * d.get(p, q) * eri;
-        }
-    }
-
-    // Exchange K: visit unique tuples in the 8-fold orbit of (p,q,r,s)
-    let tuples = [
-        (p, q, r, s),
-        (q, p, r, s),
-        (p, q, s, r),
-        (q, p, s, r),
-        (r, s, p, q),
-        (s, r, p, q),
-        (r, s, q, p),
-        (s, r, q, p),
-    ];
-    for idx in 0..8 {
-        let tup = tuples[idx];
-        // Skip duplicates of earlier tuples in the orbit
-        if tuples[..idx].contains(&tup) {
-            continue;
-        }
-        let (a, b, c, dd) = tup;
-        k_mat[a * n + c] += d.get(b, dd) * eri;
-    }
+    accumulate_jk_8fold_selective(j_mat, k_mat, d, n, p, q, r, s, eri, true, true);
 }
 
 /// Shell-quartet block index inside [`InCoreEriCache`] (no packed 8-bit limits).

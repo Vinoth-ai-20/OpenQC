@@ -399,6 +399,16 @@ where
             config.max_cycles
         };
 
+        let use_inc_direct = eri_cache.is_none()
+            && df.is_none()
+            && std::env::var("OPENQC_DIRECT_NON_INCREMENTAL")
+                .ok()
+                .as_deref()
+                != Some("1");
+        let mut prev_direct: Option<(Matrix64, Matrix64, Matrix64)> = None;
+        let mut force_verify_full = false;
+        let mut prev_rsh_lr: Option<(Matrix64, Matrix64)> = None;
+
         for cycle in 1..=max_attempt_cycles {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
                 quantum_types::heartbeat::clear_active_scf_cycle();
@@ -410,6 +420,7 @@ where
             quantum_types::stage_timers::inc_scf_cycles(1);
 
             let need_k = c_hf.abs() > 1.0e-15 || rsh.is_some_and(|(_, sr, _)| sr.abs() > 1.0e-15);
+            let mut used_full_jk = true;
             let (j_mat, k_mat) = if let Some(df_int) = df {
                 let _eri = quantum_types::stage_timers::parallel_scope(
                     quantum_types::stage_timers::Stage::EriJkBuild,
@@ -433,8 +444,15 @@ where
                     }
                     (j_df, k_tot)
                 } else {
-                    let (_, k_ex) =
-                        build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?;
+                    let (_, k_ex) = molecular_integrals::build_jk_direct_screened(
+                        basis,
+                        &schwarz,
+                        &density,
+                        config.eri_threshold,
+                        None,
+                        false,
+                        true,
+                    )?;
                     (j_df, k_ex)
                 }
             } else if let Some(ref cache) = eri_cache {
@@ -446,13 +464,66 @@ where
                         Matrix64::zeros(n_basis, n_basis),
                     )
                 }
+            } else if use_inc_direct
+                && let Some((ref prev_p, ref prev_j, ref prev_k)) = prev_direct
+                && !force_verify_full
+                && !(cycle - 1).is_multiple_of(8)
+            {
+                used_full_jk = false;
+                let dp = sub_mats(&density, prev_p);
+                let (dj, dk) = molecular_integrals::build_jk_direct_screened(
+                    basis,
+                    &schwarz,
+                    &dp,
+                    config.eri_threshold,
+                    None,
+                    true,
+                    need_k,
+                )?;
+                let mut j_cur = prev_j.clone();
+                let mut k_cur = prev_k.clone();
+                for r in 0..n_basis {
+                    for c in 0..n_basis {
+                        j_cur.set(r, c, j_cur.get(r, c) + dj.get(r, c));
+                        if need_k {
+                            k_cur.set(r, c, k_cur.get(r, c) + dk.get(r, c));
+                        }
+                    }
+                }
+                prev_direct = Some((density.clone(), j_cur.clone(), k_cur.clone()));
+                (j_cur, k_cur)
             } else {
-                build_jk_direct(basis, &schwarz, &density, config.eri_threshold)?
+                force_verify_full = false;
+                let (j_full, k_full) = molecular_integrals::build_jk_direct_screened(
+                    basis,
+                    &schwarz,
+                    &density,
+                    config.eri_threshold,
+                    None,
+                    true,
+                    need_k,
+                )?;
+                if use_inc_direct {
+                    prev_direct = Some((density.clone(), j_full.clone(), k_full.clone()));
+                }
+                (j_full, k_full)
             };
             let k_lr_mat = match rsh {
                 Some((omega, cx_sr, cx_lr)) if (cx_lr - cx_sr).abs() > 1.0e-15 => {
                     let (_, k_lr) = if let Some(ref rsh_cache) = rsh_eri_cache {
                         rsh_cache.contract_jk(basis, &density)?
+                    } else if !used_full_jk && let Some((ref prev_p, ref prev_klr)) = prev_rsh_lr {
+                        let dp = sub_mats(&density, prev_p);
+                        let dklr =
+                            build_k_lr_direct(basis, &schwarz, &dp, config.eri_threshold, omega)?;
+                        let mut cur = prev_klr.clone();
+                        for r in 0..n_basis {
+                            for c in 0..n_basis {
+                                cur.set(r, c, cur.get(r, c) + dklr.get(r, c));
+                            }
+                        }
+                        prev_rsh_lr = Some((density.clone(), cur.clone()));
+                        (Matrix64::zeros(n_basis, n_basis), cur)
                     } else {
                         let k = build_k_lr_direct(
                             basis,
@@ -461,6 +532,9 @@ where
                             config.eri_threshold,
                             omega,
                         )?;
+                        if use_inc_direct {
+                            prev_rsh_lr = Some((density.clone(), k.clone()));
+                        }
                         (Matrix64::zeros(n_basis, n_basis), k)
                     };
                     Some((cx_lr - cx_sr, k_lr))
@@ -606,8 +680,13 @@ where
                 let d_ok = !config.require_density_rms || rms_dp < config.density_rms_tol;
                 let c_ok = config.commutator_tol.is_none_or(|tol| max_diis_err < tol);
                 if full_cycles >= 2 && cycle > 1 && e_ok && d_ok && c_ok {
-                    converged = true;
-                    break;
+                    if !used_full_jk {
+                        // Verify convergence against a full non-incremental Fock build.
+                        force_verify_full = true;
+                    } else {
+                        converged = true;
+                        break;
+                    }
                 }
             }
             if use_reuse
@@ -865,6 +944,15 @@ where
             config.max_cycles
         };
 
+        let use_inc_direct = eri_cache.is_none()
+            && std::env::var("OPENQC_DIRECT_NON_INCREMENTAL")
+                .ok()
+                .as_deref()
+                != Some("1");
+        let mut prev_direct_a: Option<(Matrix64, Matrix64, Matrix64)> = None;
+        let mut prev_direct_b: Option<(Matrix64, Matrix64, Matrix64)> = None;
+        let mut force_verify_full = false;
+
         for cycle in 1..=max_attempt_cycles {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
                 quantum_types::heartbeat::clear_active_scf_cycle();
@@ -876,6 +964,7 @@ where
             quantum_types::stage_timers::inc_scf_cycles(1);
 
             let need_k = c_hf.abs() > 1.0e-15 || rsh.is_some_and(|(_, sr, _)| sr.abs() > 1.0e-15);
+            let mut used_full_jk = true;
             let (j_a, k_a, j_b, k_b) = if let Some(ref cache) = eri_cache {
                 if need_k {
                     cache.contract_jk_spin_pair(basis, &pa, &pb)?
@@ -893,9 +982,74 @@ where
                         Matrix64::zeros(n_basis, n_basis),
                     )
                 }
+            } else if use_inc_direct
+                && let (Some((prev_pa, prev_ja, prev_ka)), Some((prev_pb, prev_jb, prev_kb))) =
+                    (&prev_direct_a, &prev_direct_b)
+                && !force_verify_full
+                && !(cycle - 1).is_multiple_of(8)
+            {
+                used_full_jk = false;
+                let dpa = sub_mats(&pa, prev_pa);
+                let dpb = sub_mats(&pb, prev_pb);
+                let (dja, dka) = molecular_integrals::build_jk_direct_screened(
+                    basis,
+                    &schwarz,
+                    &dpa,
+                    config.eri_threshold,
+                    None,
+                    true,
+                    need_k,
+                )?;
+                let (djb, dkb) = molecular_integrals::build_jk_direct_screened(
+                    basis,
+                    &schwarz,
+                    &dpb,
+                    config.eri_threshold,
+                    None,
+                    true,
+                    need_k,
+                )?;
+                let mut ja = prev_ja.clone();
+                let mut ka = prev_ka.clone();
+                let mut jb = prev_jb.clone();
+                let mut kb = prev_kb.clone();
+                for r in 0..n_basis {
+                    for c in 0..n_basis {
+                        ja.set(r, c, ja.get(r, c) + dja.get(r, c));
+                        jb.set(r, c, jb.get(r, c) + djb.get(r, c));
+                        if need_k {
+                            ka.set(r, c, ka.get(r, c) + dka.get(r, c));
+                            kb.set(r, c, kb.get(r, c) + dkb.get(r, c));
+                        }
+                    }
+                }
+                prev_direct_a = Some((pa.clone(), ja.clone(), ka.clone()));
+                prev_direct_b = Some((pb.clone(), jb.clone(), kb.clone()));
+                (ja, ka, jb, kb)
             } else {
-                let (ja, ka) = build_jk_direct(basis, &schwarz, &pa, config.eri_threshold)?;
-                let (jb, kb) = build_jk_direct(basis, &schwarz, &pb, config.eri_threshold)?;
+                force_verify_full = false;
+                let (ja, ka) = molecular_integrals::build_jk_direct_screened(
+                    basis,
+                    &schwarz,
+                    &pa,
+                    config.eri_threshold,
+                    None,
+                    true,
+                    need_k,
+                )?;
+                let (jb, kb) = molecular_integrals::build_jk_direct_screened(
+                    basis,
+                    &schwarz,
+                    &pb,
+                    config.eri_threshold,
+                    None,
+                    true,
+                    need_k,
+                )?;
+                if use_inc_direct {
+                    prev_direct_a = Some((pa.clone(), ja.clone(), ka.clone()));
+                    prev_direct_b = Some((pb.clone(), jb.clone(), kb.clone()));
+                }
                 (ja, ka, jb, kb)
             };
             let k_lr_ab = match rsh {
@@ -969,27 +1123,17 @@ where
                 total_energy - prev_energy
             };
 
+            let fps_a = backend.matmul(&fa, &pa)?.matmul(&one_e.overlap)?;
             let err_a = ortho
                 .x
                 .transpose()
-                .matmul(&sub_mats(
-                    &backend.matmul(&fa, &pa)?.matmul(&one_e.overlap)?,
-                    &backend
-                        .matmul(&fa, &pa)?
-                        .matmul(&one_e.overlap)?
-                        .transpose(),
-                ))?
+                .matmul(&sub_mats(&fps_a, &fps_a.transpose()))?
                 .matmul(&ortho.x)?;
+            let fps_b = backend.matmul(&fb, &pb)?.matmul(&one_e.overlap)?;
             let err_b = ortho
                 .x
                 .transpose()
-                .matmul(&sub_mats(
-                    &backend.matmul(&fb, &pb)?.matmul(&one_e.overlap)?,
-                    &backend
-                        .matmul(&fb, &pb)?
-                        .matmul(&one_e.overlap)?
-                        .transpose(),
-                ))?
+                .matmul(&sub_mats(&fps_b, &fps_b.transpose()))?
                 .matmul(&ortho.x)?;
 
             let (maybe_f, max_diis_err) =
@@ -1061,8 +1205,13 @@ where
                 let d_ok = !config.require_density_rms || rms_dp < config.density_rms_tol;
                 let c_ok = config.commutator_tol.is_none_or(|tol| max_diis_err < tol);
                 if full_cycles >= 2 && cycle > 1 && e_ok && d_ok && c_ok {
-                    converged = true;
-                    break;
+                    if !used_full_jk {
+                        // Verify convergence against a full non-incremental Fock build.
+                        force_verify_full = true;
+                    } else {
+                        converged = true;
+                        break;
+                    }
                 }
             }
             if use_reuse
