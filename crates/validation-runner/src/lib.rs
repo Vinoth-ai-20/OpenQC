@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use compute_backend::CpuReferenceBackend;
 use input_parser::parse_gjf;
-use job_runner::execute_deck;
+use job_runner::{execute_deck, wb97xd_dispersion_energy_ha};
 use serde::Deserialize;
 
 const BOHR_TO_ANGSTROM: f64 = 0.529_177_210_903;
@@ -953,6 +953,23 @@ pub fn evaluate_row(
             serde_json::from_str(&s).map_err(|e| quantum_types::EngineError::Io(e.to_string()))
         }) {
             Ok(v) => (0.0, v),
+            Err(e) => {
+                return RowResult {
+                    row: row.clone(),
+                    outcome: RowOutcome::Error,
+                    reference_summary: "-".into(),
+                    actual_summary: format!("ERROR: {e}"),
+                    abs_diff: None,
+                    ref_version: ref_data.pyscf_version,
+                };
+            }
+        }
+    } else if row.property == "wb97xd_dispersion_ha" {
+        match wb97xd_dispersion_energy_ha(&deck.molecule) {
+            Ok(e_disp) => (
+                e_disp,
+                serde_json::json!({ "wb97xd_dispersion_energy_ha": e_disp }),
+            ),
             Err(e) => {
                 return RowResult {
                     row: row.clone(),

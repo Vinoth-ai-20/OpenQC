@@ -17,6 +17,15 @@ pub use log_stream::{StreamingLogWriter, write_file_atomic};
 pub use progress::{GuiProgressState, ProgressPayload};
 pub use resources::RuntimeResourceBudget;
 
+/// Compute the empirical ωB97X-D dispersion energy (`Eh`) for a molecule directly
+/// (used by `validation-runner` for `wb97xd_dispersion_ha` rows without toggling
+/// `OPENQC_WB97XD_DISP` globally across parallel tests).
+pub fn wb97xd_dispersion_energy_ha(mol: &Molecule) -> Result<f64> {
+    let zs: Vec<u8> = mol.atoms.iter().map(|a| a.element.atomic_number).collect();
+    let pos: Vec<[f64; 3]> = mol.atoms.iter().map(|a| a.position_bohr.0).collect();
+    Ok(dft_core::compute_wb97xd_dispersion(&zs, &pos)?.energy_ha)
+}
+
 /// Export the molecular DFT quadrature grid points (`coords_bohr`) and `weights` as JSON.
 #[must_use]
 pub fn export_dft_grid_json(deck: &ParsedJobDeck) -> String {
