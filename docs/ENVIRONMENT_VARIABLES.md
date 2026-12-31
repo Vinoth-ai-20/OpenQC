@@ -14,6 +14,10 @@ Every variable and flag below is verified against the codebase by `scripts/check
 | `OPENQC_GUESS_REUSE` | enabled | Set to `0` to disable overlap-projected orbital guess reuse across geometries (`Opt`, `Freq`, `IRC`, `Scan`). |
 | `OPENQC_NO_AVX2` | off | Set to `1` to force generic scalar kernels instead of runtime AVX2+FMA dispatch. |
 | `OPENQC_RHO_CUTOFF` | default (`1e-18` energy, `1e-16` grad) | Override the XC density skip threshold for diagnostic experiments. |
+| `OPENQC_STOP_AFTER_CYCLES` | off | Stop DFT SCF cleanly after `N` cycles (`"stopped after N cycles by request"`, exit `0`) and print stage timings/heartbeat summary. |
+| `OPENQC_PROFILE_DIRECT_JK` | off | Set to `1` to print per-AM-class evaluation vs digestion timings and screening counts during direct J/K builds. |
+| `OPENQC_MAX_EST_HOURS` | off | Abort before SCF with the pre-SCF estimate and route suggestions if estimated runtime exceeds this many hours. |
+| `OPENQC_GRID_PARTITION` | auto (`ssf` > 60 atoms) | Override nuclear Voronoi partitioning scheme (`becke` or `ssf`). |
 | `OPENQC_TELEMETRY_HZ` | `1.0` | Background telemetry sampling rate in Hz (clamped to `0.2..=5.0`). |
 | `OPENQC_TIMERS` | enabled | Set to `0` to disable `StageTimers` instrumentation. |
 | `OPENQC_XC_STATS` | off | Set to `1` to record density-threshold buckets and subnormal counts in the timings JSON. |

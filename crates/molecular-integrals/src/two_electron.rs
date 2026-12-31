@@ -1173,6 +1173,70 @@ pub fn build_k_lr_direct(
     Ok(k_lr)
 }
 
+#[derive(Default)]
+struct DirectJkProf {
+    classes: std::collections::BTreeMap<usize, (u64, u64, u64)>, // (count, eval_ns, digest_ns)
+    screened_dk: u64,
+}
+
+impl DirectJkProf {
+    fn record(&mut self, key: usize, ev_ns: u64, dg_ns: u64) {
+        let e = self.classes.entry(key).or_insert((0, 0, 0));
+        e.0 += 1;
+        e.1 += ev_ns;
+        e.2 += dg_ns;
+    }
+
+    fn merge(&mut self, other: &Self) {
+        self.screened_dk += other.screened_dk;
+        for (&k, &(c, ev, dg)) in &other.classes {
+            let e = self.classes.entry(k).or_insert((0, 0, 0));
+            e.0 += c;
+            e.1 += ev;
+            e.2 += dg;
+        }
+    }
+
+    fn print_summary(&self, total_8fold: u64, n_sig_pairs: usize, computed: u64, screened: u64) {
+        const L: &[char] = &['s', 'p', 'd', 'f'];
+        let mut rows: Vec<(usize, u64, u64, u64)> = self
+            .classes
+            .iter()
+            .map(|(&k, &(c, ev, dg))| (k, c, ev, dg))
+            .collect();
+        rows.sort_by_key(|r| std::cmp::Reverse(r.2 + r.3));
+        let tot_ev: u64 = rows.iter().map(|r| r.2).sum();
+        let tot_dg: u64 = rows.iter().map(|r| r.3).sum();
+        let tot = (tot_ev + tot_dg).max(1) as f64;
+        eprintln!(
+            "[direct-jk-prof] 8fold={total_8fold} sig_pairs={n_sig_pairs} computed={computed} screened={screened} screened_dk={} eval={:.2}s ({:.1}%) digest={:.2}s ({:.1}%)",
+            self.screened_dk,
+            tot_ev as f64 * 1e-9,
+            100.0 * tot_ev as f64 / tot,
+            tot_dg as f64 * 1e-9,
+            100.0 * tot_dg as f64 / tot,
+        );
+        for (k, c, ev, dg) in rows.into_iter().take(10) {
+            let p1 = k / 16;
+            let p2 = k % 16;
+            let (a, b, cc, d) = (p1 / 4, p1 % 4, p2 / 4, p2 % 4);
+            let cnt = c.max(1) as f64;
+            eprintln!(
+                "  ({}{}|{}{}) q={:>10} eval={:>7.1} ns/q digest={:>7.1} ns/q total={:>6.2}s ({:>4.1}%)",
+                L[a],
+                L[b],
+                L[cc],
+                L[d],
+                c,
+                ev as f64 / cnt,
+                dg as f64 / cnt,
+                (ev + dg) as f64 * 1e-9,
+                100.0 * (ev + dg) as f64 / tot,
+            );
+        }
+    }
+}
+
 /// Compute symmetric shell-block density maxima `d_max[i * ns + j] = max |P_{mu,nu}|`.
 fn shell_block_max_density(basis: &BasisSet, density: &Matrix64) -> (Vec<f64>, f64) {
     let ns = basis.shells.len();
@@ -1251,8 +1315,19 @@ pub fn build_jk_direct_screened(
         Some(sig_pairs.len() as u64),
         &format!("{} sig pairs, max|P|={global_d_max:.2e}", sig_pairs.len()),
     );
+    let profile_jk = std::env::var("OPENQC_PROFILE_DIRECT_JK").ok().as_deref() == Some("1");
+    let am_class_key = |a: usize, b: usize, c: usize, d: usize| -> usize {
+        let (p1, p2) = if a >= b { (a, b) } else { (b, a) };
+        let (q1, q2) = if c >= d { (c, d) } else { (d, c) };
+        let ((x1, x2), (y1, y2)) = if (p1, p2) >= (q1, q2) {
+            ((p1, p2), (q1, q2))
+        } else {
+            ((q1, q2), (p1, p2))
+        };
+        ((x1.min(3) * 4 + x2.min(3)) * 16) + (y1.min(3) * 4 + y2.min(3))
+    };
 
-    let (j_flat, k_flat, computed_count, _scratch_final) = sig_pairs
+    let (j_flat, k_flat, computed_count, prof_stats, _scratch_final) = sig_pairs
         .par_iter()
         .enumerate()
         .try_fold(
@@ -1261,12 +1336,13 @@ pub fn build_jk_direct_screened(
                     vec![0.0_f64; n * n],
                     vec![0.0_f64; n * n],
                     0_u64,
+                    DirectJkProf::default(),
                     EriScratch::default(),
                 )
             },
-            |(mut j_acc, mut k_acc, mut loc_comp, mut scratch),
+            |(mut j_acc, mut k_acc, mut loc_comp, mut prof, mut scratch),
              (p_idx, &(i, j, ij, q_ij, d_ij))|
-             -> Result<(Vec<f64>, Vec<f64>, u64, EriScratch)> {
+             -> Result<(Vec<f64>, Vec<f64>, u64, DirectJkProf, EriScratch)> {
                 let _busy = quantum_types::stage_timers::thread_busy_scope(
                     quantum_types::stage_timers::Stage::EriJkBuild,
                 );
@@ -1279,7 +1355,6 @@ pub fn build_jk_direct_screened(
                 let nj = sj.n_functions();
                 let ij_eq = i == j;
                 let pair_ij = pair_table.get(i, j);
-                // Safe lower bound for skipping inner loop on pure J/K
                 let row_d_base = if compute_j { d_ij } else { 0.0 };
 
                 for &(k, l, kl, q_kl, d_kl) in &sig_pairs {
@@ -1296,15 +1371,22 @@ pub fn build_jk_direct_screened(
                             .max(d_max[i * ns + l])
                             .max(d_max[j * ns + k])
                             .max(d_max[j * ns + l]);
-                        // Exchange carries a 0.5 factor relative to J in RHF/RKS, keep conservative 1.0 factor
                         q_prod * d_k >= eri_threshold
                     };
                     if !need_j && !need_k {
+                        if profile_jk {
+                            prof.screened_dk += 1;
+                        }
                         continue;
                     }
                     loc_comp += 1;
                     let sk = &basis.shells[k];
                     let sl = &basis.shells[l];
+                    let t_ev = if profile_jk {
+                        Some(std::time::Instant::now())
+                    } else {
+                        None
+                    };
                     let block = shell_quartet_from_pairs_into(
                         si,
                         sj,
@@ -1315,6 +1397,12 @@ pub fn build_jk_direct_screened(
                         omega,
                         &mut scratch,
                     )?;
+                    let ev_ns = t_ev.map_or(0, |t| t.elapsed().as_nanos() as u64);
+                    let t_dg = if profile_jk {
+                        Some(std::time::Instant::now())
+                    } else {
+                        None
+                    };
                     let ok = basis.shell_ao_offsets[k];
                     let ol = basis.shell_ao_offsets[l];
                     let nk = sk.n_functions();
@@ -1355,10 +1443,20 @@ pub fn build_jk_direct_screened(
                             }
                         }
                     }
+                    if let Some(t) = t_dg {
+                        let dg_ns = t.elapsed().as_nanos() as u64;
+                        let key = am_class_key(
+                            si.angular_momentum.0 as usize,
+                            sj.angular_momentum.0 as usize,
+                            sk.angular_momentum.0 as usize,
+                            sl.angular_momentum.0 as usize,
+                        );
+                        prof.record(key, ev_ns, dg_ns);
+                    }
                 }
                 let _ = p_idx;
                 hb.inc(1);
-                Ok((j_acc, k_acc, loc_comp, scratch))
+                Ok((j_acc, k_acc, loc_comp, prof, scratch))
             },
         )
         .try_reduce(
@@ -1367,20 +1465,25 @@ pub fn build_jk_direct_screened(
                     vec![0.0_f64; n * n],
                     vec![0.0_f64; n * n],
                     0_u64,
+                    DirectJkProf::default(),
                     EriScratch::default(),
                 )
             },
-            |(mut ja, mut ka, ca, sa), (jb, kb, cb, _sb)| {
+            |(mut ja, mut ka, ca, mut pa, sa), (jb, kb, cb, pb, _sb)| {
                 for idx in 0..ja.len() {
                     ja[idx] += jb[idx];
                     ka[idx] += kb[idx];
                 }
-                Ok((ja, ka, ca + cb, sa))
+                pa.merge(&pb);
+                Ok((ja, ka, ca + cb, pa, sa))
             },
         )?;
 
     let screened = total_8fold.saturating_sub(computed_count);
     quantum_types::stage_timers::inc_eri_quartets(total_8fold, screened, computed_count);
+    if profile_jk {
+        prof_stats.print_summary(total_8fold, sig_pairs.len(), computed_count, screened);
+    }
     hb.finish(&format!("{computed_count} computed / {total_8fold} 8-fold"));
 
     Ok((

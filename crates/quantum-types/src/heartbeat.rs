@@ -71,6 +71,16 @@ pub fn active_scf_cycle() -> usize {
     ACTIVE_SCF_CYCLE.load(Ordering::Relaxed)
 }
 
+/// Optional cycle limit from `OPENQC_STOP_AFTER_CYCLES` (for profiling/benchmarking).
+/// Returns `Some(n)` when set to a positive integer `n`.
+#[must_use]
+pub fn stop_after_cycles_limit() -> Option<usize> {
+    std::env::var("OPENQC_STOP_AFTER_CYCLES")
+        .ok()
+        .and_then(|s| s.trim().parse::<usize>().ok())
+        .filter(|&n| n > 0)
+}
+
 /// Emit a heartbeat event directly to the currently installed sink, if any.
 pub fn emit_heartbeat(event: &HeartbeatEvent) {
     if let Ok(slot) = GLOBAL_SINK.read()

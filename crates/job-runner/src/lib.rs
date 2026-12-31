@@ -3132,7 +3132,13 @@ fn evaluate_single_point_with_options(
                 fchk_text,
                 checkpoint,
                 json_payload,
-                summary_label: format!("E({}), {n_cycles} cycles", dft.functional.name()),
+                summary_label: if !dft.converged
+                    && quantum_types::heartbeat::stop_after_cycles_limit().is_some()
+                {
+                    format!("stopped after {n_cycles} cycles by request")
+                } else {
+                    format!("E({}), {n_cycles} cycles", dft.functional.name())
+                },
                 n_cycles,
                 reuse_guess: Some(scf_core::OrbitalReuseGuess {
                     c_occ_alpha: scf_core::extract_occupied_block(

@@ -408,6 +408,8 @@ where
         let mut prev_direct: Option<(Matrix64, Matrix64, Matrix64)> = None;
         let mut force_verify_full = false;
         let mut prev_rsh_lr: Option<(Matrix64, Matrix64)> = None;
+        let mut stopped_by_request = false;
+        let stop_limit = quantum_types::heartbeat::stop_after_cycles_limit();
 
         for cycle in 1..=max_attempt_cycles {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -645,6 +647,12 @@ where
             final_xc_energy = e_xc;
             final_ne_grid = ne_grid;
 
+            if stop_limit.is_some_and(|n| cycle >= n) {
+                stopped_by_request = true;
+                eprintln!("stopped after {cycle} cycles by request (E={total_energy:.12} Eh)");
+                break;
+            }
+
             if on_coarse {
                 if cycle >= 2 && (delta_e.abs() < 1.0e-3 && rms_dp < 1.0e-3 || cycle >= 6) {
                     grid = {
@@ -697,13 +705,13 @@ where
             }
         }
 
-        if use_reuse && (diverged || !converged) {
+        if !stopped_by_request && use_reuse && (diverged || !converged) {
             continue;
         }
         break;
     }
 
-    if !converged {
+    if !converged && quantum_types::heartbeat::stop_after_cycles_limit().is_none() {
         return Err(EngineError::Numerical(format!(
             "RKS DFT failed to converge within {} cycles",
             config.max_cycles
@@ -952,6 +960,8 @@ where
         let mut prev_direct_a: Option<(Matrix64, Matrix64, Matrix64)> = None;
         let mut prev_direct_b: Option<(Matrix64, Matrix64, Matrix64)> = None;
         let mut force_verify_full = false;
+        let mut stopped_by_request = false;
+        let stop_limit = quantum_types::heartbeat::stop_after_cycles_limit();
 
         for cycle in 1..=max_attempt_cycles {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -1170,6 +1180,12 @@ where
             final_xc_energy = e_xc;
             final_ne_grid = ne_grid;
 
+            if stop_limit.is_some_and(|n| cycle >= n) {
+                stopped_by_request = true;
+                eprintln!("stopped after {cycle} cycles by request (E={total_energy:.12} Eh)");
+                break;
+            }
+
             if on_coarse {
                 if cycle >= 2 && (delta_e.abs() < 1.0e-3 && rms_dp < 1.0e-3 || cycle >= 6) {
                     grid = {
@@ -1222,13 +1238,13 @@ where
             }
         }
 
-        if use_reuse && (diverged || !converged) {
+        if !stopped_by_request && use_reuse && (diverged || !converged) {
             continue;
         }
         break;
     }
 
-    if !converged {
+    if !converged && quantum_types::heartbeat::stop_after_cycles_limit().is_none() {
         return Err(EngineError::Numerical(format!(
             "UKS DFT failed to converge within {} cycles",
             config.max_cycles
