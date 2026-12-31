@@ -261,10 +261,10 @@ fn count_surviving_quartets(
     let mut sig_pairs: Vec<(usize, usize, f64, u64)> = Vec::new();
     for i in 0..ns {
         let ni = basis.shells[i].n_functions() as u64;
-        for j in 0..=i {
+        for (j, sj) in basis.shells.iter().enumerate().take(i + 1) {
             let q = schwarz.get(i, j);
             if q * schwarz.max_q >= eri_tol {
-                let nj = basis.shells[j].n_functions() as u64;
+                let nj = sj.n_functions() as u64;
                 let np = if i == j { ni * (ni + 1) / 2 } else { ni * nj };
                 sig_pairs.push((i, j, q, np));
             }
@@ -503,38 +503,45 @@ pub fn estimate_job(
     };
     let eff_par = (cal.effective_threads as f64 * 0.72).max(1.0);
 
-    // Per-stage runtime model calibrated against OpenQC CPU kernels
+    // Per-stage runtime model calibrated per stage against measured OpenQC CPU runs
+    // (water, benzene, glycine, glycine_dense_4; Ryzen 5 5600H 6C/12T).
     // 1. ERI build & contraction
     let eri_cache_build_secs = if eri_fits {
-        (surviving_q as f64) * (cal.eri_ns_per_quartet_1t * 0.55) / 1.0e9 / eff_par
+        (surviving_q as f64) * (cal.eri_ns_per_quartet_1t * 0.30) / 1.0e9 / eff_par
     } else {
         0.0
     };
     let eri_cached_per_cycle_secs = if eri_fits {
-        (surviving_i as f64) * 3.9e-9 / (cal.effective_threads as f64 * 0.25).max(1.0)
+        // Memory-bandwidth bound: effective speedup plateaus around ~1.3–2.0x over 1T.
+        (surviving_i as f64) * 3.9e-9 / (cal.effective_threads as f64 * 0.14).max(1.0)
     } else {
         0.0
     };
     let direct_jk_per_cycle_secs =
-        (surviving_q as f64) * (cal.eri_ns_per_quartet_1t * 0.65) / 1.0e9 / eff_par;
+        (surviving_q as f64) * (cal.eri_ns_per_quartet_1t * 0.34) / 1.0e9 / eff_par;
 
-    // 2. DFT grid build (scales gently once neighbor-limited; currently reflects Becke cost)
+    // 2. DFT grid build (neighbor-limited Becke <= 60 atoms; SSF > 60 atoms)
     let grid_build_secs = if is_dft {
-        (grid_points as f64) * ((n_atoms as f64).min(60.0) * 2.4e-8) / eff_par
+        let atom_factor = if n_atoms > 60 {
+            1.1e-7 * 4.5
+        } else {
+            (n_atoms as f64).min(60.0) * 1.1e-7
+        };
+        (grid_points as f64) * atom_factor / eff_par
     } else {
         0.0
     };
 
-    // 3. XC evaluation per cycle (AO recompute penalty when cache misses)
+    // 3. XC evaluation per cycle (AO eval + rho/Vxc matmul + AO recompute penalty on cache miss)
     let xc_per_cycle_secs = if is_dft {
-        let ao_factor = 1.0 + (1.0 - ao_hit) * 1.15;
-        let base_ns = (est_m_avg * 0.85 + cal.xc_ns_per_point_1t * 1.8) * ao_factor;
+        let ao_factor = 1.0 + (1.0 - ao_hit) * 0.45;
+        let base_ns = (est_m_avg * 40.0 + cal.xc_ns_per_point_1t * 22.0) * ao_factor;
         (grid_points as f64) * base_ns / 1.0e9 / eff_par
     } else {
         0.0
     };
 
-    // 4. Diagonalization (~10 * N^3 FLOPs for symmetric tridiagonalization + backtransform)
+    // 4. Diagonalization (~12 * N^3 FLOPs for symmetric tridiagonalization + backtransform)
     let diag_flops = 12.0 * (n_basis as f64).powi(3);
     let diag_per_cycle_secs = (diag_flops / (cal.dgemm_gflops * 1.0e9)).max(1.0e-5) * 2.5;
 
@@ -555,7 +562,9 @@ pub fn estimate_job(
 
     let est_scf_cycles = estimate_scf_cycles(deck, n_atoms);
     let est_opt_steps = 15usize;
-    let sp_total_secs = grid_build_secs
+    let fixed_overhead_secs = 0.02;
+    let sp_total_secs = fixed_overhead_secs
+        + grid_build_secs
         + measured_schwarz_secs
         + eri_cache_build_secs
         + (est_scf_cycles as f64) * per_scf_cycle_secs;

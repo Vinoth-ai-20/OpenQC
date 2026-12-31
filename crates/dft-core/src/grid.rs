@@ -204,7 +204,7 @@ impl MolecularGrid {
         let centers: Vec<[f64; 3]> = molecule.atoms.iter().map(|a| a.position_bohr.0).collect();
         let neighbor_cut_bohr = match scheme {
             PartitionScheme::StratmannScuseriaFrisch => 14.0_f64,
-            PartitionScheme::Becke => 16.0_f64,
+            PartitionScheme::Becke => 28.0_f64,
         };
         let neighbors: Vec<Vec<usize>> = (0..n_atoms)
             .map(|i| {
@@ -362,11 +362,11 @@ fn partition_weight_neighbors(
     let r_cut = min_r
         + match scheme {
             PartitionScheme::StratmannScuseriaFrisch => 8.0,
-            PartitionScheme::Becke => 12.0,
+            PartitionScheme::Becke => 18.0,
         };
     active_idx.clear();
-    for k in 0..nbrs.len() {
-        if r_buf[k] <= r_cut || k == t_k {
+    for (k, &r_k) in r_buf.iter().enumerate().take(nbrs.len()) {
+        if r_k <= r_cut || k == t_k {
             active_idx.push(k);
         }
     }
@@ -374,9 +374,7 @@ fn partition_weight_neighbors(
     if m <= 1 {
         return 1.0;
     }
-    for pos in 0..m {
-        p_buf[pos] = 1.0;
-    }
+    p_buf[..m].fill(1.0);
     let mut t_pos = 0usize;
     for (pos, &k) in active_idx.iter().enumerate() {
         if k == t_k {

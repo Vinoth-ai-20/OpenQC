@@ -92,3 +92,54 @@ OpenQC loads `s-dftd3` (`LGPL-3.0-or-later`) dynamically at runtime when empiric
 | `D3` / `D3BJ` / `D3ZERO` | `-D3` / `-D3BJ` suffix | Use `D3BJ`, `D3ZERO`, or `EmpiricalDispersion=GD3\|GD3BJ` | Bare `D3` is rejected (ambiguous between zero and BJ damping) |
 | `D4` / `D4(2B)` / `D4S` | `-D4` suffix | `D4` / `D4-2B` / `D4S` or `EmpiricalDispersion=D4` | Nested parentheses like `GD3BJ(ATM)` and `D4(2B)` are preserved |
 | `r2SCAN`, `CAM-B3LYP`, `wB97X`, `revPBE`, `M06-L` | `libxc` functional alias | `libxc` functional alias | Checked before stripping optional `R`/`U` spin prefixes so `r2SCAN` is intact |
+
+## Large Molecules
+
+Always estimate cost and memory before launching a large job:
+
+```bash
+openqc estimate input.gjf
+openqc estimate input.gjf --json --prices prices.toml
+openqc estimate input.gjf --no-cal   # skip quick CPU calibration (~0.2-1.0 s total)
+```
+
+`openqc estimate` runs zero SCF iterations and reports atom/electron/shell/basis counts, estimated DFT grid points, Schwarz-surviving quartets by angular momentum class, ERI and AO cache decisions, DF auxiliary sizes (when requested), peak memory, and hardware-calibrated SP / Opt (15 steps) / Freq estimates.
+
+### Safety Guard & Heartbeats
+
+- **Job-header warning:** Jobs automatically print a pre-SCF estimate when predicted time per SCF cycle exceeds 5 minutes or peak memory exceeds the runtime budget.
+- **Hard stop:** Set `OPENQC_MAX_EST_HOURS=<hours>` (default off) to abort before SCF with the full estimate and route suggestions.
+- **Throttled heartbeats:** Long stages (`DFT grid build`, `Schwarz & screening`, `ERI cache estimate`, `AO cache decision & build`, `Direct J/K build`, `XC pass`, `Diagonalization`, `Gradient 2e`, `Gradient XC`) emit `start`, throttled `progress` (at most once per 10 s and at 10% steps with `%`, elapsed, and ETA), and `end` lines, plus `Cycle 1 in progress` prefixes on the first SCF cycle.
+
+### Grid Keywords & Partitioning
+
+- `Int=Grid=Coarse` (`35,110`), `Int=Grid=Medium` (`50,194`), `Int=Grid=Fine` (`75,302`), `Int=Grid=UltraFine` (`99,590`, default), `Int=Grid=SuperFine` (`150,590` using the highest embedded Lebedev angular order).
+- **Partitioning:** Molecules with `<= 60` atoms use neighbor-limited Becke (`18.0 Bohr` cutoff; `1.22e-9 Eh` difference vs full `O(N^3)` Becke on `glycine_dense_4`). Above `60` atoms, OpenQC automatically selects compact-support Stratmann-Scuseria-Frisch (SSF) partitioning with a log notice (`OPENQC_GRID_PARTITION=becke|ssf` overrides). On `glycine_dense_4` (40 atoms), SSF cuts grid build time from `3.54 s` to `0.26 s` (`13.6x` faster, `dE = 1.72e-6 Eh`).
+
+### Recommended Routes & Current Limits
+
+1. **Run SP first** before starting `Opt` or `Freq`.
+2. **Use smaller basis sets** (e.g. `3-21G` or `def2-SVP`) and `Int=Grid=Fine` / `Medium` for initial geometry screening.
+3. **Pure DFT with `RI-J`** (e.g. `PBE/def2-SVP RI-J`) avoids `O(N^4)` direct ERI exchange builds for single-point energies.
+4. **Thread count:** On SMT laptops (e.g. Ryzen 5 5600H, 6C/12T), physical-core counts (`%nprocshared=6`) beat SMT (`12T`) on memory-bandwidth-bound cached ERI contraction (`glycine_dense_4`: `87.4 s` at `6T` vs `94.1 s` at `12T`).
+5. **Current limit:** Density-fitting nuclear gradients are not implemented yet, so `Opt` / `Force` / `Freq` cannot be combined with `RI-J` / `RI-JK`.
+
+### Measured Cluster Timings (Ryzen 5 5600H, `B3LYP/6-31G(d) UltraFine`)
+
+| System | Atoms | Basis (`N`) | `6T` Wall | `12T` Wall | ERI Cache | AO Cache |
+|---|---:|---:|---:|---:|---|---|
+| `h2o` | 3 | 19 | — | `0.24 s` | cached | cached |
+| `glycine` | 10 | 85 | `3.57 s` | `2.97 s` | cached (`0.07 GB`) | cached (`1.33 GB`) |
+| `benzene` | 12 | 102 | — | `3.55 s` | cached (`0.13 GB`) | cached (`1.60 GB`) |
+| `glycine_dense_4` | 40 | 340 | `87.37 s` | `88.57 s` | cached (`3.82 GB`) | partial (`3.95 / 8.74 GB`) |
+| `glycine_dense_8` | 80 | 680 | est. only | est. only | direct (`28.8 GB`) | partial / recompute (`32.6 GB`) |
+| `glycine_dense_12` | 120 | 1,020 | est. only | est. only | direct (`80.3 GB`) | recompute (`48.9 GB`) |
+
+### Matrix Memory Scaling (per `N × N` FP64 Matrix)
+
+| Basis (`N`) | 1 Matrix | DIIS (`8` vecs × 2 + 12) | `faer` CPU DGEMM |
+|---:|---:|---:|---:|
+| `340` (`glycine_dense_4`) | `0.9 MB` | `25 MB` | `~0.6 ms` |
+| `1,000` | `7.6 MB` | `214 MB` | `12.24 ms` |
+| `1,250` | `11.9 MB` | `334 MB` | `33.67 ms` |
+| `1,500` | `17.2 MB` | `481 MB` | `51.67 ms` |

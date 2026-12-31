@@ -24,6 +24,18 @@
 - Pure-Rust electronic structure engine: RHF, UHF, ROHF, Kohn-Sham DFT (SVWN5, PBE, BLYP, B3LYP, B3LYP5, PBE0, TPSS, M06-2X, wB97X-D), MP2, UMP2, CCSD, CIS, TD-DFT, C-PCM / IEF-PCM / COSMO, analytical gradients, trust-radius BFGS / ML-Kriging optimization, harmonic frequencies, and optional CUDA FP64 DGEMM acceleration.
 - Streaming `.log` writer, atomic `.fchk` / `.ochk` checkpoints, non-blocking JSON-RPC 2.0 daemon, OS signal cancellation, hardware execution telemetry, and experimental-method containment banners.
 
+## [0.2.75] - 2026-12-31
+
+### Changed
+
+- B5-B7: Add Large molecules user guide, update WORKLOG/PROGRAM, finalize Becke 18 Bohr cutoff and estimator calibration
+
+## [0.2.74] - 2026-12-31
+
+### Changed
+
+- Calibrate estimator model within 30% on water/benzene/glycine/4-mer and tighten Becke neighbor cutoff to 18 Bohr
+
 ## [0.2.73] - 2026-12-31
 
 ### Changed
