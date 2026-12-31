@@ -569,6 +569,7 @@ fn cmd_capabilities(args: &[String]) -> Result<()> {
 
 fn cmd_benchmark(args: &[String]) -> Result<()> {
     let mut n = 512usize;
+    let mut do_diag = false;
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--size" {
@@ -576,6 +577,8 @@ fn cmd_benchmark(args: &[String]) -> Result<()> {
             n = require_arg(args, i, "--size")?
                 .parse()
                 .map_err(|_| EngineError::InvalidGeometry("invalid --size integer".into()))?;
+        } else if args[i] == "--diag" {
+            do_diag = true;
         }
         i += 1;
     }
@@ -590,6 +593,27 @@ fn cmd_benchmark(args: &[String]) -> Result<()> {
     }
 
     let cpu = CpuReferenceBackend::detect();
+    if do_diag {
+        let mut sym = Matrix64::zeros(n, n);
+        for r in 0..n {
+            for c in r..n {
+                let v = if r == c {
+                    (r as f64) * 0.01 + 1.0
+                } else {
+                    (((r * 17 + c * 13) as f64) * 0.019).sin() * 0.01
+                };
+                sym.set(r, c, v);
+                sym.set(c, r, v);
+            }
+        }
+        let td = Instant::now();
+        let _eig = cpu.symmetric_eigh(&sym)?;
+        let diag_ms = td.elapsed().as_secs_f64() * 1000.0;
+        println!(
+            "CPU ({}) symmetric_eigh ({n}x{n}): {diag_ms:.2} ms",
+            cpu.capabilities().device_name
+        );
+    }
     let t0 = Instant::now();
     let c_cpu = cpu.matmul(&a, &b)?;
     let cpu_ms = t0.elapsed().as_secs_f64() * 1000.0;

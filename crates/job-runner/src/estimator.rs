@@ -224,12 +224,20 @@ fn method_name(deck: &ParsedJobDeck) -> String {
 
 fn estimate_scf_cycles(deck: &ParsedJobDeck, n_atoms: usize) -> usize {
     let base = match deck.method {
-        CalculationMethod::Rhf => 10,
+        CalculationMethod::Rhf => 9,
         CalculationMethod::Uhf | CalculationMethod::Rohf => 14,
         CalculationMethod::Dft {
             unrestricted: true, ..
         } => 16,
-        CalculationMethod::Dft { .. } => 12,
+        CalculationMethod::Dft { .. } => {
+            if n_atoms < 8 {
+                8
+            } else if n_atoms < 25 {
+                9
+            } else {
+                12
+            }
+        }
         _ => 12,
     };
     let size_bump = if n_atoms >= 60 {
@@ -507,7 +515,7 @@ pub fn estimate_job(
     // (water, benzene, glycine, glycine_dense_4; Ryzen 5 5600H 6C/12T).
     // 1. ERI build & contraction
     let eri_cache_build_secs = if eri_fits {
-        (surviving_q as f64) * (cal.eri_ns_per_quartet_1t * 0.30) / 1.0e9 / eff_par
+        (surviving_q as f64) * (cal.eri_ns_per_quartet_1t * 0.29) / 1.0e9 / eff_par
     } else {
         0.0
     };
@@ -534,8 +542,8 @@ pub fn estimate_job(
 
     // 3. XC evaluation per cycle (AO eval + rho/Vxc matmul + AO recompute penalty on cache miss)
     let xc_per_cycle_secs = if is_dft {
-        let ao_factor = 1.0 + (1.0 - ao_hit) * 0.45;
-        let base_ns = (est_m_avg * 40.0 + cal.xc_ns_per_point_1t * 22.0) * ao_factor;
+        let ao_factor = 1.0 + (1.0 - ao_hit) * 0.55;
+        let base_ns = (est_m_avg * 42.0 + cal.xc_ns_per_point_1t * 16.0) * ao_factor;
         (grid_points as f64) * base_ns / 1.0e9 / eff_par
     } else {
         0.0

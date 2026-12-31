@@ -135,11 +135,11 @@ openqc estimate input.gjf --no-cal   # skip quick CPU calibration (~0.2-1.0 s to
 | `glycine_dense_8` | 80 | 680 | est. only | est. only | direct (`28.8 GB`) | partial / recompute (`32.6 GB`) |
 | `glycine_dense_12` | 120 | 1,020 | est. only | est. only | direct (`80.3 GB`) | recompute (`48.9 GB`) |
 
-### Matrix Memory Scaling (per `N × N` FP64 Matrix)
+### Matrix Memory & Diagonalization Scaling (per `N × N` FP64 Matrix)
 
-| Basis (`N`) | 1 Matrix | DIIS (`8` vecs × 2 + 12) | `faer` CPU DGEMM |
-|---:|---:|---:|---:|
-| `340` (`glycine_dense_4`) | `0.9 MB` | `25 MB` | `~0.6 ms` |
-| `1,000` | `7.6 MB` | `214 MB` | `12.24 ms` |
-| `1,250` | `11.9 MB` | `334 MB` | `33.67 ms` |
-| `1,500` | `17.2 MB` | `481 MB` | `51.67 ms` |
+| Basis (`N`) | 1 Matrix | DIIS (`8` vecs × 2 + 12) | `faer` CPU DGEMM | `symmetric_eigh` |
+|---:|---:|---:|---:|---:|
+| `340` (`glycine_dense_4`) | `0.9 MB` | `25 MB` | `~0.6 ms` | `~10 ms` |
+| `1,000` | `7.6 MB` | `214 MB` | `11.26 ms` | `103.83 ms` |
+| `1,250` | `11.9 MB` | `334 MB` | `19.08 ms` | `173.13 ms` |
+| `1,500` | `17.2 MB` | `481 MB` | `33.27 ms` | `267.80 ms` |
