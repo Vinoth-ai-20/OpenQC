@@ -168,14 +168,14 @@ pub fn run_quick_calibration(effective_threads: usize) -> HardwareCalibration {
     }
 }
 
-/// Fast fallback calibration when `--no-cal` is passed (typical modern x86_64 CPU baseline).
+/// Fast fallback calibration when `--no-cal` is passed (matched to `probe_avx2_eri_kernel` scale).
 #[must_use]
 pub fn default_calibration(effective_threads: usize) -> HardwareCalibration {
     HardwareCalibration {
         effective_threads: effective_threads.max(1),
-        dgemm_gflops: 120.0,
-        eri_ns_per_quartet_1t: 2200.0,
-        xc_ns_per_point_1t: 18.0,
+        dgemm_gflops: 70.0,
+        eri_ns_per_quartet_1t: 52_000.0,
+        xc_ns_per_point_1t: 30.0,
         cal_wall_secs: 0.0,
         source: "default_heuristic".to_string(),
     }
