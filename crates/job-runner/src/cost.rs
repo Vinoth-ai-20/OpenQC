@@ -24,7 +24,7 @@ fn default_currency() -> String {
     "USD".to_string()
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CostEstimate {
     pub currency: String,
     pub vcpu_cost: f64,

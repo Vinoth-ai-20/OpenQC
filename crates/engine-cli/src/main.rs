@@ -116,6 +116,7 @@ fn dispatch(args: &[String]) -> Result<()> {
         "dispersion-info" => cmd_dispersion_info(&args[1..]),
         "libxc-info" => cmd_libxc_info(),
         "benchmark" => cmd_benchmark(&args[1..]),
+        "estimate" => cmd_estimate(&args[1..]),
         "cost-estimate" => cmd_cost_estimate(&args[1..]),
         "check" => cmd_check(&args[1..]),
         "run" => cmd_run(&args[1..]),
@@ -260,6 +261,59 @@ fn cmd_dispersion_info(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn cmd_estimate(args: &[String]) -> Result<()> {
+    let mut input_path: Option<PathBuf> = None;
+    let mut prices_path: Option<PathBuf> = None;
+    let mut json_out = false;
+    let mut run_cal = true;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => json_out = true,
+            "--no-cal" => run_cal = false,
+            "--prices" => {
+                i += 1;
+                prices_path = Some(PathBuf::from(require_arg(args, i, "--prices")?));
+            }
+            flag if flag.starts_with('-') => {
+                return Err(EngineError::UnsupportedFeature(format!(
+                    "unknown flag '{flag}'"
+                )));
+            }
+            path => input_path = Some(PathBuf::from(path)),
+        }
+        i += 1;
+    }
+    let ip = input_path
+        .ok_or_else(|| EngineError::InvalidGeometry("missing <input.gjf> path".into()))?;
+    let txt = fs::read_to_string(&ip)
+        .map_err(|e| EngineError::Io(format!("read {}: {e}", ip.display())))?;
+    let steps = parse_multi_step_gjf(&txt)?;
+    let prices = match prices_path {
+        Some(pp) => {
+            let p_text = fs::read_to_string(&pp)
+                .map_err(|e| EngineError::Io(format!("read {}: {e}", pp.display())))?;
+            Some(
+                job_runner::cost::parse_prices_toml(&p_text)
+                    .map_err(EngineError::InvalidGeometry)?,
+            )
+        }
+        None => None,
+    };
+    let backend = CpuReferenceBackend::detect();
+    let budget = job_runner::RuntimeResourceBudget::from_deck_and_backend(&steps[0], &backend);
+    let est = job_runner::estimator::estimate_job(&steps[0], &budget, run_cal, prices.as_ref())?;
+    if json_out {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&est).map_err(|e| EngineError::Io(e.to_string()))?
+        );
+    } else {
+        print!("{}", job_runner::estimator::format_estimate_text(&est));
+    }
+    Ok(())
+}
+
 fn cmd_cost_estimate(args: &[String]) -> Result<()> {
     let mut telemetry_path: Option<PathBuf> = None;
     let mut prices_path: Option<PathBuf> = None;
@@ -323,6 +377,7 @@ fn print_usage() {
         "OpenQC v{}\n\n\
          Usage:\n\
            openqc run <input.gjf> [--backend auto|cpu|cuda|cuda-required] [--log <out.log>] [--fchk <out.fchk>] [--ochk <out.ochk>] [--json]\n\
+           openqc estimate <input.gjf> [--json] [--prices <prices.toml>] [--no-cal]\n\
            openqc cube --ochk <in.ochk> --kind <density|spin|esp|mo=N|homo|lumo> --out <out.cub> [--grid coarse|medium|fine]\n\
            openqc capabilities [--json]\n\
            openqc benchmark [--size 512]\n\

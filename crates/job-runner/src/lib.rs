@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 pub mod cost;
+pub mod estimator;
 pub mod log_stream;
 pub mod progress;
 pub mod resources;
@@ -562,6 +563,31 @@ pub fn execute_multi_step_deck_with_options(
                 && let Some(prev) = &last_job
             {
                 step_deck.molecule = prev.final_molecule.clone();
+            }
+
+            // Fast pre-SCF estimate check when system is large or OPENQC_MAX_EST_HOURS is set
+            let check_est = step_deck.molecule.atoms.len() >= 35
+                || std::env::var_os("OPENQC_MAX_EST_HOURS")
+                    .is_some_and(|v| !v.is_empty() && v != "0");
+            if check_est && let Ok(est) = estimator::estimate_job(&step_deck, &budget, false, None)
+            {
+                if est.per_scf_cycle_secs > 300.0 || est.exceeds_memory_budget {
+                    let msg = format!(
+                        " Pre-SCF estimate: ~{:.1} min/cycle | peak RAM {:.2} GB (budget {:.2} GB) | SP ~{}",
+                        est.per_scf_cycle_secs / 60.0,
+                        est.peak_memory_bytes as f64 / 1_073_741_824.0,
+                        est.memory_budget_bytes as f64 / 1_073_741_824.0,
+                        quantum_types::heartbeat::format_hms(est.sp_total_secs)
+                    );
+                    if let Some(lw) = &log_writer {
+                        lw.write_line(msg);
+                        for w in &est.warnings {
+                            lw.write_line(format!(" WARNING: {w}"));
+                        }
+                        lw.flush();
+                    }
+                }
+                estimator::enforce_max_est_hours(&est)?;
             }
 
             counters.max_scf_cycles = Some(step_deck.scf_config.max_cycles);
