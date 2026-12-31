@@ -873,7 +873,7 @@ def main(argv: list[str] | None = None) -> int:
             mf.kernel()
             h = mf.Hessian().kernel()
             freq_info = thermo.harmonic_analysis(mf.mol, h)
-            th = thermo.thermo(mf, freq_info["freq_au"], temp=298.15, pressure=101325.0)
+            th = thermo.thermo(mf, freq_info["freq_au"], temperature=298.15, pressure=101325.0)
             freq_cm1 = [
                 float(np.real(x)) if np.isreal(x) else -float(abs(x))
                 for x in freq_info["freq_wavenumber"]
