@@ -1298,7 +1298,7 @@ pub fn build_jk_direct_screened(
         return Ok((Matrix64::zeros(n, n), Matrix64::zeros(n, n)));
     }
 
-    // Collect only significant shell pairs (O(ns^2), tiny even for N_basis > 1500)
+    // Collect only significant shell pairs sorted descending by Q_ij for early-exit screening.
     let mut sig_pairs: Vec<(usize, usize, usize, f64, f64)> = Vec::with_capacity(n_pairs);
     for i in 0..ns {
         for j in 0..=i {
@@ -1309,6 +1309,9 @@ pub fn build_jk_direct_screened(
             }
         }
     }
+    sig_pairs.sort_by(|a, b| b.3.total_cmp(&a.3));
+    let d_vec = matrix_to_row_major(density, n);
+    let d_data = d_vec.as_slice();
     let pair_table = ShellPairTable::build(basis);
     let hb = quantum_types::heartbeat::StageHeartbeat::start(
         "Direct J/K build",
@@ -1327,9 +1330,13 @@ pub fn build_jk_direct_screened(
         ((x1.min(3) * 4 + x2.min(3)) * 16) + (y1.min(3) * 4 + y2.min(3))
     };
 
-    let (j_flat, k_flat, computed_count, prof_stats, _scratch_final) = sig_pairs
-        .par_iter()
-        .enumerate()
+    // Dynamic work queue over rows sorted descending by Q_ij: heaviest rows run first
+    // across all threads (no static-split tail imbalance), and inner loop breaks early.
+    let next_row = std::sync::atomic::AtomicUsize::new(0);
+    let m_pairs = sig_pairs.len();
+    let n_workers = rayon::current_num_threads().max(1);
+    let (j_half, k_half, computed_count, prof_stats) = (0..n_workers)
+        .into_par_iter()
         .try_fold(
             || {
                 (
@@ -1338,127 +1345,193 @@ pub fn build_jk_direct_screened(
                     0_u64,
                     DirectJkProf::default(),
                     EriScratch::default(),
+                    BlockContractScratch::default(),
                 )
             },
-            |(mut j_acc, mut k_acc, mut loc_comp, mut prof, mut scratch),
-             (p_idx, &(i, j, ij, q_ij, d_ij))|
-             -> Result<(Vec<f64>, Vec<f64>, u64, DirectJkProf, EriScratch)> {
+            |(mut j_acc, mut k_acc, mut loc_comp, mut prof, mut scratch, mut blk_sc),
+             _worker_id|
+             -> Result<(
+                Vec<f64>,
+                Vec<f64>,
+                u64,
+                DirectJkProf,
+                EriScratch,
+                BlockContractScratch,
+            )> {
                 let _busy = quantum_types::stage_timers::thread_busy_scope(
                     quantum_types::stage_timers::Stage::EriJkBuild,
                 );
-                quantum_types::check_cancelled(None)?;
-                let si = &basis.shells[i];
-                let sj = &basis.shells[j];
-                let oi = basis.shell_ao_offsets[i];
-                let oj = basis.shell_ao_offsets[j];
-                let ni = si.n_functions();
-                let nj = sj.n_functions();
-                let ij_eq = i == j;
-                let pair_ij = pair_table.get(i, j);
-                let row_d_base = if compute_j { d_ij } else { 0.0 };
+                loop {
+                    let p_idx = next_row.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if p_idx >= m_pairs {
+                        break;
+                    }
+                    quantum_types::check_cancelled(None)?;
+                    let (i0, j0, ij0, q_ij0, d_ij0) = sig_pairs[p_idx];
+                    let row_d_base = if compute_j { d_ij0 } else { 0.0 };
+                    let d_row_i0 = &d_max[i0 * ns..(i0 + 1) * ns];
+                    let d_row_j0 = &d_max[j0 * ns..(j0 + 1) * ns];
 
-                for &(k, l, kl, q_kl, d_kl) in &sig_pairs {
-                    if kl > ij {
-                        continue;
-                    }
-                    let q_prod = q_ij * q_kl;
-                    if q_prod * global_d_max < eri_threshold {
-                        continue;
-                    }
-                    let need_j = compute_j && q_prod * row_d_base.max(d_kl) >= eri_threshold;
-                    let need_k = compute_k && {
-                        let d_k = d_max[i * ns + k]
-                            .max(d_max[i * ns + l])
-                            .max(d_max[j * ns + k])
-                            .max(d_max[j * ns + l]);
-                        q_prod * d_k >= eri_threshold
-                    };
-                    if !need_j && !need_k {
-                        if profile_jk {
-                            prof.screened_dk += 1;
+                    for &(k0, l0, kl0, q_kl0, d_kl0) in &sig_pairs[p_idx..] {
+                        let q_prod = q_ij0 * q_kl0;
+                        if q_prod * global_d_max < eri_threshold {
+                            break;
                         }
-                        continue;
-                    }
-                    loc_comp += 1;
-                    let sk = &basis.shells[k];
-                    let sl = &basis.shells[l];
-                    let t_ev = if profile_jk {
-                        Some(std::time::Instant::now())
-                    } else {
-                        None
-                    };
-                    let block = shell_quartet_from_pairs_into(
-                        si,
-                        sj,
-                        sk,
-                        sl,
-                        pair_ij,
-                        pair_table.get(k, l),
-                        omega,
-                        &mut scratch,
-                    )?;
-                    let ev_ns = t_ev.map_or(0, |t| t.elapsed().as_nanos() as u64);
-                    let t_dg = if profile_jk {
-                        Some(std::time::Instant::now())
-                    } else {
-                        None
-                    };
-                    let ok = basis.shell_ao_offsets[k];
-                    let ol = basis.shell_ao_offsets[l];
-                    let nk = sk.n_functions();
-                    let nl = sl.n_functions();
-                    let kl_eq = k == l;
-                    let ij_kl_eq = (i == k) && (j == l);
-
-                    for a in 0..ni {
-                        let p = oi + a;
-                        for b in 0..nj {
-                            let q = oj + b;
-                            if ij_eq && q > p {
-                                continue;
+                        let need_j = compute_j && q_prod * row_d_base.max(d_kl0) >= eri_threshold;
+                        let need_k = compute_k && {
+                            let d_k = d_row_i0[k0]
+                                .max(d_row_i0[l0])
+                                .max(d_row_j0[k0])
+                                .max(d_row_j0[l0]);
+                            q_prod * d_k >= eri_threshold
+                        };
+                        if !need_j && !need_k {
+                            if profile_jk {
+                                prof.screened_dk += 1;
                             }
-                            let pq = p * (p + 1) / 2 + q;
-                            let base_ab = (a * nj + b) * nk;
-                            for c in 0..nk {
-                                let r = ok + c;
-                                let base_abc = (base_ab + c) * nl;
-                                for d in 0..nl {
-                                    let s = ol + d;
-                                    if kl_eq && s > r {
-                                        continue;
+                            continue;
+                        }
+                        let (i, j, k, l) = if ij0 >= kl0 {
+                            (i0, j0, k0, l0)
+                        } else {
+                            (k0, l0, i0, j0)
+                        };
+                        loc_comp += 1;
+                        let si = &basis.shells[i];
+                        let sj = &basis.shells[j];
+                        let sk = &basis.shells[k];
+                        let sl = &basis.shells[l];
+                        let t_ev = if profile_jk {
+                            Some(std::time::Instant::now())
+                        } else {
+                            None
+                        };
+                        let block = shell_quartet_from_pairs_into(
+                            si,
+                            sj,
+                            sk,
+                            sl,
+                            pair_table.get(i, j),
+                            pair_table.get(k, l),
+                            omega,
+                            &mut scratch,
+                        )?;
+                        let ev_ns = t_ev.map_or(0, |t| t.elapsed().as_nanos() as u64);
+                        let t_dg = if profile_jk {
+                            Some(std::time::Instant::now())
+                        } else {
+                            None
+                        };
+                        let oi = basis.shell_ao_offsets[i];
+                        let oj = basis.shell_ao_offsets[j];
+                        let ok = basis.shell_ao_offsets[k];
+                        let ol = basis.shell_ao_offsets[l];
+                        let ni = si.n_functions();
+                        let nj = sj.n_functions();
+                        let nk = sk.n_functions();
+                        let nl = sl.n_functions();
+                        let ij_eq = i == j;
+                        let kl_eq = k == l;
+                        let ij_kl_eq = (i == k) && (j == l);
+
+                        if !ij_eq && !kl_eq && !ij_kl_eq {
+                            if ni == 1 && nj == 1 && nk == 1 && nl == 1 {
+                                let g = block[0];
+                                if g.abs() >= 1.0e-18 {
+                                    if need_j {
+                                        j_acc[oi * n + oj] += 2.0 * d_data[ok * n + ol] * g;
+                                        j_acc[ok * n + ol] += 2.0 * d_data[oi * n + oj] * g;
                                     }
-                                    let rs = r * (r + 1) / 2 + s;
-                                    if ij_kl_eq && rs > pq {
-                                        continue;
+                                    if need_k {
+                                        k_acc[oi * n + ok] += d_data[oj * n + ol] * g;
+                                        k_acc[oi * n + ol] += d_data[oj * n + ok] * g;
+                                        k_acc[oj * n + ok] += d_data[oi * n + ol] * g;
+                                        k_acc[oj * n + ol] += d_data[oi * n + ok] * g;
                                     }
-                                    let eri = block[base_abc + d];
-                                    if eri.abs() < 1.0e-18 {
-                                        continue;
-                                    }
-                                    accumulate_jk_8fold_selective(
-                                        &mut j_acc, &mut k_acc, density, n, p, q, r, s, eri,
-                                        need_j, need_k,
-                                    );
                                 }
+                            } else if need_j && need_k {
+                                contract_block_generic_jk(
+                                    block,
+                                    ni,
+                                    nj,
+                                    nk,
+                                    nl,
+                                    oi,
+                                    oj,
+                                    ok,
+                                    ol,
+                                    d_data,
+                                    n,
+                                    &mut j_acc,
+                                    &mut k_acc,
+                                    &mut blk_sc,
+                                );
+                            } else if need_j {
+                                contract_block_generic_j(
+                                    block,
+                                    ni,
+                                    nj,
+                                    nk,
+                                    nl,
+                                    oi,
+                                    oj,
+                                    ok,
+                                    ol,
+                                    d_data,
+                                    n,
+                                    &mut j_acc,
+                                    &mut blk_sc,
+                                );
+                            } else {
+                                contract_block_generic_k(
+                                    block,
+                                    ni,
+                                    nj,
+                                    nk,
+                                    nl,
+                                    oi,
+                                    oj,
+                                    ok,
+                                    ol,
+                                    d_data,
+                                    n,
+                                    &mut k_acc,
+                                    &mut blk_sc,
+                                );
                             }
+                        } else if need_j && need_k {
+                            contract_block_boundary_jk(
+                                block, ij_eq, kl_eq, ij_kl_eq, ni, nj, nk, nl, oi, oj, ok, ol,
+                                d_data, n, &mut j_acc, &mut k_acc,
+                            );
+                        } else if need_j {
+                            contract_block_boundary_j(
+                                block, ij_eq, kl_eq, ij_kl_eq, ni, nj, nk, nl, oi, oj, ok, ol,
+                                d_data, n, &mut j_acc,
+                            );
+                        } else {
+                            contract_block_boundary_k(
+                                block, ij_eq, kl_eq, ij_kl_eq, ni, nj, nk, nl, oi, oj, ok, ol,
+                                d_data, n, &mut k_acc,
+                            );
+                        }
+                        if let Some(t) = t_dg {
+                            let dg_ns = t.elapsed().as_nanos() as u64;
+                            let key = am_class_key(
+                                si.angular_momentum.0 as usize,
+                                sj.angular_momentum.0 as usize,
+                                sk.angular_momentum.0 as usize,
+                                sl.angular_momentum.0 as usize,
+                            );
+                            prof.record(key, ev_ns, dg_ns);
                         }
                     }
-                    if let Some(t) = t_dg {
-                        let dg_ns = t.elapsed().as_nanos() as u64;
-                        let key = am_class_key(
-                            si.angular_momentum.0 as usize,
-                            sj.angular_momentum.0 as usize,
-                            sk.angular_momentum.0 as usize,
-                            sl.angular_momentum.0 as usize,
-                        );
-                        prof.record(key, ev_ns, dg_ns);
-                    }
+                    hb.inc(1);
                 }
-                let _ = p_idx;
-                hb.inc(1);
-                Ok((j_acc, k_acc, loc_comp, prof, scratch))
+                Ok((j_acc, k_acc, loc_comp, prof, scratch, blk_sc))
             },
         )
+        .map(|res| res.map(|(j, k, c, p, _, _)| (j, k, c, p)))
         .try_reduce(
             || {
                 (
@@ -1466,16 +1539,15 @@ pub fn build_jk_direct_screened(
                     vec![0.0_f64; n * n],
                     0_u64,
                     DirectJkProf::default(),
-                    EriScratch::default(),
                 )
             },
-            |(mut ja, mut ka, ca, mut pa, sa), (jb, kb, cb, pb, _sb)| {
+            |(mut ja, mut ka, ca, mut pa), (jb, kb, cb, pb)| {
                 for idx in 0..ja.len() {
                     ja[idx] += jb[idx];
                     ka[idx] += kb[idx];
                 }
                 pa.merge(&pb);
-                Ok((ja, ka, ca + cb, pa, sa))
+                Ok((ja, ka, ca + cb, pa))
             },
         )?;
 
@@ -1486,9 +1558,11 @@ pub fn build_jk_direct_screened(
     }
     hb.finish(&format!("{computed_count} computed / {total_8fold} 8-fold"));
 
+    let j_full = symmetrize_half(&j_half, n);
+    let k_full = symmetrize_half(&k_half, n);
     Ok((
-        Matrix64::from_row_major(n, n, &j_flat)?,
-        Matrix64::from_row_major(n, n, &k_flat)?,
+        Matrix64::from_row_major(n, n, &j_full)?,
+        Matrix64::from_row_major(n, n, &k_full)?,
     ))
 }
 
@@ -2652,6 +2726,150 @@ fn contract_block_generic_j(
     scatter_add_block(&sc.ja_kl, j_half, n, ok, ol, nk, nl);
 }
 
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn contract_block_generic_k(
+    block: &[f64],
+    ni: usize,
+    nj: usize,
+    nk: usize,
+    nl: usize,
+    oi: usize,
+    oj: usize,
+    ok: usize,
+    ol: usize,
+    d_data: &[f64],
+    n: usize,
+    k_half: &mut [f64],
+    sc: &mut BlockContractScratch,
+) {
+    if ni <= 6 && nj <= 6 && nk <= 6 && nl <= 6 {
+        let mut d_ik = [0.0_f64; 36];
+        let mut d_il = [0.0_f64; 36];
+        let mut d_jk = [0.0_f64; 36];
+        let mut d_jl = [0.0_f64; 36];
+        let mut k_ik = [0.0_f64; 36];
+        let mut k_il = [0.0_f64; 36];
+        let mut k_jk = [0.0_f64; 36];
+        let mut k_jl = [0.0_f64; 36];
+
+        for a in 0..ni {
+            let sr = (oi + a) * n;
+            for c in 0..nk {
+                d_ik[a * nk + c] = d_data[sr + ok + c];
+            }
+            for d in 0..nl {
+                d_il[a * nl + d] = d_data[sr + ol + d];
+            }
+        }
+        for b in 0..nj {
+            let sr = (oj + b) * n;
+            for c in 0..nk {
+                d_jk[b * nk + c] = d_data[sr + ok + c];
+            }
+            for d in 0..nl {
+                d_jl[b * nl + d] = d_data[sr + ol + d];
+            }
+        }
+
+        let mut off = 0usize;
+        for a in 0..ni {
+            let ail = a * nl;
+            let aik = a * nk;
+            for b in 0..nj {
+                let bjl = b * nl;
+                let bjk = b * nk;
+                for c in 0..nk {
+                    let g_row = &block[off..off + nl];
+                    off += nl;
+                    let d_jk_bc = d_jk[bjk + c];
+                    let d_ik_ac = d_ik[aik + c];
+                    let mut k_ik_ac = 0.0_f64;
+                    let mut k_jk_bc = 0.0_f64;
+                    for d in 0..nl {
+                        let g = g_row[d];
+                        k_il[ail + d] += d_jk_bc * g;
+                        k_jl[bjl + d] += d_ik_ac * g;
+                        k_ik_ac += d_jl[bjl + d] * g;
+                        k_jk_bc += d_il[ail + d] * g;
+                    }
+                    k_ik[aik + c] += k_ik_ac;
+                    k_jk[bjk + c] += k_jk_bc;
+                }
+            }
+        }
+
+        for a in 0..ni {
+            let dr = (oi + a) * n;
+            for c in 0..nk {
+                k_half[dr + ok + c] += k_ik[a * nk + c];
+            }
+            for d in 0..nl {
+                k_half[dr + ol + d] += k_il[a * nl + d];
+            }
+        }
+        for b in 0..nj {
+            let dr = (oj + b) * n;
+            for c in 0..nk {
+                k_half[dr + ok + c] += k_jk[b * nk + c];
+            }
+            for d in 0..nl {
+                k_half[dr + ol + d] += k_jl[b * nl + d];
+            }
+        }
+        return;
+    }
+
+    gather_block(d_data, n, oi, ok, ni, nk, 1.0, &mut sc.da_ik);
+    gather_block(d_data, n, oi, ol, ni, nl, 1.0, &mut sc.da_il);
+    gather_block(d_data, n, oj, ok, nj, nk, 1.0, &mut sc.da_jk);
+    gather_block(d_data, n, oj, ol, nj, nl, 1.0, &mut sc.da_jl);
+    sc.ka_ik.clear();
+    sc.ka_ik.resize(ni * nk, 0.0);
+    sc.ka_il.clear();
+    sc.ka_il.resize(ni * nl, 0.0);
+    sc.ka_jk.clear();
+    sc.ka_jk.resize(nj * nk, 0.0);
+    sc.ka_jl.clear();
+    sc.ka_jl.resize(nj * nl, 0.0);
+
+    let mut off = 0usize;
+    for a in 0..ni {
+        let k_il_row = &mut sc.ka_il[a * nl..(a + 1) * nl];
+        let k_ik_row = &mut sc.ka_ik[a * nk..(a + 1) * nk];
+        let d_il_row = &sc.da_il[a * nl..(a + 1) * nl];
+        let d_ik_row = &sc.da_ik[a * nk..(a + 1) * nk];
+        for b in 0..nj {
+            let k_jl_row = &mut sc.ka_jl[b * nl..(b + 1) * nl];
+            let k_jk_row = &mut sc.ka_jk[b * nk..(b + 1) * nk];
+            let d_jl_row = &sc.da_jl[b * nl..(b + 1) * nl];
+            let d_jk_row = &sc.da_jk[b * nk..(b + 1) * nk];
+            for c in 0..nk {
+                let g_row = &block[off..off + nl];
+                off += nl;
+                let d_jk_bc = d_jk_row[c];
+                let d_ik_ac = d_ik_row[c];
+                let mut k_ik_ac = 0.0_f64;
+                let mut k_jk_bc = 0.0_f64;
+                for d in 0..nl {
+                    let g = g_row[d];
+                    k_il_row[d] += d_jk_bc * g;
+                    k_jl_row[d] += d_ik_ac * g;
+                    k_ik_ac += d_jl_row[d] * g;
+                    k_jk_bc += d_il_row[d] * g;
+                }
+                k_ik_row[c] += k_ik_ac;
+                k_jk_row[c] += k_jk_bc;
+            }
+        }
+    }
+
+    scatter_add_block(&sc.ka_ik, k_half, n, oi, ok, ni, nk);
+    scatter_add_block(&sc.ka_il, k_half, n, oi, ol, ni, nl);
+    scatter_add_block(&sc.ka_jk, k_half, n, oj, ok, nj, nk);
+    scatter_add_block(&sc.ka_jl, k_half, n, oj, ol, nj, nl);
+}
+
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 #[allow(clippy::too_many_arguments)]
@@ -3074,6 +3292,69 @@ fn contract_block_boundary_j(
                         j_half[r * n + s] += rs_same_half * pq_d * d_pq * eri;
                     }
                     let _ = pq_deg;
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn contract_block_boundary_k(
+    block: &[f64],
+    ij_eq: bool,
+    kl_eq: bool,
+    ij_kl_eq: bool,
+    ni: usize,
+    nj: usize,
+    nk: usize,
+    nl: usize,
+    oi: usize,
+    oj: usize,
+    ok: usize,
+    ol: usize,
+    d_data: &[f64],
+    n: usize,
+    k_half: &mut [f64],
+) {
+    for a in 0..ni {
+        let p = oi + a;
+        let b_max = if ij_eq { a + 1 } else { nj };
+        for b in 0..b_max {
+            let q = oj + b;
+            let pq = p * (p + 1) / 2 + q;
+            for c in 0..nk {
+                let r = ok + c;
+                let d_max = if kl_eq { c + 1 } else { nl };
+                let row_off = ((a * nj + b) * nk + c) * nl;
+                for d in 0..d_max {
+                    let s = ol + d;
+                    let rs = r * (r + 1) / 2 + s;
+                    if ij_kl_eq && rs > pq {
+                        continue;
+                    }
+                    let eri = block[row_off + d];
+                    if eri.abs() < 1.0e-18 {
+                        continue;
+                    }
+                    let half_eri = 0.5 * eri;
+                    let tuples = [
+                        (p, q, r, s),
+                        (q, p, r, s),
+                        (p, q, s, r),
+                        (q, p, s, r),
+                        (r, s, p, q),
+                        (s, r, p, q),
+                        (r, s, q, p),
+                        (s, r, q, p),
+                    ];
+                    for idx in 0..8 {
+                        let tup = tuples[idx];
+                        if tuples[..idx].contains(&tup) {
+                            continue;
+                        }
+                        let (aa, bb, cc, dd) = tup;
+                        k_half[aa * n + cc] += d_data[bb * n + dd] * half_eri;
+                    }
                 }
             }
         }
