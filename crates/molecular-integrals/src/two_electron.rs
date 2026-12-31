@@ -251,8 +251,84 @@ fn build_shell_pair_data(sa: &ContractedShell, sb: &ContractedShell) -> ShellPai
             let max_ex = ex_buf.iter().fold(0.0_f64, |m, &v| m.max(v.abs()));
             let max_ey = ey_buf.iter().fold(0.0_f64, |m, &v| m.max(v.abs()));
             let max_ez = ez_buf.iter().fold(0.0_f64, |m, &v| m.max(v.abs()));
-            let scale_l = (1.0 + p).powi(((la + lb) as i32) / 2 + 1);
-            let bound = max_w * max_ex * max_ey * max_ez * inv_p * scale_l;
+            // Exact Cauchy-Schwarz upper bound sqrt((ab|ab)) for this primitive pair at PQ=0.
+            let prim_q = {
+                let two_p = 2.0 * p;
+                let pre_diag = TWO_PI_25 * inv_p * inv_p / two_p.sqrt();
+                let rho_diag = 0.5 * p;
+                let l_ab = la + lb;
+                let mut r_sc = HermiteRScratch::default();
+                let r_dim = HermiteCoulombTable::compute_into(
+                    2 * l_ab,
+                    rho_diag,
+                    [0.0, 0.0, 0.0],
+                    &mut r_sc,
+                );
+                let r_data = &r_sc.r0;
+                let mut max_diag = 0.0_f64;
+                for (ia, &[ax, ay, az]) in tuples_a.iter().enumerate() {
+                    let (ax, ay, az) = (ax as usize, ay as usize, az as usize);
+                    for (ib, &[bx, by, bz]) in tuples_b.iter().enumerate() {
+                        let (bx, by, bz) = (bx as usize, by as usize, bz as usize);
+                        let w = norms[ia * ncb + ib];
+                        if w.abs() < 1.0e-30 {
+                            continue;
+                        }
+                        let mut diag = 0.0_f64;
+                        let ex_off = (ax * j_dim + bx) * t_dim;
+                        let ey_off = (ay * j_dim + by) * t_dim;
+                        let ez_off = (az * j_dim + bz) * t_dim;
+                        for t in 0..=(ax + bx) {
+                            let et = ex_buf[ex_off + t];
+                            if et == 0.0 {
+                                continue;
+                            }
+                            for tau in 0..=(ax + bx) {
+                                if (t + tau) & 1 != 0 {
+                                    continue;
+                                }
+                                let st = if tau & 1 == 0 { 1.0 } else { -1.0 };
+                                let et_tau = et * st * ex_buf[ex_off + tau];
+                                for u in 0..=(ay + by) {
+                                    let eu = ey_buf[ey_off + u];
+                                    if eu == 0.0 {
+                                        continue;
+                                    }
+                                    for nu in 0..=(ay + by) {
+                                        if (u + nu) & 1 != 0 {
+                                            continue;
+                                        }
+                                        let su = if nu & 1 == 0 { 1.0 } else { -1.0 };
+                                        let etu = et_tau * eu * su * ey_buf[ey_off + nu];
+                                        let r_base = ((t + tau) * r_dim + (u + nu)) * r_dim;
+                                        for v in 0..=(az + bz) {
+                                            let ev = ez_buf[ez_off + v];
+                                            if ev == 0.0 {
+                                                continue;
+                                            }
+                                            for phi in 0..=(az + bz) {
+                                                if (v + phi) & 1 != 0 {
+                                                    continue;
+                                                }
+                                                let sv = if phi & 1 == 0 { 1.0 } else { -1.0 };
+                                                diag += etu
+                                                    * ev
+                                                    * sv
+                                                    * ez_buf[ez_off + phi]
+                                                    * r_data[r_base + v + phi];
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        max_diag = max_diag.max(w * w * diag.abs());
+                    }
+                }
+                let _ = (max_ex, max_ey, max_ez);
+                (max_diag * pre_diag).sqrt()
+            };
+            let bound = prim_q;
             let ss_w = if la == 0 && lb == 0 {
                 norms[0] * ex_buf[0] * ey_buf[0] * ez_buf[0]
             } else {
@@ -273,6 +349,7 @@ fn build_shell_pair_data(sa: &ContractedShell, sb: &ContractedShell) -> ShellPai
             });
         }
     }
+    prims.sort_by(|a, b| b.bound.total_cmp(&a.bound));
 
     ShellPairData {
         la,
@@ -365,9 +442,14 @@ fn shell_quartet_from_pairs_into_generic<'a>(
     if la == 0 && lb == 0 && lc == 0 && ld == 0 {
         let mut sum = 0.0_f64;
         for ab in &pair_ab.prims {
+            if let Some(cd0) = pair_cd.prims.first()
+                && ab.bound * cd0.bound < 1.0e-16
+            {
+                break;
+            }
             for cd in &pair_cd.prims {
-                if ab.bound * cd.bound < 1.0e-18 {
-                    continue;
+                if ab.bound * cd.bound < 1.0e-16 {
+                    break;
                 }
                 let pq = ab.p + cd.p;
                 let pre = TWO_PI_25 * ab.inv_p * cd.inv_p / pq.sqrt();
@@ -427,11 +509,11 @@ fn shell_quartet_from_pairs_into_generic<'a>(
             let w1 = ab.norms[1] * ex0 * ez0;
             let w2 = ab.norms[2] * ex0 * ey0;
             for cd in &pair_cd.prims {
+                if ab.bound * cd.bound < 1.0e-16 {
+                    break;
+                }
                 let pq = ab.p + cd.p;
                 let prefactor = TWO_PI_25 * ab.inv_p * cd.inv_p / pq.sqrt();
-                if ab.bound * cd.bound * prefactor < 1.0e-16 {
-                    continue;
-                }
                 let rho = ab.p * cd.p / pq;
                 let dx = ab.px - cd.px;
                 let dy = ab.py - cd.py;
@@ -467,11 +549,11 @@ fn shell_quartet_from_pairs_into_generic<'a>(
         let tab = pair_ab.t_dim;
         for ab in &pair_ab.prims {
             for cd in &pair_cd.prims {
+                if ab.bound * cd.bound < 1.0e-16 {
+                    break;
+                }
                 let pq = ab.p + cd.p;
                 let prefactor = TWO_PI_25 * ab.inv_p * cd.inv_p / pq.sqrt();
-                if ab.bound * cd.bound * prefactor < 1.0e-16 {
-                    continue;
-                }
                 let rho = ab.p * cd.p / pq;
                 let p_minus_q = [ab.px - cd.px, ab.py - cd.py, ab.pz - cd.pz];
                 let r_dim = match omega {
@@ -551,11 +633,11 @@ fn shell_quartet_from_pairs_into_generic<'a>(
             let az0 = wz * a0z;
             let az1 = wz * a1z;
             for cd in &pair_cd.prims {
+                if ab.bound * cd.bound < 1.0e-16 {
+                    break;
+                }
                 let pq = ab.p + cd.p;
                 let prefactor = TWO_PI_25 * ab.inv_p * cd.inv_p / pq.sqrt();
-                if ab.bound * cd.bound * prefactor < 1.0e-16 {
-                    continue;
-                }
                 let rho = ab.p * cd.p / pq;
                 let x = ab.px - cd.px;
                 let y = ab.py - cd.py;
@@ -632,11 +714,11 @@ fn shell_quartet_from_pairs_into_generic<'a>(
         let tcd = pair_cd.t_dim;
         for ab in &pair_ab.prims {
             for cd in &pair_cd.prims {
+                if ab.bound * cd.bound < 1.0e-16 {
+                    break;
+                }
                 let pq = ab.p + cd.p;
                 let prefactor = TWO_PI_25 * ab.inv_p * cd.inv_p / pq.sqrt();
-                if ab.bound * cd.bound * prefactor < 1.0e-16 {
-                    continue;
-                }
                 let rho = ab.p * cd.p / pq;
                 let p_minus_q = [ab.px - cd.px, ab.py - cd.py, ab.pz - cd.pz];
                 let r_dim = match omega {
@@ -723,11 +805,11 @@ fn shell_quartet_from_pairs_into_generic<'a>(
 
         for ab in &pair_ab.prims {
             for cd in &pair_cd.prims {
+                if ab.bound * cd.bound < 1.0e-16 {
+                    break;
+                }
                 let pq = ab.p + cd.p;
                 let prefactor = TWO_PI_25 * ab.inv_p * cd.inv_p / pq.sqrt();
-                if ab.bound * cd.bound * prefactor < 1.0e-16 {
-                    continue;
-                }
                 let rho = ab.p * cd.p / pq;
                 let p_minus_q = [ab.px - cd.px, ab.py - cd.py, ab.pz - cd.pz];
                 let r_dim = match omega {
