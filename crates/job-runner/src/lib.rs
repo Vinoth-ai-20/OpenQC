@@ -918,311 +918,90 @@ fn execute_deck_with_control(
         }
     }
 
-    let mut executed = match deck.job_kind {
-        JobKind::SinglePoint | JobKind::Force => {
-            let need_grad = matches!(deck.job_kind, JobKind::Force);
-            let mut eval = evaluate_single_point(
-                &deck.molecule,
-                deck,
-                backend,
-                need_grad,
-                cancel,
-                ctrl,
-                on_progress,
-            )?;
-            let mut log_text = eval.log_text;
-            let grad_vecs = eval
-                .gradient
-                .as_ref()
-                .map(|g| g.gradient_ha_per_bohr.clone());
-            if let Some(g) = &eval.gradient {
-                append_gradient_section(&mut log_text, &deck.molecule, g);
-                if let Some(ref mut ft) = eval.fchk_text {
-                    append_fchk_gradient_section(ft, &g.gradient_ha_per_bohr);
-                }
-            }
-            let summary_line = format!(
-                "Normal termination of OpenQC: {} ({:.12} Eh)",
-                eval.summary_label, eval.energy_ha
-            );
-            Ok(ExecutedJob {
-                total_energy_ha: eval.energy_ha,
-                log_text,
-                fchk_text: eval.fchk_text,
-                checkpoint: eval.checkpoint,
-                json_payload: eval.json_payload,
-                summary_line,
-                n_cycles: eval.n_cycles,
-                gpu_telemetry: backend.gpu_telemetry(),
-                final_molecule: deck.molecule.clone(),
-                gradient_au: grad_vecs,
-                telemetry_lines: Vec::new(),
-                telemetry_json: None,
-                streamed_to_log: false,
-            })
-        }
-        JobKind::Opt { tight } => {
-            ensure_gradient_supported(deck)?;
-            let opt_cfg = OptConfig::from_preset(tight).with_algorithm(deck.opt_algorithm);
-            let cb = RefCell::new(on_progress);
-            let prev_guess: RefCell<Option<scf_core::OrbitalReuseGuess>> = RefCell::new(None);
-            let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((0, 0));
-            let eval_fn = |mol: &Molecule| {
-                wait_ctrl(false)?;
-                let mut guard = cb.borrow_mut();
-                let guess_ref = prev_guess.borrow().clone();
-                let ev = evaluate_single_point_with_options(
-                    mol,
-                    deck,
-                    backend,
-                    true,
-                    false,
-                    cancel,
-                    ctrl,
-                    *guard,
-                    guess_ref.as_ref(),
-                )?;
-                {
-                    let mut acc = scf_cycles_acc.borrow_mut();
-                    acc.0 += ev.n_cycles;
-                    acc.1 += 1;
-                }
-                if ev.reuse_guess.is_some() {
-                    *prev_guess.borrow_mut() = ev.reuse_guess.clone();
-                }
-                let g = ev.gradient.ok_or_else(|| {
-                    EngineError::Numerical("missing analytical gradient in Opt".into())
-                })?;
-                Ok((ev.energy_ha, g))
-            };
-            let step_cb = |step: &OptStepRecord| {
-                let _ = wait_ctrl(true);
-                let mut guard = cb.borrow_mut();
-                (*guard)(ProgressEvent::OptStep(step));
-            };
-            let opt = if deck.mod_redundant.is_empty() {
-                optimize_geometry(&deck.molecule, &opt_cfg, eval_fn, step_cb)?
-            } else {
-                optimize_mod_redundant(
+    let mut executed = if quantum_types::heartbeat::stop_after_cycles_limit().is_some()
+        && matches!(
+            deck.job_kind,
+            JobKind::Force | JobKind::Opt { .. } | JobKind::OptFreq { .. } | JobKind::Freq { .. }
+        ) {
+        let eval = evaluate_single_point(
+            &deck.molecule,
+            deck,
+            backend,
+            false,
+            cancel,
+            ctrl,
+            on_progress,
+        )?;
+        let summary_line = format!(
+            "Normal termination of OpenQC: {} ({:.12} Eh)",
+            eval.summary_label, eval.energy_ha
+        );
+        Ok(ExecutedJob {
+            total_energy_ha: eval.energy_ha,
+            log_text: eval.log_text,
+            fchk_text: eval.fchk_text,
+            checkpoint: eval.checkpoint,
+            json_payload: eval.json_payload,
+            summary_line,
+            n_cycles: eval.n_cycles,
+            gpu_telemetry: backend.gpu_telemetry(),
+            final_molecule: deck.molecule.clone(),
+            gradient_au: None,
+            telemetry_lines: Vec::new(),
+            telemetry_json: None,
+            streamed_to_log: false,
+        })
+    } else {
+        match deck.job_kind {
+            JobKind::SinglePoint | JobKind::Force => {
+                let need_grad = matches!(deck.job_kind, JobKind::Force);
+                let mut eval = evaluate_single_point(
                     &deck.molecule,
-                    &deck.mod_redundant,
-                    &opt_cfg,
-                    eval_fn,
-                    step_cb,
-                )?
-            };
-            let final_guess = prev_guess.borrow().clone();
-            let mut final_eval = evaluate_single_point_with_guess(
-                &opt.final_molecule,
-                deck,
-                backend,
-                true,
-                cancel,
-                ctrl,
-                *cb.borrow_mut(),
-                final_guess.as_ref(),
-            )?;
-            let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
-            let mean_scf = if n_pts > 0 {
-                tot_scf as f64 / n_pts as f64
-            } else {
-                0.0
-            };
-            if let Some(ref mut chk) = final_eval.checkpoint {
-                chk.opt_steps = opt.steps.clone();
-            }
-            let mut log_text = final_eval.log_text;
-            let grad_vecs = final_eval
-                .gradient
-                .as_ref()
-                .map(|g| g.gradient_ha_per_bohr.clone());
-            if let Some(g) = &final_eval.gradient {
-                append_gradient_section(&mut log_text, &opt.final_molecule, g);
-                if let Some(ref mut ft) = final_eval.fchk_text {
-                    append_fchk_gradient_section(ft, &g.gradient_ha_per_bohr);
-                }
-            }
-            append_opt_section(&mut log_text, &opt);
-            log_text.push_str(&format!(
-                "Orbital guess reuse ({}): {n_pts} points, {tot_scf} SCF cycles (mean {mean_scf:.2}/point)\n",
-                if scf_core::guess_reuse_enabled() { "enabled" } else { "disabled" }
-            ));
-            let payload = json!({
-                "job": "Opt",
-                "converged": opt.converged,
-                "final_energy_ha": opt.final_energy_ha,
-                "steps": opt.steps,
-                "final_gradient": opt.final_gradient,
-                "final_molecule": opt.final_molecule,
-                "mean_scf_cycles_per_point": mean_scf,
-            });
-            let summary_line = format!(
-                "Normal termination of OpenQC: Opt {} ({} steps, E={:.12} Eh)",
-                if opt.converged {
-                    "converged"
-                } else {
-                    "stopped"
-                },
-                opt.steps.len(),
-                opt.final_energy_ha,
-            );
-            Ok(ExecutedJob {
-                total_energy_ha: opt.final_energy_ha,
-                log_text,
-                fchk_text: final_eval.fchk_text,
-                checkpoint: final_eval.checkpoint,
-                json_payload: payload,
-                summary_line,
-                n_cycles: opt.steps.len(),
-                gpu_telemetry: backend.gpu_telemetry(),
-                final_molecule: opt.final_molecule,
-                gradient_au: grad_vecs,
-                telemetry_lines: Vec::new(),
-                telemetry_json: None,
-                streamed_to_log: false,
-            })
-        }
-        JobKind::Freq { symmetry_number } => {
-            ensure_gradient_supported(deck)?;
-            let mut eval0 = evaluate_single_point(
-                &deck.molecule,
-                deck,
-                backend,
-                true,
-                cancel,
-                ctrl,
-                on_progress,
-            )?;
-            let ref_guess = eval0.reuse_guess.clone();
-            let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((eval0.n_cycles, 1));
-            let fcfg = FreqConfig {
-                symmetry_number,
-                ..Default::default()
-            };
-            let cb = RefCell::new(on_progress);
-            let freq = compute_frequencies(&deck.molecule, eval0.energy_ha, &fcfg, |mol| {
-                wait_ctrl(false)?;
-                let ev = evaluate_single_point_with_options(
-                    mol,
                     deck,
                     backend,
-                    true,
-                    false,
+                    need_grad,
                     cancel,
                     ctrl,
-                    *cb.borrow_mut(),
-                    ref_guess.as_ref(),
+                    on_progress,
                 )?;
-                {
-                    let mut acc = scf_cycles_acc.borrow_mut();
-                    acc.0 += ev.n_cycles;
-                    acc.1 += 1;
+                let mut log_text = eval.log_text;
+                let grad_vecs = eval
+                    .gradient
+                    .as_ref()
+                    .map(|g| g.gradient_ha_per_bohr.clone());
+                if let Some(g) = &eval.gradient {
+                    append_gradient_section(&mut log_text, &deck.molecule, g);
+                    if let Some(ref mut ft) = eval.fchk_text {
+                        append_fchk_gradient_section(ft, &g.gradient_ha_per_bohr);
+                    }
                 }
-                let g = ev.gradient.ok_or_else(|| {
-                    EngineError::Numerical("missing analytical gradient in Freq".into())
-                })?;
-                Ok((g, ev.dipole_au))
-            })?;
-            let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
-            let mean_scf = if n_pts > 0 {
-                tot_scf as f64 / n_pts as f64
-            } else {
-                0.0
-            };
-            if let Some(ref mut chk) = eval0.checkpoint {
-                chk.frequency_result = Some(freq.clone());
+                let summary_line = format!(
+                    "Normal termination of OpenQC: {} ({:.12} Eh)",
+                    eval.summary_label, eval.energy_ha
+                );
+                Ok(ExecutedJob {
+                    total_energy_ha: eval.energy_ha,
+                    log_text,
+                    fchk_text: eval.fchk_text,
+                    checkpoint: eval.checkpoint,
+                    json_payload: eval.json_payload,
+                    summary_line,
+                    n_cycles: eval.n_cycles,
+                    gpu_telemetry: backend.gpu_telemetry(),
+                    final_molecule: deck.molecule.clone(),
+                    gradient_au: grad_vecs,
+                    telemetry_lines: Vec::new(),
+                    telemetry_json: None,
+                    streamed_to_log: false,
+                })
             }
-            let mut log_text = eval0.log_text;
-            let grad_vecs = eval0
-                .gradient
-                .as_ref()
-                .map(|g| g.gradient_ha_per_bohr.clone());
-            if let Some(g) = &eval0.gradient {
-                append_gradient_section(&mut log_text, &deck.molecule, g);
-                if let Some(ref mut ft) = eval0.fchk_text {
-                    append_fchk_gradient_section(ft, &g.gradient_ha_per_bohr);
-                }
-            }
-            append_freq_section(&mut log_text, &deck.molecule, &freq);
-            log_text.push_str(&format!(
-                "Orbital guess reuse ({}): {n_pts} points, {tot_scf} SCF cycles (mean {mean_scf:.2}/point)\n",
-                if scf_core::guess_reuse_enabled() { "enabled" } else { "disabled" }
-            ));
-            if let Some(ref mut ft) = eval0.fchk_text {
-                append_fchk_freq_section(ft, &deck.molecule, &freq);
-            }
-            let mut payload =
-                serde_json::to_value(&freq).map_err(|e| EngineError::Io(e.to_string()))?;
-            payload["mean_scf_cycles_per_point"] = json!(mean_scf);
-            if deck.raman {
-                let ram = compute_raman_spectrum(&deck.molecule, &freq, 0.005, |mol| {
-                    wait_ctrl(false)?;
-                    eval_static_polarizability_for_deck(
-                        mol,
-                        deck,
-                        backend,
-                        cancel,
-                        ctrl,
-                        *cb.borrow_mut(),
-                    )
-                })?;
-                append_raman_section(&mut log_text, &ram);
-                payload["raman"] =
-                    serde_json::to_value(&ram).map_err(|e| EngineError::Io(e.to_string()))?;
-            }
-            if deck.anharmonic {
-                let anh = compute_anharmonic_vpt2(&deck.molecule, &freq, |mol| {
-                    wait_ctrl(false)?;
-                    let ev = evaluate_single_point(
-                        mol,
-                        deck,
-                        backend,
-                        true,
-                        cancel,
-                        ctrl,
-                        *cb.borrow_mut(),
-                    )?;
-                    ev.gradient
-                        .ok_or_else(|| EngineError::Numerical("missing grad in VPT2".into()))
-                })?;
-                append_anharmonic_section(&mut log_text, &anh);
-                payload["anharmonic"] =
-                    serde_json::to_value(&anh).map_err(|e| EngineError::Io(e.to_string()))?;
-            }
-            let summary_line = format!(
-                "Normal termination of OpenQC: Freq ({} modes, ZPE={:.6} Eh)",
-                freq.modes.len(),
-                freq.thermochemistry.zero_point_energy_ha
-            );
-            Ok(ExecutedJob {
-                total_energy_ha: eval0.energy_ha,
-                log_text,
-                fchk_text: eval0.fchk_text,
-                checkpoint: eval0.checkpoint,
-                json_payload: payload,
-                summary_line,
-                n_cycles: eval0.n_cycles,
-                gpu_telemetry: backend.gpu_telemetry(),
-                final_molecule: deck.molecule.clone(),
-                gradient_au: grad_vecs,
-                telemetry_lines: Vec::new(),
-                telemetry_json: None,
-                streamed_to_log: false,
-            })
-        }
-        JobKind::OptFreq {
-            tight,
-            symmetry_number,
-        } => {
-            ensure_gradient_supported(deck)?;
-            let opt_cfg = OptConfig::from_preset(tight).with_algorithm(deck.opt_algorithm);
-            let cb = RefCell::new(on_progress);
-            let prev_guess: RefCell<Option<scf_core::OrbitalReuseGuess>> = RefCell::new(None);
-            let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((0, 0));
-            let opt = optimize_geometry(
-                &deck.molecule,
-                &opt_cfg,
-                |mol| {
+            JobKind::Opt { tight } => {
+                ensure_gradient_supported(deck)?;
+                let opt_cfg = OptConfig::from_preset(tight).with_algorithm(deck.opt_algorithm);
+                let cb = RefCell::new(on_progress);
+                let prev_guess: RefCell<Option<scf_core::OrbitalReuseGuess>> = RefCell::new(None);
+                let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((0, 0));
+                let eval_fn = |mol: &Molecule| {
                     wait_ctrl(false)?;
                     let mut guard = cb.borrow_mut();
                     let guess_ref = prev_guess.borrow().clone();
@@ -1249,38 +1028,114 @@ fn execute_deck_with_control(
                         EngineError::Numerical("missing analytical gradient in Opt".into())
                     })?;
                     Ok((ev.energy_ha, g))
-                },
-                |step| {
+                };
+                let step_cb = |step: &OptStepRecord| {
                     let _ = wait_ctrl(true);
                     let mut guard = cb.borrow_mut();
                     (*guard)(ProgressEvent::OptStep(step));
-                },
-            )?;
-            let final_guess = prev_guess.borrow().clone();
-            let mut final_eval = evaluate_single_point_with_guess(
-                &opt.final_molecule,
-                deck,
-                backend,
-                true,
-                cancel,
-                ctrl,
-                *cb.borrow_mut(),
-                final_guess.as_ref(),
-            )?;
-            let ref_guess = final_eval.reuse_guess.clone();
-            {
-                let mut acc = scf_cycles_acc.borrow_mut();
-                acc.0 += final_eval.n_cycles;
-                acc.1 += 1;
+                };
+                let opt = if deck.mod_redundant.is_empty() {
+                    optimize_geometry(&deck.molecule, &opt_cfg, eval_fn, step_cb)?
+                } else {
+                    optimize_mod_redundant(
+                        &deck.molecule,
+                        &deck.mod_redundant,
+                        &opt_cfg,
+                        eval_fn,
+                        step_cb,
+                    )?
+                };
+                let final_guess = prev_guess.borrow().clone();
+                let mut final_eval = evaluate_single_point_with_guess(
+                    &opt.final_molecule,
+                    deck,
+                    backend,
+                    true,
+                    cancel,
+                    ctrl,
+                    *cb.borrow_mut(),
+                    final_guess.as_ref(),
+                )?;
+                let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
+                let mean_scf = if n_pts > 0 {
+                    tot_scf as f64 / n_pts as f64
+                } else {
+                    0.0
+                };
+                if let Some(ref mut chk) = final_eval.checkpoint {
+                    chk.opt_steps = opt.steps.clone();
+                }
+                let mut log_text = final_eval.log_text;
+                let grad_vecs = final_eval
+                    .gradient
+                    .as_ref()
+                    .map(|g| g.gradient_ha_per_bohr.clone());
+                if let Some(g) = &final_eval.gradient {
+                    append_gradient_section(&mut log_text, &opt.final_molecule, g);
+                    if let Some(ref mut ft) = final_eval.fchk_text {
+                        append_fchk_gradient_section(ft, &g.gradient_ha_per_bohr);
+                    }
+                }
+                append_opt_section(&mut log_text, &opt);
+                log_text.push_str(&format!(
+                "Orbital guess reuse ({}): {n_pts} points, {tot_scf} SCF cycles (mean {mean_scf:.2}/point)\n",
+                if scf_core::guess_reuse_enabled() { "enabled" } else { "disabled" }
+            ));
+                let payload = json!({
+                    "job": "Opt",
+                    "converged": opt.converged,
+                    "final_energy_ha": opt.final_energy_ha,
+                    "steps": opt.steps,
+                    "final_gradient": opt.final_gradient,
+                    "final_molecule": opt.final_molecule,
+                    "mean_scf_cycles_per_point": mean_scf,
+                });
+                let summary_line = format!(
+                    "Normal termination of OpenQC: Opt {} ({} steps, E={:.12} Eh)",
+                    if opt.converged {
+                        "converged"
+                    } else {
+                        "stopped"
+                    },
+                    opt.steps.len(),
+                    opt.final_energy_ha,
+                );
+                Ok(ExecutedJob {
+                    total_energy_ha: opt.final_energy_ha,
+                    log_text,
+                    fchk_text: final_eval.fchk_text,
+                    checkpoint: final_eval.checkpoint,
+                    json_payload: payload,
+                    summary_line,
+                    n_cycles: opt.steps.len(),
+                    gpu_telemetry: backend.gpu_telemetry(),
+                    final_molecule: opt.final_molecule,
+                    gradient_au: grad_vecs,
+                    telemetry_lines: Vec::new(),
+                    telemetry_json: None,
+                    streamed_to_log: false,
+                })
             }
-            let fcfg = FreqConfig {
-                symmetry_number,
-                ..Default::default()
-            };
-            let freq =
-                compute_frequencies(&opt.final_molecule, final_eval.energy_ha, &fcfg, |mol| {
+            JobKind::Freq { symmetry_number } => {
+                ensure_gradient_supported(deck)?;
+                let mut eval0 = evaluate_single_point(
+                    &deck.molecule,
+                    deck,
+                    backend,
+                    true,
+                    cancel,
+                    ctrl,
+                    on_progress,
+                )?;
+                let ref_guess = eval0.reuse_guess.clone();
+                let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((eval0.n_cycles, 1));
+                let fcfg = FreqConfig {
+                    symmetry_number,
+                    ..Default::default()
+                };
+                let cb = RefCell::new(on_progress);
+                let freq = compute_frequencies(&deck.molecule, eval0.energy_ha, &fcfg, |mol| {
                     wait_ctrl(false)?;
-                    let mut guard = cb.borrow_mut();
                     let ev = evaluate_single_point_with_options(
                         mol,
                         deck,
@@ -1289,7 +1144,7 @@ fn execute_deck_with_control(
                         false,
                         cancel,
                         ctrl,
-                        *guard,
+                        *cb.borrow_mut(),
                         ref_guess.as_ref(),
                     )?;
                     {
@@ -1302,69 +1157,285 @@ fn execute_deck_with_control(
                     })?;
                     Ok((g, ev.dipole_au))
                 })?;
-            let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
-            let mean_scf = if n_pts > 0 {
-                tot_scf as f64 / n_pts as f64
-            } else {
-                0.0
-            };
-            if let Some(ref mut chk) = final_eval.checkpoint {
-                chk.opt_steps = opt.steps.clone();
-                chk.frequency_result = Some(freq.clone());
-            }
-            let mut log_text = final_eval.log_text;
-            let grad_vecs = final_eval
-                .gradient
-                .as_ref()
-                .map(|g| g.gradient_ha_per_bohr.clone());
-            if let Some(g) = &final_eval.gradient {
-                append_gradient_section(&mut log_text, &opt.final_molecule, g);
-                if let Some(ref mut ft) = final_eval.fchk_text {
-                    append_fchk_gradient_section(ft, &g.gradient_ha_per_bohr);
+                let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
+                let mean_scf = if n_pts > 0 {
+                    tot_scf as f64 / n_pts as f64
+                } else {
+                    0.0
+                };
+                if let Some(ref mut chk) = eval0.checkpoint {
+                    chk.frequency_result = Some(freq.clone());
                 }
-            }
-            append_opt_section(&mut log_text, &opt);
-            append_freq_section(&mut log_text, &opt.final_molecule, &freq);
-            log_text.push_str(&format!(
+                let mut log_text = eval0.log_text;
+                let grad_vecs = eval0
+                    .gradient
+                    .as_ref()
+                    .map(|g| g.gradient_ha_per_bohr.clone());
+                if let Some(g) = &eval0.gradient {
+                    append_gradient_section(&mut log_text, &deck.molecule, g);
+                    if let Some(ref mut ft) = eval0.fchk_text {
+                        append_fchk_gradient_section(ft, &g.gradient_ha_per_bohr);
+                    }
+                }
+                append_freq_section(&mut log_text, &deck.molecule, &freq);
+                log_text.push_str(&format!(
                 "Orbital guess reuse ({}): {n_pts} points, {tot_scf} SCF cycles (mean {mean_scf:.2}/point)\n",
                 if scf_core::guess_reuse_enabled() { "enabled" } else { "disabled" }
             ));
-            if let Some(ref mut ft) = final_eval.fchk_text {
-                append_fchk_freq_section(ft, &opt.final_molecule, &freq);
+                if let Some(ref mut ft) = eval0.fchk_text {
+                    append_fchk_freq_section(ft, &deck.molecule, &freq);
+                }
+                let mut payload =
+                    serde_json::to_value(&freq).map_err(|e| EngineError::Io(e.to_string()))?;
+                payload["mean_scf_cycles_per_point"] = json!(mean_scf);
+                if deck.raman {
+                    let ram = compute_raman_spectrum(&deck.molecule, &freq, 0.005, |mol| {
+                        wait_ctrl(false)?;
+                        eval_static_polarizability_for_deck(
+                            mol,
+                            deck,
+                            backend,
+                            cancel,
+                            ctrl,
+                            *cb.borrow_mut(),
+                        )
+                    })?;
+                    append_raman_section(&mut log_text, &ram);
+                    payload["raman"] =
+                        serde_json::to_value(&ram).map_err(|e| EngineError::Io(e.to_string()))?;
+                }
+                if deck.anharmonic {
+                    let anh = compute_anharmonic_vpt2(&deck.molecule, &freq, |mol| {
+                        wait_ctrl(false)?;
+                        let ev = evaluate_single_point(
+                            mol,
+                            deck,
+                            backend,
+                            true,
+                            cancel,
+                            ctrl,
+                            *cb.borrow_mut(),
+                        )?;
+                        ev.gradient
+                            .ok_or_else(|| EngineError::Numerical("missing grad in VPT2".into()))
+                    })?;
+                    append_anharmonic_section(&mut log_text, &anh);
+                    payload["anharmonic"] =
+                        serde_json::to_value(&anh).map_err(|e| EngineError::Io(e.to_string()))?;
+                }
+                let summary_line = format!(
+                    "Normal termination of OpenQC: Freq ({} modes, ZPE={:.6} Eh)",
+                    freq.modes.len(),
+                    freq.thermochemistry.zero_point_energy_ha
+                );
+                Ok(ExecutedJob {
+                    total_energy_ha: eval0.energy_ha,
+                    log_text,
+                    fchk_text: eval0.fchk_text,
+                    checkpoint: eval0.checkpoint,
+                    json_payload: payload,
+                    summary_line,
+                    n_cycles: eval0.n_cycles,
+                    gpu_telemetry: backend.gpu_telemetry(),
+                    final_molecule: deck.molecule.clone(),
+                    gradient_au: grad_vecs,
+                    telemetry_lines: Vec::new(),
+                    telemetry_json: None,
+                    streamed_to_log: false,
+                })
             }
-            let payload = json!({
-                "job": "OptFreq",
-                "opt": opt,
-                "freq": freq,
-            });
-            let summary_line = format!(
-                "Normal termination of OpenQC: Opt+Freq (E={:.12} Eh, ZPE={:.6} Eh)",
-                opt.final_energy_ha, freq.thermochemistry.zero_point_energy_ha
-            );
-            Ok(ExecutedJob {
-                total_energy_ha: opt.final_energy_ha,
-                log_text,
-                fchk_text: final_eval.fchk_text,
-                checkpoint: final_eval.checkpoint,
-                json_payload: payload,
-                summary_line,
-                n_cycles: opt.steps.len(),
-                gpu_telemetry: backend.gpu_telemetry(),
-                final_molecule: opt.final_molecule,
-                gradient_au: grad_vecs,
-                telemetry_lines: Vec::new(),
-                telemetry_json: None,
-                streamed_to_log: false,
-            })
-        }
-        JobKind::TsOpt { tight, qst2, qst3 } => {
-            ensure_gradient_supported(deck)?;
-            let opt_cfg = OptConfig::from_preset(tight).with_algorithm(deck.opt_algorithm);
-            let cb = RefCell::new(on_progress);
-            let mut eval_fn = |mol: &Molecule| {
-                wait_ctrl(false)?;
-                let ev = evaluate_single_point(
-                    mol,
+            JobKind::OptFreq {
+                tight,
+                symmetry_number,
+            } => {
+                ensure_gradient_supported(deck)?;
+                let opt_cfg = OptConfig::from_preset(tight).with_algorithm(deck.opt_algorithm);
+                let cb = RefCell::new(on_progress);
+                let prev_guess: RefCell<Option<scf_core::OrbitalReuseGuess>> = RefCell::new(None);
+                let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((0, 0));
+                let opt = optimize_geometry(
+                    &deck.molecule,
+                    &opt_cfg,
+                    |mol| {
+                        wait_ctrl(false)?;
+                        let mut guard = cb.borrow_mut();
+                        let guess_ref = prev_guess.borrow().clone();
+                        let ev = evaluate_single_point_with_options(
+                            mol,
+                            deck,
+                            backend,
+                            true,
+                            false,
+                            cancel,
+                            ctrl,
+                            *guard,
+                            guess_ref.as_ref(),
+                        )?;
+                        {
+                            let mut acc = scf_cycles_acc.borrow_mut();
+                            acc.0 += ev.n_cycles;
+                            acc.1 += 1;
+                        }
+                        if ev.reuse_guess.is_some() {
+                            *prev_guess.borrow_mut() = ev.reuse_guess.clone();
+                        }
+                        let g = ev.gradient.ok_or_else(|| {
+                            EngineError::Numerical("missing analytical gradient in Opt".into())
+                        })?;
+                        Ok((ev.energy_ha, g))
+                    },
+                    |step| {
+                        let _ = wait_ctrl(true);
+                        let mut guard = cb.borrow_mut();
+                        (*guard)(ProgressEvent::OptStep(step));
+                    },
+                )?;
+                let final_guess = prev_guess.borrow().clone();
+                let mut final_eval = evaluate_single_point_with_guess(
+                    &opt.final_molecule,
+                    deck,
+                    backend,
+                    true,
+                    cancel,
+                    ctrl,
+                    *cb.borrow_mut(),
+                    final_guess.as_ref(),
+                )?;
+                let ref_guess = final_eval.reuse_guess.clone();
+                {
+                    let mut acc = scf_cycles_acc.borrow_mut();
+                    acc.0 += final_eval.n_cycles;
+                    acc.1 += 1;
+                }
+                let fcfg = FreqConfig {
+                    symmetry_number,
+                    ..Default::default()
+                };
+                let freq =
+                    compute_frequencies(&opt.final_molecule, final_eval.energy_ha, &fcfg, |mol| {
+                        wait_ctrl(false)?;
+                        let mut guard = cb.borrow_mut();
+                        let ev = evaluate_single_point_with_options(
+                            mol,
+                            deck,
+                            backend,
+                            true,
+                            false,
+                            cancel,
+                            ctrl,
+                            *guard,
+                            ref_guess.as_ref(),
+                        )?;
+                        {
+                            let mut acc = scf_cycles_acc.borrow_mut();
+                            acc.0 += ev.n_cycles;
+                            acc.1 += 1;
+                        }
+                        let g = ev.gradient.ok_or_else(|| {
+                            EngineError::Numerical("missing analytical gradient in Freq".into())
+                        })?;
+                        Ok((g, ev.dipole_au))
+                    })?;
+                let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
+                let mean_scf = if n_pts > 0 {
+                    tot_scf as f64 / n_pts as f64
+                } else {
+                    0.0
+                };
+                if let Some(ref mut chk) = final_eval.checkpoint {
+                    chk.opt_steps = opt.steps.clone();
+                    chk.frequency_result = Some(freq.clone());
+                }
+                let mut log_text = final_eval.log_text;
+                let grad_vecs = final_eval
+                    .gradient
+                    .as_ref()
+                    .map(|g| g.gradient_ha_per_bohr.clone());
+                if let Some(g) = &final_eval.gradient {
+                    append_gradient_section(&mut log_text, &opt.final_molecule, g);
+                    if let Some(ref mut ft) = final_eval.fchk_text {
+                        append_fchk_gradient_section(ft, &g.gradient_ha_per_bohr);
+                    }
+                }
+                append_opt_section(&mut log_text, &opt);
+                append_freq_section(&mut log_text, &opt.final_molecule, &freq);
+                log_text.push_str(&format!(
+                "Orbital guess reuse ({}): {n_pts} points, {tot_scf} SCF cycles (mean {mean_scf:.2}/point)\n",
+                if scf_core::guess_reuse_enabled() { "enabled" } else { "disabled" }
+            ));
+                if let Some(ref mut ft) = final_eval.fchk_text {
+                    append_fchk_freq_section(ft, &opt.final_molecule, &freq);
+                }
+                let payload = json!({
+                    "job": "OptFreq",
+                    "opt": opt,
+                    "freq": freq,
+                });
+                let summary_line = format!(
+                    "Normal termination of OpenQC: Opt+Freq (E={:.12} Eh, ZPE={:.6} Eh)",
+                    opt.final_energy_ha, freq.thermochemistry.zero_point_energy_ha
+                );
+                Ok(ExecutedJob {
+                    total_energy_ha: opt.final_energy_ha,
+                    log_text,
+                    fchk_text: final_eval.fchk_text,
+                    checkpoint: final_eval.checkpoint,
+                    json_payload: payload,
+                    summary_line,
+                    n_cycles: opt.steps.len(),
+                    gpu_telemetry: backend.gpu_telemetry(),
+                    final_molecule: opt.final_molecule,
+                    gradient_au: grad_vecs,
+                    telemetry_lines: Vec::new(),
+                    telemetry_json: None,
+                    streamed_to_log: false,
+                })
+            }
+            JobKind::TsOpt { tight, qst2, qst3 } => {
+                ensure_gradient_supported(deck)?;
+                let opt_cfg = OptConfig::from_preset(tight).with_algorithm(deck.opt_algorithm);
+                let cb = RefCell::new(on_progress);
+                let mut eval_fn = |mol: &Molecule| {
+                    wait_ctrl(false)?;
+                    let ev = evaluate_single_point(
+                        mol,
+                        deck,
+                        backend,
+                        true,
+                        cancel,
+                        ctrl,
+                        *cb.borrow_mut(),
+                    )?;
+                    let g = ev
+                        .gradient
+                        .ok_or_else(|| EngineError::Numerical("missing grad in Opt=TS".into()))?;
+                    Ok((ev.energy_ha, g))
+                };
+                let (ts_init, tangent) = if qst3 && deck.secondary_molecules.len() >= 2 {
+                    qst_initial_guess(
+                        &deck.molecule,
+                        &deck.secondary_molecules[0],
+                        Some(&deck.secondary_molecules[1]),
+                        7,
+                        &mut eval_fn,
+                    )?
+                } else if qst2 && !deck.secondary_molecules.is_empty() {
+                    qst_initial_guess(
+                        &deck.molecule,
+                        &deck.secondary_molecules[0],
+                        None,
+                        9,
+                        &mut eval_fn,
+                    )?
+                } else {
+                    (deck.molecule.clone(), None)
+                };
+                let ts = optimize_ts(&ts_init, &opt_cfg, tangent.as_deref(), eval_fn, |step| {
+                    let _ = wait_ctrl(true);
+                    (*cb.borrow_mut())(ProgressEvent::OptStep(step));
+                })?;
+                let mut final_eval = evaluate_single_point(
+                    &ts.final_molecule,
                     deck,
                     backend,
                     true,
@@ -1372,83 +1443,144 @@ fn execute_deck_with_control(
                     ctrl,
                     *cb.borrow_mut(),
                 )?;
-                let g = ev
+                if let Some(ref mut chk) = final_eval.checkpoint {
+                    chk.opt_steps = ts.steps.clone();
+                }
+                let mut log_text = final_eval.log_text;
+                let grad_vecs = final_eval
                     .gradient
-                    .ok_or_else(|| EngineError::Numerical("missing grad in Opt=TS".into()))?;
-                Ok((ev.energy_ha, g))
-            };
-            let (ts_init, tangent) = if qst3 && deck.secondary_molecules.len() >= 2 {
-                qst_initial_guess(
-                    &deck.molecule,
-                    &deck.secondary_molecules[0],
-                    Some(&deck.secondary_molecules[1]),
-                    7,
-                    &mut eval_fn,
-                )?
-            } else if qst2 && !deck.secondary_molecules.is_empty() {
-                qst_initial_guess(
-                    &deck.molecule,
-                    &deck.secondary_molecules[0],
-                    None,
-                    9,
-                    &mut eval_fn,
-                )?
-            } else {
-                (deck.molecule.clone(), None)
-            };
-            let ts = optimize_ts(&ts_init, &opt_cfg, tangent.as_deref(), eval_fn, |step| {
-                let _ = wait_ctrl(true);
-                (*cb.borrow_mut())(ProgressEvent::OptStep(step));
-            })?;
-            let mut final_eval = evaluate_single_point(
-                &ts.final_molecule,
-                deck,
-                backend,
-                true,
-                cancel,
-                ctrl,
-                *cb.borrow_mut(),
-            )?;
-            if let Some(ref mut chk) = final_eval.checkpoint {
-                chk.opt_steps = ts.steps.clone();
+                    .as_ref()
+                    .map(|g| g.gradient_ha_per_bohr.clone());
+                append_ts_section(&mut log_text, &ts);
+                let payload =
+                    serde_json::to_value(&ts).map_err(|e| EngineError::Io(e.to_string()))?;
+                let summary_line = format!(
+                    "Normal termination of OpenQC: Opt=TS {} (E={:.12} Eh, n_neg={})",
+                    if ts.converged { "converged" } else { "stopped" },
+                    ts.final_energy_ha,
+                    ts.n_negative_eigenvalues
+                );
+                Ok(ExecutedJob {
+                    total_energy_ha: ts.final_energy_ha,
+                    log_text,
+                    fchk_text: final_eval.fchk_text,
+                    checkpoint: final_eval.checkpoint,
+                    json_payload: payload,
+                    summary_line,
+                    n_cycles: ts.steps.len(),
+                    gpu_telemetry: backend.gpu_telemetry(),
+                    final_molecule: ts.final_molecule,
+                    gradient_au: grad_vecs,
+                    telemetry_lines: Vec::new(),
+                    telemetry_json: None,
+                    streamed_to_log: false,
+                })
             }
-            let mut log_text = final_eval.log_text;
-            let grad_vecs = final_eval
-                .gradient
-                .as_ref()
-                .map(|g| g.gradient_ha_per_bohr.clone());
-            append_ts_section(&mut log_text, &ts);
-            let payload = serde_json::to_value(&ts).map_err(|e| EngineError::Io(e.to_string()))?;
-            let summary_line = format!(
-                "Normal termination of OpenQC: Opt=TS {} (E={:.12} Eh, n_neg={})",
-                if ts.converged { "converged" } else { "stopped" },
-                ts.final_energy_ha,
-                ts.n_negative_eigenvalues
-            );
-            Ok(ExecutedJob {
-                total_energy_ha: ts.final_energy_ha,
-                log_text,
-                fchk_text: final_eval.fchk_text,
-                checkpoint: final_eval.checkpoint,
-                json_payload: payload,
-                summary_line,
-                n_cycles: ts.steps.len(),
-                gpu_telemetry: backend.gpu_telemetry(),
-                final_molecule: ts.final_molecule,
-                gradient_au: grad_vecs,
-                telemetry_lines: Vec::new(),
-                telemetry_json: None,
-                streamed_to_log: false,
-            })
-        }
-        JobKind::Scan { mode } => {
-            ensure_gradient_supported(deck)?;
-            let opt_cfg = OptConfig::default().with_algorithm(deck.opt_algorithm);
-            let cb = RefCell::new(on_progress);
-            let prev_guess: RefCell<Option<scf_core::OrbitalReuseGuess>> = RefCell::new(None);
-            let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((0, 0));
-            let scan =
-                run_coordinate_scan(&deck.molecule, &deck.mod_redundant, mode, &opt_cfg, |mol| {
+            JobKind::Scan { mode } => {
+                ensure_gradient_supported(deck)?;
+                let opt_cfg = OptConfig::default().with_algorithm(deck.opt_algorithm);
+                let cb = RefCell::new(on_progress);
+                let prev_guess: RefCell<Option<scf_core::OrbitalReuseGuess>> = RefCell::new(None);
+                let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((0, 0));
+                let scan = run_coordinate_scan(
+                    &deck.molecule,
+                    &deck.mod_redundant,
+                    mode,
+                    &opt_cfg,
+                    |mol| {
+                        wait_ctrl(false)?;
+                        let guess_ref = prev_guess.borrow().clone();
+                        let ev = evaluate_single_point_with_options(
+                            mol,
+                            deck,
+                            backend,
+                            true,
+                            false,
+                            cancel,
+                            ctrl,
+                            *cb.borrow_mut(),
+                            guess_ref.as_ref(),
+                        )?;
+                        {
+                            let mut acc = scf_cycles_acc.borrow_mut();
+                            acc.0 += ev.n_cycles;
+                            acc.1 += 1;
+                        }
+                        if ev.reuse_guess.is_some() {
+                            *prev_guess.borrow_mut() = ev.reuse_guess.clone();
+                        }
+                        let g = ev
+                            .gradient
+                            .ok_or_else(|| EngineError::Numerical("missing grad in Scan".into()))?;
+                        Ok((ev.energy_ha, g))
+                    },
+                )?;
+                let last_mol = scan
+                    .points
+                    .last()
+                    .map(|p| molecule_with_coords_slice(&deck.molecule, &p.coords_bohr))
+                    .transpose()?
+                    .unwrap_or_else(|| deck.molecule.clone());
+                let final_guess = prev_guess.borrow().clone();
+                let mut final_eval = evaluate_single_point_with_guess(
+                    &last_mol,
+                    deck,
+                    backend,
+                    false,
+                    cancel,
+                    ctrl,
+                    *cb.borrow_mut(),
+                    final_guess.as_ref(),
+                )?;
+                let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
+                let mean_scf = if n_pts > 0 {
+                    tot_scf as f64 / n_pts as f64
+                } else {
+                    0.0
+                };
+                let mut log_text = final_eval.log_text;
+                append_scan_section(&mut log_text, &scan);
+                log_text.push_str(&format!(
+                "Orbital guess reuse ({}): {n_pts} points, {tot_scf} SCF cycles (mean {mean_scf:.2}/point)\n",
+                if scf_core::guess_reuse_enabled() { "enabled" } else { "disabled" }
+            ));
+                final_eval.json_payload["scan"] =
+                    serde_json::to_value(&scan).map_err(|e| EngineError::Io(e.to_string()))?;
+                final_eval.json_payload["mean_scf_cycles_per_point"] = json!(mean_scf);
+                let summary_line = format!(
+                    "Normal termination of OpenQC: Scan ({} points)",
+                    scan.points.len()
+                );
+                Ok(ExecutedJob {
+                    total_energy_ha: scan
+                        .points
+                        .last()
+                        .map_or(final_eval.energy_ha, |p| p.energy_ha),
+                    log_text,
+                    fchk_text: final_eval.fchk_text,
+                    checkpoint: final_eval.checkpoint,
+                    json_payload: final_eval.json_payload,
+                    summary_line,
+                    n_cycles: scan.points.len(),
+                    gpu_telemetry: backend.gpu_telemetry(),
+                    final_molecule: last_mol,
+                    gradient_au: None,
+                    telemetry_lines: Vec::new(),
+                    telemetry_json: None,
+                    streamed_to_log: false,
+                })
+            }
+            JobKind::Irc {
+                direction,
+                max_points,
+                step_size_mbohr,
+            } => {
+                ensure_gradient_supported(deck)?;
+                let step_bohr = (step_size_mbohr as f64) * 1.0e-3;
+                let cb = RefCell::new(on_progress);
+                let prev_guess: RefCell<Option<scf_core::OrbitalReuseGuess>> = RefCell::new(None);
+                let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((0, 0));
+                let irc = run_irc(&deck.molecule, direction, max_points, step_bohr, |mol| {
                     wait_ctrl(false)?;
                     let guess_ref = prev_guess.borrow().clone();
                     let ev = evaluate_single_point_with_options(
@@ -1472,153 +1604,62 @@ fn execute_deck_with_control(
                     }
                     let g = ev
                         .gradient
-                        .ok_or_else(|| EngineError::Numerical("missing grad in Scan".into()))?;
+                        .ok_or_else(|| EngineError::Numerical("missing grad in IRC".into()))?;
                     Ok((ev.energy_ha, g))
                 })?;
-            let last_mol = scan
-                .points
-                .last()
-                .map(|p| molecule_with_coords_slice(&deck.molecule, &p.coords_bohr))
-                .transpose()?
-                .unwrap_or_else(|| deck.molecule.clone());
-            let final_guess = prev_guess.borrow().clone();
-            let mut final_eval = evaluate_single_point_with_guess(
-                &last_mol,
-                deck,
-                backend,
-                false,
-                cancel,
-                ctrl,
-                *cb.borrow_mut(),
-                final_guess.as_ref(),
-            )?;
-            let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
-            let mean_scf = if n_pts > 0 {
-                tot_scf as f64 / n_pts as f64
-            } else {
-                0.0
-            };
-            let mut log_text = final_eval.log_text;
-            append_scan_section(&mut log_text, &scan);
-            log_text.push_str(&format!(
-                "Orbital guess reuse ({}): {n_pts} points, {tot_scf} SCF cycles (mean {mean_scf:.2}/point)\n",
-                if scf_core::guess_reuse_enabled() { "enabled" } else { "disabled" }
-            ));
-            final_eval.json_payload["scan"] =
-                serde_json::to_value(&scan).map_err(|e| EngineError::Io(e.to_string()))?;
-            final_eval.json_payload["mean_scf_cycles_per_point"] = json!(mean_scf);
-            let summary_line = format!(
-                "Normal termination of OpenQC: Scan ({} points)",
-                scan.points.len()
-            );
-            Ok(ExecutedJob {
-                total_energy_ha: scan
+                let last_mol = irc
                     .points
                     .last()
-                    .map_or(final_eval.energy_ha, |p| p.energy_ha),
-                log_text,
-                fchk_text: final_eval.fchk_text,
-                checkpoint: final_eval.checkpoint,
-                json_payload: final_eval.json_payload,
-                summary_line,
-                n_cycles: scan.points.len(),
-                gpu_telemetry: backend.gpu_telemetry(),
-                final_molecule: last_mol,
-                gradient_au: None,
-                telemetry_lines: Vec::new(),
-                telemetry_json: None,
-                streamed_to_log: false,
-            })
-        }
-        JobKind::Irc {
-            direction,
-            max_points,
-            step_size_mbohr,
-        } => {
-            ensure_gradient_supported(deck)?;
-            let step_bohr = (step_size_mbohr as f64) * 1.0e-3;
-            let cb = RefCell::new(on_progress);
-            let prev_guess: RefCell<Option<scf_core::OrbitalReuseGuess>> = RefCell::new(None);
-            let scf_cycles_acc: RefCell<(usize, usize)> = RefCell::new((0, 0));
-            let irc = run_irc(&deck.molecule, direction, max_points, step_bohr, |mol| {
-                wait_ctrl(false)?;
-                let guess_ref = prev_guess.borrow().clone();
-                let ev = evaluate_single_point_with_options(
-                    mol,
+                    .map(|p| molecule_with_coords_slice(&deck.molecule, &p.coords_bohr))
+                    .transpose()?
+                    .unwrap_or_else(|| deck.molecule.clone());
+                let final_guess = prev_guess.borrow().clone();
+                let mut final_eval = evaluate_single_point_with_guess(
+                    &last_mol,
                     deck,
                     backend,
-                    true,
                     false,
                     cancel,
                     ctrl,
                     *cb.borrow_mut(),
-                    guess_ref.as_ref(),
+                    final_guess.as_ref(),
                 )?;
-                {
-                    let mut acc = scf_cycles_acc.borrow_mut();
-                    acc.0 += ev.n_cycles;
-                    acc.1 += 1;
-                }
-                if ev.reuse_guess.is_some() {
-                    *prev_guess.borrow_mut() = ev.reuse_guess.clone();
-                }
-                let g = ev
-                    .gradient
-                    .ok_or_else(|| EngineError::Numerical("missing grad in IRC".into()))?;
-                Ok((ev.energy_ha, g))
-            })?;
-            let last_mol = irc
-                .points
-                .last()
-                .map(|p| molecule_with_coords_slice(&deck.molecule, &p.coords_bohr))
-                .transpose()?
-                .unwrap_or_else(|| deck.molecule.clone());
-            let final_guess = prev_guess.borrow().clone();
-            let mut final_eval = evaluate_single_point_with_guess(
-                &last_mol,
-                deck,
-                backend,
-                false,
-                cancel,
-                ctrl,
-                *cb.borrow_mut(),
-                final_guess.as_ref(),
-            )?;
-            let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
-            let mean_scf = if n_pts > 0 {
-                tot_scf as f64 / n_pts as f64
-            } else {
-                0.0
-            };
-            let mut log_text = final_eval.log_text;
-            append_irc_section(&mut log_text, &irc);
-            log_text.push_str(&format!(
+                let (tot_scf, n_pts) = *scf_cycles_acc.borrow();
+                let mean_scf = if n_pts > 0 {
+                    tot_scf as f64 / n_pts as f64
+                } else {
+                    0.0
+                };
+                let mut log_text = final_eval.log_text;
+                append_irc_section(&mut log_text, &irc);
+                log_text.push_str(&format!(
                 "Orbital guess reuse ({}): {n_pts} points, {tot_scf} SCF cycles (mean {mean_scf:.2}/point)\n",
                 if scf_core::guess_reuse_enabled() { "enabled" } else { "disabled" }
             ));
-            final_eval.json_payload["irc"] =
-                serde_json::to_value(&irc).map_err(|e| EngineError::Io(e.to_string()))?;
-            final_eval.json_payload["mean_scf_cycles_per_point"] = json!(mean_scf);
-            let summary_line = format!(
-                "Normal termination of OpenQC: IRC ({} points, E_TS={:.6} Eh)",
-                irc.points.len(),
-                irc.ts_energy_ha
-            );
-            Ok(ExecutedJob {
-                total_energy_ha: irc.ts_energy_ha,
-                log_text,
-                fchk_text: final_eval.fchk_text,
-                checkpoint: final_eval.checkpoint,
-                json_payload: final_eval.json_payload,
-                summary_line,
-                n_cycles: irc.points.len(),
-                gpu_telemetry: backend.gpu_telemetry(),
-                final_molecule: last_mol,
-                gradient_au: None,
-                telemetry_lines: Vec::new(),
-                telemetry_json: None,
-                streamed_to_log: false,
-            })
+                final_eval.json_payload["irc"] =
+                    serde_json::to_value(&irc).map_err(|e| EngineError::Io(e.to_string()))?;
+                final_eval.json_payload["mean_scf_cycles_per_point"] = json!(mean_scf);
+                let summary_line = format!(
+                    "Normal termination of OpenQC: IRC ({} points, E_TS={:.6} Eh)",
+                    irc.points.len(),
+                    irc.ts_energy_ha
+                );
+                Ok(ExecutedJob {
+                    total_energy_ha: irc.ts_energy_ha,
+                    log_text,
+                    fchk_text: final_eval.fchk_text,
+                    checkpoint: final_eval.checkpoint,
+                    json_payload: final_eval.json_payload,
+                    summary_line,
+                    n_cycles: irc.points.len(),
+                    gpu_telemetry: backend.gpu_telemetry(),
+                    final_molecule: last_mol,
+                    gradient_au: None,
+                    telemetry_lines: Vec::new(),
+                    telemetry_json: None,
+                    streamed_to_log: false,
+                })
+            }
         }
     }?;
     let fchk_job_type = match deck.job_kind {
@@ -2955,7 +2996,9 @@ fn evaluate_single_point_with_options(
                 dft.total_energy_ha += wd.energy_ha;
             }
             let mut energy_ha = dft.total_energy_ha;
-            let mut gradient = if need_grad {
+            let stopped_by_request =
+                !dft.converged && quantum_types::heartbeat::stop_after_cycles_limit().is_some();
+            let mut gradient = if need_grad && !stopped_by_request {
                 let mut g = dft_gradient_with_artifacts(
                     &mol_eff,
                     &basis,

@@ -1618,48 +1618,75 @@ impl InCoreEriCache {
         let n_pairs = ns * (ns + 1) / 2;
         let total_8fold = (n_pairs * (n_pairs + 1) / 2) as u64;
 
-        let mut quartets = Vec::new();
+        let env_disabled = std::env::var("OPENQC_ERI_CACHE").ok().as_deref() == Some("0");
+        if env_disabled || budget_bytes == 0 {
+            quantum_types::stage_timers::record_eri_cache_decision(0, budget_bytes);
+            return Ok(EriCacheOutcome::Disabled {
+                needed_bytes: 0,
+                budget_bytes,
+            });
+        }
+
+        let block_meta_bytes = std::mem::size_of::<CachedQuartetBlock>() as u64;
+        let mut sig_pairs: Vec<(usize, usize, usize, f64, u64)> = Vec::new();
         for i in 0..ns {
+            let ni = basis.shells[i].n_functions() as u64;
             for j in 0..=i {
-                let ij = i * (i + 1) / 2 + j;
                 let q_ij = schwarz.get(i, j);
-                if q_ij * schwarz.max_q < eri_threshold {
-                    continue;
-                }
-                for k in 0..ns {
-                    for l in 0..=k {
-                        let kl = k * (k + 1) / 2 + l;
-                        if kl > ij {
-                            continue;
-                        }
-                        if q_ij * schwarz.get(k, l) >= eri_threshold {
-                            quartets.push((i, j, k, l));
-                        }
-                    }
+                if q_ij * schwarz.max_q >= eri_threshold {
+                    let nj = basis.shells[j].n_functions() as u64;
+                    let ij = i * (i + 1) / 2 + j;
+                    sig_pairs.push((i, j, ij, q_ij, ni * nj));
                 }
             }
         }
-        let computed = quartets.len() as u64;
+        sig_pairs.sort_by(|a, b| b.3.total_cmp(&a.3));
+
+        // Zero-allocation parallel size estimate with early exit when q_ij * q_kl < eri_threshold.
+        let (computed, total_f64): (u64, u64) = (0..sig_pairs.len())
+            .into_par_iter()
+            .map(|a| {
+                let (_, _, _, q_ij, nf_ij) = sig_pairs[a];
+                let mut loc_q = 0_u64;
+                let mut loc_f = 0_u64;
+                for &(_, _, _, q_kl, nf_kl) in &sig_pairs[a..] {
+                    if q_ij * q_kl < eri_threshold {
+                        break;
+                    }
+                    loc_q += 1;
+                    loc_f = loc_f.saturating_add(nf_ij.saturating_mul(nf_kl));
+                }
+                (loc_q, loc_f)
+            })
+            .reduce(|| (0, 0), |(qa, fa), (qb, fb)| (qa + qb, fa + fb));
+
         let screened = total_8fold.saturating_sub(computed);
+        let needed_bytes = computed
+            .saturating_mul(block_meta_bytes)
+            .saturating_add(total_f64.saturating_mul(8));
 
-        let mut total_f64: u64 = 0;
-        for &(i, j, k, l) in &quartets {
-            let cnt = basis.shells[i].n_functions()
-                * basis.shells[j].n_functions()
-                * basis.shells[k].n_functions()
-                * basis.shells[l].n_functions();
-            total_f64 = total_f64.saturating_add(cnt as u64);
-        }
-        let meta_bytes = computed.saturating_mul(std::mem::size_of::<CachedQuartetBlock>() as u64);
-        let needed_bytes = meta_bytes.saturating_add(total_f64.saturating_mul(8));
-
-        let env_disabled = std::env::var("OPENQC_ERI_CACHE").ok().as_deref() == Some("0");
         quantum_types::stage_timers::record_eri_cache_decision(needed_bytes, budget_bytes);
-        if env_disabled || budget_bytes == 0 || needed_bytes > budget_bytes {
+        if needed_bytes > budget_bytes {
             return Ok(EriCacheOutcome::Disabled {
                 needed_bytes,
                 budget_bytes,
             });
+        }
+
+        // Only materialize the quartet list once we know it fits inside budget_bytes.
+        let mut quartets = Vec::with_capacity(computed as usize);
+        for a in 0..sig_pairs.len() {
+            let (i, j, ij, q_ij, _) = sig_pairs[a];
+            for &(k, l, kl, q_kl, _) in &sig_pairs[a..] {
+                if q_ij * q_kl < eri_threshold {
+                    break;
+                }
+                if ij >= kl {
+                    quartets.push((i, j, k, l));
+                } else {
+                    quartets.push((k, l, i, j));
+                }
+            }
         }
 
         let _stage = quantum_types::stage_timers::parallel_scope(

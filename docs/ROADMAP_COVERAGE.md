@@ -26,6 +26,7 @@ Tracked per [PROGRAM.md](PROGRAM.md):
 | Analytic solvent (PCM/SwiG) nuclear gradients | 2–3 weeks | Cavity-area and switching-function derivatives (`docs/SOLVATION_AUDIT.md` section E2) |
 | Analytic DFT grid-weight (Becke) derivatives | 1–2 weeks | Eliminates `~7e-7 Eh/bohr` residual (`docs/DFT_GRID_RESPONSE.md`) |
 | Density-fitting nuclear gradients | 2–3 weeks | Design complete: [DF_GRADIENT_DESIGN.md](DF_GRADIENT_DESIGN.md) (4-stage plan; 2c/3c derivatives, no CPHF) |
+| Semi-numerical exchange (COSX / `sgx`) | 4.5–6.5 weeks | Design complete: [COSX_DESIGN.md](COSX_DESIGN.md) (4.5 weeks energy-only, +2 weeks gradients; PySCF `sgx` validation) |
 | XC evaluation speed optimization | 2–3 weeks | SIMD/batching overhaul for `xc_evaluation` and `gradient_xc` |
 | GPU acceleration (CUDA/ROCm/Vulkan) | 4–8 weeks | Optional backend; CPU stays reference |
 | Multi-node MPI parallelism | 4–6 weeks | Distributed ERI/DF and grid reductions |
