@@ -1,0 +1,10 @@
+{
+  "id": "ch3_wb97xd_631gd_psi4_total",
+  "property": "energy_ha",
+  "reference_value": -39.82003362794608,
+  "psi4_version": "1.11",
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 21,
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "c6a0f07ad68ce53bfd5088d52b58241451e1b78790c032972a8195b30a30de87"
+}

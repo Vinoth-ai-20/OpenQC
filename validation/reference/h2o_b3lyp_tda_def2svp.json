@@ -1,0 +1,23 @@
+{
+  "id": "h2o_b3lyp_tda_def2svp",
+  "property": "excitation_energies_ha",
+  "reference_value": [
+    0.2802835613242409,
+    0.35033889875305674,
+    0.3649873133308796,
+    0.4389599514641994,
+    0.5153260880610928
+  ],
+  "oscillator_strengths": [
+    0.01797985744481903,
+    1.0276205032672357e-28,
+    0.0854782260194113,
+    0.06963710108158773,
+    0.301063795016701
+  ],
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 24,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "c6a0f07ad68ce53bfd5088d52b58241451e1b78790c032972a8195b30a30de87"
+}

@@ -159,15 +159,12 @@ pub struct ParsedJobDeck {
 
 /// Central registry of methods and options that have not yet been validated against external references.
 pub const EXPERIMENTAL_METHODS: &[&str] = &[
-    "CCSD(T)",
-    "CASSCF",
     "SMD",
     "Anharmonic",
     "Raman",
     "IRC",
     "QST2/QST3",
     "ECP/GenECP",
-    "Excited states (CIS/TD-DFT)",
     "NBO-style population analysis",
 ];
 
@@ -175,14 +172,7 @@ pub const EXPERIMENTAL_METHODS: &[&str] = &[
 #[must_use]
 pub fn detect_experimental_features(deck: &ParsedJobDeck) -> Vec<&'static str> {
     let mut out = Vec::new();
-    match deck.method {
-        CalculationMethod::Ccsd { triples: true, .. } => out.push("CCSD(T)"),
-        CalculationMethod::Casscf { .. } => out.push("CASSCF"),
-        CalculationMethod::Cis { .. } | CalculationMethod::Tddft { .. } => {
-            out.push("Excited states (CIS/TD-DFT)")
-        }
-        _ => {}
-    }
+    let _ = &deck.method;
     if deck
         .pcm
         .as_ref()

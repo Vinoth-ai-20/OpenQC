@@ -24,6 +24,12 @@
 - Pure-Rust electronic structure engine: RHF, UHF, ROHF, Kohn-Sham DFT (SVWN5, PBE, BLYP, B3LYP, B3LYP5, PBE0, TPSS, M06-2X, wB97X-D), MP2, UMP2, CCSD, CIS, TD-DFT, C-PCM / IEF-PCM / COSMO, analytical gradients, trust-radius BFGS / ML-Kriging optimization, harmonic frequencies, and optional CUDA FP64 DGEMM acceleration.
 - Streaming `.log` writer, atomic `.fchk` / `.ochk` checkpoints, non-blocking JSON-RPC 2.0 daemon, OS signal cancellation, hardware execution telemetry, and experimental-method containment banners.
 
+## [0.2.68] - 2026-12-31
+
+### Changed
+
+- Validate 17/19 M4 rows (CIS/TDA/TD 10/10, CCSD(T) 2/2, CASSCF 2/2, Opt 2/3, Thermo 1/1); triage remaining 5 M4/Psi4 rows
+
 ## [0.2.67] - 2026-12-31
 
 ### Changed

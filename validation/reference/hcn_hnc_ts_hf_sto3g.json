@@ -1,0 +1,18 @@
+{
+  "id": "hcn_hnc_ts_hf_sto3g",
+  "property": "ts_imag_freq_cm1",
+  "reference_value": 0.019021757077470766,
+  "thermal_energy_ha": -91.65369332867412,
+  "entropy_ha_per_k": 7.629968610228905e-05,
+  "freq_wavenumber_cm1": [
+    917.8357301677007,
+    917.835730167709,
+    2543.485679964451,
+    3970.4290951964786
+  ],
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 11,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "c6a0f07ad68ce53bfd5088d52b58241451e1b78790c032972a8195b30a30de87"
+}

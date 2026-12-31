@@ -919,10 +919,13 @@ def main(argv: list[str] | None = None) -> int:
                 "dft_pruning_scheme": "none",
             })
             e_tot = float(psi4.energy("wb97x-d"))
+            e_disp = float(psi4.variable("DISPERSION CORRECTION ENERGY"))
             payload = {
                 "id": rid,
                 "property": prop,
                 "reference_value": e_tot,
+                "psi4_dispersion_energy_ha": e_disp,
+                "psi4_xc_only_energy_ha": e_tot - e_disp,
                 "psi4_version": psi4_ver,
                 "pyscf_version": pyscf.__version__,
                 "pyscf_nao": int(pmol.nao),

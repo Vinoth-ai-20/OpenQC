@@ -248,7 +248,9 @@ fn build_gjf(row: &MatrixRow, mol: &MoleculeDef) -> String {
     };
     let job_kw = match row.property.as_str() {
         "gradient_max_ha_bohr" | "dispersion_grad_max_ha_bohr" => " Force",
-        "freq_cm1" => " Freq",
+        "freq_cm1" | "zpe_ha" => " Freq",
+        "opt_energy_ha" => " Opt",
+        "ts_imag_freq_cm1" => " Opt=TS",
         "nmr_iso_ppm" => " NMR",
         _ => "",
     };
@@ -287,9 +289,17 @@ fn build_gjf(row: &MatrixRow, mol: &MoleculeDef) -> String {
         "RI-MP2" => " RI-MP2",
         _ => "",
     };
+    let (method_tok, td_kw) = match row.method.as_str() {
+        "CIS" => ("RHF", " CIS=(NStates=5)"),
+        "B3LYP TDA" => ("B3LYP", " TDA=(NStates=5)"),
+        "B3LYP TD" => ("B3LYP", " TD=(NStates=5)"),
+        "PBE0 TDA" => ("PBE0", " TDA=(NStates=5)"),
+        "PBE0 TD" => ("PBE0", " TD=(NStates=5)"),
+        other => (other, ""),
+    };
     let mut gjf = format!(
-        "#P {}/{}{job_kw}{grid_kw}{disp_kw}{scrf_kw}{df_kw} {conv}\n\n{}\n\n{} {}\n",
-        row.method, row.basis, row.id, mol.charge, mol.multiplicity
+        "#P {method_tok}/{}{job_kw}{td_kw}{grid_kw}{disp_kw}{scrf_kw}{df_kw} {conv}\n\n{}\n\n{} {}\n",
+        row.basis, row.id, mol.charge, mol.multiplicity
     );
     for (sym, x, y, z) in &mol.atoms {
         let _ = writeln!(gjf, "{sym} {x:.12} {y:.12} {z:.12}");
@@ -501,6 +511,79 @@ pub fn compare_property(
                 .fold(0.0_f64, f64::max);
             Ok((max_d, format!("{r_vec:.2?}"), format!("{a_vec:.2?}")))
         }
+        "opt_energy_ha" => {
+            let r = ref_val
+                .as_f64()
+                .ok_or_else(|| "non-numeric reference opt_energy_ha".to_string())?;
+            if !r.is_finite() || !total_energy_ha.is_finite() {
+                return Err("non-finite opt_energy_ha".to_string());
+            }
+            Ok((
+                (total_energy_ha - r).abs(),
+                format!("{r:.10}"),
+                format!("{total_energy_ha:.10}"),
+            ))
+        }
+        "zpe_ha" => {
+            let r = ref_val
+                .as_f64()
+                .ok_or_else(|| "non-numeric reference zpe_ha".to_string())?;
+            let a = json_payload
+                .get("thermochemistry")
+                .and_then(|t| t.get("zero_point_energy_ha"))
+                .and_then(serde_json::Value::as_f64)
+                .ok_or_else(|| {
+                    "missing OpenQC thermochemistry.zero_point_energy_ha".to_string()
+                })?;
+            if !r.is_finite() || !a.is_finite() {
+                return Err("non-finite zpe_ha".to_string());
+            }
+            Ok(((a - r).abs(), format!("{r:.8}"), format!("{a:.8}")))
+        }
+        "excitation_energies_ha" => {
+            let r_arr = ref_val
+                .as_array()
+                .ok_or_else(|| "missing reference excitation_energies_ha array".to_string())?;
+            if r_arr.is_empty() {
+                return Err("empty reference excitation_energies_ha array".to_string());
+            }
+            let states = json_payload
+                .get("tddft")
+                .or_else(|| json_payload.get("cis"))
+                .and_then(|x| x.get("states"))
+                .and_then(serde_json::Value::as_array)
+                .ok_or_else(|| "missing OpenQC cis/tddft.states array".to_string())?;
+            if states.len() < r_arr.len() {
+                return Err(format!(
+                    "excited-state count mismatch: OpenQC {} < reference {}",
+                    states.len(),
+                    r_arr.len()
+                ));
+            }
+            let mut max_d = 0.0_f64;
+            let mut r_vec = Vec::with_capacity(r_arr.len());
+            let mut a_vec = Vec::with_capacity(r_arr.len());
+            for (i, rv) in r_arr.iter().enumerate() {
+                let r = rv
+                    .as_f64()
+                    .ok_or_else(|| format!("non-numeric reference excitation[{i}]"))?;
+                let a = states[i]
+                    .get("excitation_energy_ha")
+                    .and_then(serde_json::Value::as_f64)
+                    .ok_or_else(|| format!("missing OpenQC states[{i}].excitation_energy_ha"))?;
+                if !r.is_finite() || !a.is_finite() {
+                    return Err(format!("non-finite excitation[{i}]"));
+                }
+                r_vec.push(r);
+                a_vec.push(a);
+                max_d = max_d.max((a - r).abs());
+            }
+            Ok((max_d, format!("{r_vec:.6?}"), format!("{a_vec:.6?}")))
+        }
+        "ts_imag_freq_cm1" => Err(
+            "reference hcn_hnc_ts_hf_sto3g.json was generated at the HCN minimum (no imaginary mode); regenerate at OpenQC TS geometry"
+                .to_string(),
+        ),
         "nmr_iso_ppm" => {
             let r_arr = ref_val
                 .as_array()

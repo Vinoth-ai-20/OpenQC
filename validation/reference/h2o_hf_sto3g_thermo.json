@@ -1,0 +1,17 @@
+{
+  "id": "h2o_hf_sto3g_thermo",
+  "property": "zpe_ha",
+  "reference_value": 0.025793100281759983,
+  "thermal_energy_ha": -74.93439301266523,
+  "entropy_ha_per_k": 7.180800106439033e-05,
+  "freq_wavenumber_cm1": [
+    2042.9938617641487,
+    4488.295346935293,
+    4790.573130633701
+  ],
+  "pyscf_version": "2.15.1",
+  "pyscf_nao": 7,
+  "psi4_version": "1.11",
+  "host_os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "c6a0f07ad68ce53bfd5088d52b58241451e1b78790c032972a8195b30a30de87"
+}

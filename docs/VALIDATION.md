@@ -2,7 +2,7 @@
 
 ## Validation Matrix
 
-All 205 rows are defined in `validation/matrix.toml` and compared against external reference JSONs in `validation/reference/*.json` by `crates/validation-runner` (`183/183` existing rows validated against PySCF `2.15.1` / `pyscf-properties 0.1.0` / `dftd3-python` `1.7.0` / `dftd4-python` `4.3.1`, including all `68/68` core/basis/`f`-function/ECP rows, all `10/10` solvation rows, all `16/16` D3 rows, all `7/7` D4 rows, all `12/12` runtime `libxc` rows, all `6/6` DF rows, all `28/28` HF GIAO NMR rows, and all `34/34` closed-shell DFT GIAO NMR rows; `22` new M4 + Psi4 `wB97X-D` rows are `pending_ref`).
+All 205 rows are defined in `validation/matrix.toml` and compared against external reference JSONs in `validation/reference/*.json` by `crates/validation-runner` (`200/205` validated against PySCF `2.15.1` / `pyscf-properties 0.1.0` / `dftd3-python` `1.7.0` / `dftd4-python` `4.3.1` / `geomeTRIC`, including `10/10` singlet `CIS`/`TDA`/`TDDFT`, `2/2` `CCSD(T)`, `2/2` `CASSCF`, `2/3` `Opt` vs `geomeTRIC`, and `1/1` RRHO `ZPE`; `5` rows are `known_mismatch` pending regeneration or triage: `c2h6_hf_sto3g_opt_geom`, `hcn_hnc_ts_hf_sto3g`, and the 3 Psi4 `wB97X-D` total-energy rows).
 
 ```bash
 cargo test --release --locked -p validation-runner
@@ -23,7 +23,7 @@ Reference files are generated exclusively by `.github/workflows/regenerate-valid
 
 ## Current `EXPERIMENTAL_METHODS`
 
-- `CCSD(T)`, `CASSCF`, `SMD`, `Anharmonic`, `Raman`, `IRC`, `QST2/QST3`, `ECP/GenECP`, `Excited states (CIS/TD-DFT)`, `NBO-style`, and `wB97X-D` (exchange-correlation part only; dispersion term NOT included).
+- `SMD`, `Anharmonic`, `Raman`, `IRC`, `QST2/QST3`, `ECP/GenECP`, `NBO-style`, and `wB97X-D` (exchange-correlation part only by default; dispersion term behind `OPENQC_WB97XD_DISP=1` until Psi4 total-energy rows pass).
 
 ## Empirical Dispersion Validation Scope
 
