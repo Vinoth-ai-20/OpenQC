@@ -4,7 +4,7 @@
 
 # OpenQC
 
-**Independent, Open-Source, Pure-Rust Quantum Chemistry Computational Engine (`v<!-- version -->0.2.68<!-- /version -->`, `MIT OR Apache-2.0`)**
+**Independent, Open-Source, Pure-Rust Quantum Chemistry Computational Engine (`v<!-- version -->0.2.69<!-- /version -->`, `MIT OR Apache-2.0`)**
 
 | Component | Icon |
 |---|---|
@@ -76,37 +76,37 @@ cargo test --workspace --locked
 <!-- VALIDATION_TABLE_START -->
 | Feature / Method | Tested Molecule, Basis & Quantity | `\|diff\|` | Tol | Status | Test / Source |
 |---|---|---|---|---|---|
-| `RHF` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.563e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_631gd`) |
-| `RHF` | `benzene` / `STO-3G` (`cartesian`) `energy_ha` | `6.338e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`benzene_rhf_sto3g`) |
-| `UHF` | `ch3` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.208e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`ch3_uhf_631gd`) |
-| `ROHF` | `ch3` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.421e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`ch3_rohf_631gd`) |
+| `RHF` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.592e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_631gd`) |
+| `RHF` | `benzene` / `STO-3G` (`cartesian`) `energy_ha` | `6.906e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`benzene_rhf_sto3g`) |
+| `UHF` | `ch3` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.180e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`ch3_uhf_631gd`) |
+| `ROHF` | `ch3` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.400e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`ch3_rohf_631gd`) |
 | `RHF` | `oh_minus` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.421e-13` | `1.0e-6` | `validated` | `validation/matrix.toml` (`oh_minus_rhf_631gd`) |
-| `RHF` | `h2o` / `6-31+G(d)` (`cartesian`) `energy_ha` | `1.336e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_631plusgd`) |
-| `RHF` | `co` / `def2-SVP` (`spherical`) `energy_ha` | `4.377e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`co_rhf_def2svp`) |
-| `B3LYP (coarse same-grid control)` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `7.390e-13` | `1.0e-8` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_631gd_coarse_grid`) |
-| `B3LYP` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.009e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_631gd_same_grid`) |
-| `PBE` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.791e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_pbe_631gd_same_grid`) |
+| `RHF` | `h2o` / `6-31+G(d)` (`cartesian`) `energy_ha` | `1.393e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_631plusgd`) |
+| `RHF` | `co` / `def2-SVP` (`spherical`) `energy_ha` | `4.491e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`co_rhf_def2svp`) |
+| `B3LYP (coarse same-grid control)` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `7.105e-13` | `1.0e-8` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_631gd_coarse_grid`) |
+| `B3LYP` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `9.948e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_631gd_same_grid`) |
+| `PBE` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.876e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_pbe_631gd_same_grid`) |
 | `BLYP` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `2.245e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_blyp_631gd_same_grid`) |
-| `PBE0` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `2.842e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_pbe0_631gd_same_grid`) |
-| `SVWN5` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.819e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_svwn5_631gd_same_grid`) |
-| `TPSS` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `4.032e-11` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_tpss_631gd_same_grid`) |
-| `M06-2X` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `9.095e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_m062x_631gd_same_grid`) |
-| `wB97X-D` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.137e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_wb97xd_631gd_same_grid`) |
-| `B3LYP` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `8.811e-13` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_631gd_conv_grid`) |
-| `PBE` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.947e-12` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_pbe_631gd_conv_grid`) |
-| `BLYP` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `2.260e-12` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_blyp_631gd_conv_grid`) |
-| `PBE0` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.563e-13` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_pbe0_631gd_conv_grid`) |
-| `SVWN5` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.791e-12` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_svwn5_631gd_conv_grid`) |
+| `PBE0` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `2.132e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_pbe0_631gd_same_grid`) |
+| `SVWN5` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.876e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_svwn5_631gd_same_grid`) |
+| `TPSS` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `4.046e-11` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_tpss_631gd_same_grid`) |
+| `M06-2X` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `8.811e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_m062x_631gd_same_grid`) |
+| `wB97X-D` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.421e-14` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_wb97xd_631gd_same_grid`) |
+| `B3LYP` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `8.384e-13` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_631gd_conv_grid`) |
+| `PBE` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.918e-12` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_pbe_631gd_conv_grid`) |
+| `BLYP` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `2.160e-12` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_blyp_631gd_conv_grid`) |
+| `PBE0` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.990e-13` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_pbe0_631gd_conv_grid`) |
+| `SVWN5` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.734e-12` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_svwn5_631gd_conv_grid`) |
 | `TPSS` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `4.043e-11` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_tpss_631gd_conv_grid`) |
-| `M06-2X` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `5.542e-13` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_m062x_631gd_conv_grid`) |
-| `wB97X-D` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `5.684e-14` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_wb97xd_631gd_conv_grid`) |
-| `UB3LYP` | `ch3` / `6-31G(d)` (`cartesian`) `energy_ha` | `3.126e-13` | `1.0e-5` | `validated` | `validation/matrix.toml` (`ch3_ub3lyp_631gd_conv_grid`) |
+| `M06-2X` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `5.826e-13` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_m062x_631gd_conv_grid`) |
+| `wB97X-D` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.421e-14` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_wb97xd_631gd_conv_grid`) |
+| `UB3LYP` | `ch3` / `6-31G(d)` (`cartesian`) `energy_ha` | `3.482e-13` | `1.0e-5` | `validated` | `validation/matrix.toml` (`ch3_ub3lyp_631gd_conv_grid`) |
 | `Force` | `h2o` / `6-31G(d)` (`cartesian`) `gradient_max_ha_bohr` | `1.168e-9` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_rhf_631gd_grad`) |
 | `Force` | `h2o` / `6-31G(d)` (`cartesian`) `gradient_max_ha_bohr` | `3.394e-10` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_631gd_grad`) |
 | `Dipole` | `h2o` / `6-31G(d)` (`cartesian`) `dipole_au` | `3.316e-8` | `1.0e-4` | `validated` | `validation/matrix.toml` (`h2o_rhf_631gd_dipole`) |
 | `Dipole` | `h2o` / `6-31G(d)` (`cartesian`) `dipole_au` | `7.191e-8` | `1.0e-4` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_631gd_dipole`) |
 | `Freq` | `h2o_opt_pyscf` / `STO-3G` (`cartesian`) `freq_cm1` | `5.297e-2` | `1.0e0` | `validated` | `validation/matrix.toml` (`h2o_rhf_sto3g_freq`) |
-| `MP2` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `8.833e-11` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_mp2_631gd`) |
+| `MP2` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `8.849e-11` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_mp2_631gd`) |
 | `UMP2` | `ch3` / `STO-3G` (`cartesian`) `energy_ha` | `2.522e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`ch3_ump2_sto3g`) |
 | `CCSD` | `h2o` / `STO-3G` (`cartesian`) `energy_ha` | `3.861e-10` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_ccsd_sto3g`) |
 | `ECP/GenECP` | `hi` / `LANL2DZ` (`cartesian`) `energy_ha` | `3.375e-14` | `1.0e-5` | `validated` | `validation/matrix.toml` (`hi_rhf_lanl2dz`) |
@@ -116,20 +116,20 @@ cargo test --workspace --locked
 | `ECP/GenECP (I atom ablation: local)` | `i_atom` / `LANL2DZ` (`cartesian`) `ecp_diag` | `1.457e-13` | `1.0e-8` | `validated` | `validation/matrix.toml` (`ecp_diag_i_lanl2dz_local`) |
 | `ECP/GenECP (I atom ablation: local+s)` | `i_atom` / `LANL2DZ` (`cartesian`) `ecp_diag` | `2.016e-13` | `1.0e-8` | `validated` | `validation/matrix.toml` (`ecp_diag_i_lanl2dz_local_s`) |
 | `ECP/GenECP (I atom ablation: local+s+p)` | `i_atom` / `LANL2DZ` (`cartesian`) `ecp_diag` | `2.016e-13` | `1.0e-8` | `validated` | `validation/matrix.toml` (`ecp_diag_i_lanl2dz_local_sp`) |
-| `RHF` | `h2o` / `6-31+G(d,p)` (`cartesian`) `energy_ha` | `2.046e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_631pgdp`) |
-| `B3LYP` | `h2o` / `6-31+G(d,p)` (`cartesian`) `energy_ha` | `9.095e-13` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_631pgdp_same_grid`) |
-| `RHF` | `h2o` / `6-31++G(d,p)` (`cartesian`) `energy_ha` | `1.450e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_631ppgdp`) |
-| `RHF` | `h2o` / `6-311+G(d,p)` (`spherical`) `energy_ha` | `1.634e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_6311pgdp`) |
-| `RHF` | `h2o` / `6-311++G(d,p)` (`spherical`) `energy_ha` | `2.061e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_6311ppgdp`) |
-| `B3LYP` | `h2o` / `6-311++G(d,p)` (`spherical`) `energy_ha` | `6.253e-13` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_6311ppgdp_same_grid`) |
-| `RHF` | `h2o` / `6-311G(2df,2pd)` (`spherical`) `energy_ha` | `2.942e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_6311g_2df_2pd`) |
-| `RHF` | `h2o` / `def2-SVPD` (`spherical`) `energy_ha` | `2.231e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_def2svpd`) |
-| `B3LYP` | `h2o` / `def2-SVPD` (`spherical`) `energy_ha` | `1.208e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_def2svpd_same_grid`) |
-| `RHF` | `h2o` / `def2-TZVP` (`spherical`) `energy_ha` | `2.203e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_def2tzvp`) |
-| `RHF` | `h2o` / `cc-pVTZ` (`spherical`) `energy_ha` | `2.728e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_ccpvtz`) |
+| `RHF` | `h2o` / `6-31+G(d,p)` (`cartesian`) `energy_ha` | `1.961e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_631pgdp`) |
+| `B3LYP` | `h2o` / `6-31+G(d,p)` (`cartesian`) `energy_ha` | `8.242e-13` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_631pgdp_same_grid`) |
+| `RHF` | `h2o` / `6-31++G(d,p)` (`cartesian`) `energy_ha` | `1.307e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_631ppgdp`) |
+| `RHF` | `h2o` / `6-311+G(d,p)` (`spherical`) `energy_ha` | `1.734e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_6311pgdp`) |
+| `RHF` | `h2o` / `6-311++G(d,p)` (`spherical`) `energy_ha` | `1.904e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_6311ppgdp`) |
+| `B3LYP` | `h2o` / `6-311++G(d,p)` (`spherical`) `energy_ha` | `5.116e-13` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_6311ppgdp_same_grid`) |
+| `RHF` | `h2o` / `6-311G(2df,2pd)` (`spherical`) `energy_ha` | `2.828e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_6311g_2df_2pd`) |
+| `RHF` | `h2o` / `def2-SVPD` (`spherical`) `energy_ha` | `2.075e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_def2svpd`) |
+| `B3LYP` | `h2o` / `def2-SVPD` (`spherical`) `energy_ha` | `1.151e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_def2svpd_same_grid`) |
+| `RHF` | `h2o` / `def2-TZVP` (`spherical`) `energy_ha` | `2.117e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_def2tzvp`) |
+| `RHF` | `h2o` / `cc-pVTZ` (`spherical`) `energy_ha` | `2.970e-12` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_rhf_ccpvtz`) |
 | `D3BJ` | `h2o` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `0.000e0` | `1.0e-9` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_d3bj_disp`) |
 | `D3BJ` | `benzene` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `0.000e0` | `1.0e-9` | `validated` | `validation/matrix.toml` (`benzene_b3lyp_d3bj_disp`) |
-| `D3BJ` | `glycine` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `0.000e0` | `1.0e-9` | `validated` | `validation/matrix.toml` (`glycine_b3lyp_d3bj_disp`) |
+| `D3BJ` | `glycine` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `1.735e-18` | `1.0e-9` | `validated` | `validation/matrix.toml` (`glycine_b3lyp_d3bj_disp`) |
 | `D3BJ` | `h2s` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `0.000e0` | `1.0e-9` | `validated` | `validation/matrix.toml` (`h2s_b3lyp_d3bj_disp`) |
 | `D3BJ` | `co2` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `0.000e0` | `1.0e-9` | `validated` | `validation/matrix.toml` (`co2_b3lyp_d3bj_disp`) |
 | `D3BJ` | `h2o` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `0.000e0` | `1.0e-9` | `validated` | `validation/matrix.toml` (`h2o_pbe_d3bj_disp`) |
@@ -140,7 +140,7 @@ cargo test --workspace --locked
 | `D3ZERO` | `h2o` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `0.000e0` | `1.0e-9` | `validated` | `validation/matrix.toml` (`h2o_pbe0_d3zero_disp`) |
 | `D3BJ_ATM` | `benzene` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `0.000e0` | `1.0e-9` | `validated` | `validation/matrix.toml` (`benzene_b3lyp_d3bj_atm_disp`) |
 | `D3BJ` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `1.265e-12` | `1.0e-8` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_d3bj_tot`) |
-| `D3BJ` | `h2o` / `6-31G(d)` (`cartesian`) `dispersion_grad_max_ha_bohr` | `3.609e-15` | `1.0e-9` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_d3bj_disp_grad`) |
+| `D3BJ` | `h2o` / `6-31G(d)` (`cartesian`) `dispersion_grad_max_ha_bohr` | `8.105e-15` | `1.0e-9` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_d3bj_disp_grad`) |
 | `CPCM` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `2.288e-5` | `3.0e-4` | `validated` | `validation/matrix.toml` (`h2o_rhf_631gd_cpcm_water`) |
 | `IEFPCM` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `2.283e-5` | `3.0e-4` | `validated` | `validation/matrix.toml` (`h2o_rhf_631gd_iefpcm_water`) |
 | `COSMO` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `2.271e-5` | `3.0e-4` | `validated` | `validation/matrix.toml` (`h2o_rhf_631gd_cosmo_water`) |
@@ -154,7 +154,7 @@ cargo test --workspace --locked
 | `HF GIAO NMR` | `h2o` / `6-31G(d)` (`cartesian`) `nmr_iso_ppm` | `5.308e-6` | `5.0e-2` | `validated` | `validation/matrix.toml` (`h2o_rhf_631gd_nmr`) |
 | `HF GIAO NMR` | `h2o` / `def2-SVP` (`spherical`) `nmr_iso_ppm` | `6.203e-6` | `5.0e-2` | `validated` | `validation/matrix.toml` (`h2o_rhf_def2svp_nmr`) |
 | `HF GIAO NMR` | `h2o` / `def2-TZVP` (`spherical`) `nmr_iso_ppm` | `7.269e-7` | `5.0e-2` | `validated` | `validation/matrix.toml` (`h2o_rhf_def2tzvp_nmr`) |
-| `HF GIAO NMR` | `h2o` / `cc-pVTZ` (`spherical`) `nmr_iso_ppm` | `9.231e-8` | `5.0e-2` | `validated` | `validation/matrix.toml` (`h2o_rhf_ccpvtz_nmr`) |
+| `HF GIAO NMR` | `h2o` / `cc-pVTZ` (`spherical`) `nmr_iso_ppm` | `9.232e-8` | `5.0e-2` | `validated` | `validation/matrix.toml` (`h2o_rhf_ccpvtz_nmr`) |
 | `HF GIAO NMR` | `ch4` / `6-31G(d)` (`cartesian`) `nmr_iso_ppm` | `1.156e-7` | `5.0e-2` | `validated` | `validation/matrix.toml` (`ch4_rhf_631gd_nmr`) |
 | `HF GIAO NMR` | `ch4` / `def2-SVP` (`spherical`) `nmr_iso_ppm` | `7.606e-7` | `5.0e-2` | `validated` | `validation/matrix.toml` (`ch4_rhf_def2svp_nmr`) |
 | `HF GIAO NMR` | `ch4` / `def2-TZVP` (`spherical`) `nmr_iso_ppm` | `1.729e-7` | `5.0e-2` | `validated` | `validation/matrix.toml` (`ch4_rhf_def2tzvp_nmr`) |
@@ -197,28 +197,28 @@ cargo test --workspace --locked
 | `DFT GIAO NMR` | `ch4` / `def2-SVP` (`spherical`) `nmr_iso_ppm` | `4.127e-7` | `5.0e-2` | `validated` | `validation/matrix.toml` (`ch4_blyp_def2svp_nmr`) |
 | `DFT GIAO NMR` | `h2o` / `def2-SVP` (`spherical`) `nmr_iso_ppm` | `1.479e-6` | `5.0e-2` | `validated` | `validation/matrix.toml` (`h2o_pbe0_def2svp_nmr`) |
 | `DFT GIAO NMR` | `ch4` / `def2-SVP` (`spherical`) `nmr_iso_ppm` | `1.070e-6` | `5.0e-2` | `validated` | `validation/matrix.toml` (`ch4_pbe0_def2svp_nmr`) |
-| `RI-JK` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `3.695e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_rhf_def2svp_rijk`) |
-| `RI-J` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `8.114e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_pbe_def2svp_rij`) |
-| `RI-JK` | `h2o` / `def2-TZVP` (`spherical`) `energy_ha` | `5.656e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_def2tzvp_rijk`) |
-| `RI-MP2` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `7.712e-11` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_mp2_def2svp_rimp2`) |
-| `libxc` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `1.421e-14` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_scan_def2svp`) |
-| `libxc` | `ch3` / `def2-SVP` (`spherical`) `energy_ha` | `1.393e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`ch3_scan_def2svp`) |
-| `libxc` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `8.384e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_r2scan_def2svp`) |
-| `libxc` | `ch3` / `def2-SVP` (`spherical`) `energy_ha` | `4.974e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`ch3_r2scan_def2svp`) |
-| `libxc` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `7.532e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_cam_b3lyp_def2svp`) |
-| `libxc` | `ch3` / `def2-SVP` (`spherical`) `energy_ha` | `1.144e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`ch3_cam_b3lyp_def2svp`) |
-| `libxc` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `7.674e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_wb97x_def2svp`) |
-| `libxc` | `ch3` / `def2-SVP` (`spherical`) `energy_ha` | `7.176e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`ch3_wb97x_def2svp`) |
-| `libxc` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `1.890e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_revpbe_def2svp`) |
-| `libxc` | `ch3` / `def2-SVP` (`spherical`) `energy_ha` | `2.444e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`ch3_revpbe_def2svp`) |
-| `libxc` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `5.826e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_m06l_def2svp`) |
-| `libxc` | `ch3` / `def2-SVP` (`spherical`) `energy_ha` | `8.242e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`ch3_m06l_def2svp`) |
+| `RI-JK` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `3.823e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_rhf_def2svp_rijk`) |
+| `RI-J` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `8.129e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_pbe_def2svp_rij`) |
+| `RI-JK` | `h2o` / `def2-TZVP` (`spherical`) `energy_ha` | `5.755e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_def2tzvp_rijk`) |
+| `RI-MP2` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `7.718e-11` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_mp2_def2svp_rimp2`) |
+| `libxc` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `5.684e-14` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_scan_def2svp`) |
+| `libxc` | `ch3` / `def2-SVP` (`spherical`) `energy_ha` | `1.371e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`ch3_scan_def2svp`) |
+| `libxc` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `8.953e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_r2scan_def2svp`) |
+| `libxc` | `ch3` / `def2-SVP` (`spherical`) `energy_ha` | `5.045e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`ch3_r2scan_def2svp`) |
+| `libxc` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `7.248e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_cam_b3lyp_def2svp`) |
+| `libxc` | `ch3` / `def2-SVP` (`spherical`) `energy_ha` | `1.130e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`ch3_cam_b3lyp_def2svp`) |
+| `libxc` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `8.100e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_wb97x_def2svp`) |
+| `libxc` | `ch3` / `def2-SVP` (`spherical`) `energy_ha` | `6.963e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`ch3_wb97x_def2svp`) |
+| `libxc` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `1.918e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_revpbe_def2svp`) |
+| `libxc` | `ch3` / `def2-SVP` (`spherical`) `energy_ha` | `2.437e-12` | `1.0e-7` | `validated` | `validation/matrix.toml` (`ch3_revpbe_def2svp`) |
+| `libxc` | `h2o` / `def2-SVP` (`spherical`) `energy_ha` | `5.542e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`h2o_m06l_def2svp`) |
+| `libxc` | `ch3` / `def2-SVP` (`spherical`) `energy_ha` | `8.455e-13` | `1.0e-7` | `validated` | `validation/matrix.toml` (`ch3_m06l_def2svp`) |
 | `D4` | `h2o` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `2.168e-19` | `1.0e-9` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_d4_disp`) |
 | `D4` | `benzene` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `0.000e0` | `1.0e-9` | `validated` | `validation/matrix.toml` (`benzene_b3lyp_d4_disp`) |
 | `D4` | `h2o` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `1.084e-19` | `1.0e-9` | `validated` | `validation/matrix.toml` (`h2o_pbe_d4_disp`) |
 | `D4` | `h2o` / `def2-SVP` (`spherical`) `dispersion_ha` | `3.388e-20` | `1.0e-9` | `validated` | `validation/matrix.toml` (`h2o_r2scan_d4_disp`) |
 | `D4_2B` | `h2o` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `1.626e-19` | `1.0e-9` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_d4_2b_disp`) |
-| `D4` | `h2o` / `6-31G(d)` (`cartesian`) `dispersion_grad_max_ha_bohr` | `6.384e-15` | `1.0e-9` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_d4_disp_grad`) |
+| `D4` | `h2o` / `6-31G(d)` (`cartesian`) `dispersion_grad_max_ha_bohr` | `5.051e-15` | `1.0e-9` | `validated` | `validation/matrix.toml` (`h2o_b3lyp_d4_disp_grad`) |
 | `D4` | `oh_minus` / `6-31G(d)` (`cartesian`) `dispersion_ha` | `1.355e-19` | `1.0e-9` | `validated` | `validation/matrix.toml` (`oh_minus_pbe_d4_disp`) |
 | `CIS` | `h2o` / `def2-SVP` (`spherical`) `excitation_energies_ha` | `5.561e-9` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_cis_def2svp`) |
 | `CIS` | `ch2o` / `def2-SVP` (`spherical`) `excitation_energies_ha` | `6.533e-9` | `1.0e-6` | `validated` | `validation/matrix.toml` (`ch2o_cis_def2svp`) |
@@ -232,10 +232,13 @@ cargo test --workspace --locked
 | `TD-DFT` | `ch2o` / `def2-SVP` (`spherical`) `excitation_energies_ha` | `4.740e-9` | `1.0e-6` | `validated` | `validation/matrix.toml` (`ch2o_pbe0_td_def2svp`) |
 | `Opt` | `h2o` / `STO-3G` (`cartesian`) `opt_energy_ha` | `5.370e-9` | `1.0e-6` | `validated` | `validation/matrix.toml` (`h2o_hf_sto3g_opt_geom`) |
 | `Opt` | `ch2o` / `STO-3G` (`cartesian`) `opt_energy_ha` | `3.891e-9` | `1.0e-6` | `validated` | `validation/matrix.toml` (`ch2o_hf_sto3g_opt_geom`) |
-| `Opt` | `c2h6` / `STO-3G` (`cartesian`) `opt_energy_ha` | `3.998e-6` | `1.0e-6` | `known_mismatch` | `validation/matrix.toml` (`c2h6_hf_sto3g_opt_geom`) |
+| `Opt=Tight` | `c2h6` / `STO-3G` (`cartesian`) `opt_energy_ha` | `1.884e-8` | `1.0e-7` | `pending_ref` | `validation/matrix.toml` (`c2h6_hf_sto3g_opt_geom`) |
 | `Freq` | `h2o` / `STO-3G` (`cartesian`) `zpe_ha` | `8.833e-8` | `1.0e-5` | `validated` | `validation/matrix.toml` (`h2o_hf_sto3g_thermo`) |
 | `wB97X-D` | `h2o` / `6-31G(d)` (`cartesian`) `energy_ha` | `2.682e-5` | `1.0e-8` | `known_mismatch` | `validation/matrix.toml` (`h2o_wb97xd_631gd_psi4_total`) |
 | `wB97X-D` | `ch3` / `6-31G(d)` (`cartesian`) `energy_ha` | `2.586e-4` | `1.0e-8` | `known_mismatch` | `validation/matrix.toml` (`ch3_wb97xd_631gd_psi4_total`) |
+| `wB97X-D` | `h2o` / `6-31G(d)` (`cartesian`) `wb97xd_dispersion_ha` | `-` | `1.0e-9` | `pending_ref` | `validation/matrix.toml` (`h2o_wb97xd_631gd_psi4_disp`) |
+| `wB97X-D` | `ch3` / `6-31G(d)` (`cartesian`) `wb97xd_dispersion_ha` | `-` | `1.0e-9` | `pending_ref` | `validation/matrix.toml` (`ch3_wb97xd_631gd_psi4_disp`) |
+| `wB97X-D` | `glycine` / `6-31G(d)` (`cartesian`) `wb97xd_dispersion_ha` | `-` | `1.0e-9` | `pending_ref` | `validation/matrix.toml` (`glycine_wb97xd_631gd_psi4_disp`) |
 <!-- VALIDATION_TABLE_END -->
 
 > **ECP/GenECP Scope (`EXPERIMENTAL_METHODS`):** `ECP/GenECP` remains in `EXPERIMENTAL_METHODS`. **Validated:** single-point energies and one- and two-center 1e/ECP integrals with `LANL2DZ` on `I` and `HI` (`s` and `p` valence only, agreeing with PySCF to `1.83e-13`–`4.24e-11 Eh`). **Not yet validated:** `d` or `f` valence functions, spherical `d` handling, other ECP families, and molecules with several heavy atoms. **Unsupported:** ECP gradients, `Opt`, `Freq`, and `IRC` (return `UnsupportedFeature` because ECP nuclear derivatives are not wired into gradients/Hessians).

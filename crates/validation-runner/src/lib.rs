@@ -61,6 +61,10 @@ struct ReferenceJson {
     pub eigenvalues_ppm: Option<Vec<[f64; 3]>>,
     #[serde(default)]
     pub optimized_molecule: Option<OptimizedMolJson>,
+    #[serde(default)]
+    pub freq_wavenumber_cm1: Option<Vec<f64>>,
+    #[serde(default)]
+    pub n_imag: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -249,7 +253,13 @@ fn build_gjf(row: &MatrixRow, mol: &MoleculeDef) -> String {
     let job_kw = match row.property.as_str() {
         "gradient_max_ha_bohr" | "dispersion_grad_max_ha_bohr" => " Force",
         "freq_cm1" | "zpe_ha" => " Freq",
-        "opt_energy_ha" => " Opt",
+        "opt_energy_ha" => {
+            if row.feature == "Opt=Tight" {
+                " Opt=Tight"
+            } else {
+                " Opt"
+            }
+        }
         "ts_imag_freq_cm1" => " Opt=TS",
         "nmr_iso_ppm" => " NMR",
         _ => "",
@@ -532,9 +542,7 @@ pub fn compare_property(
                 .get("thermochemistry")
                 .and_then(|t| t.get("zero_point_energy_ha"))
                 .and_then(serde_json::Value::as_f64)
-                .ok_or_else(|| {
-                    "missing OpenQC thermochemistry.zero_point_energy_ha".to_string()
-                })?;
+                .ok_or_else(|| "missing OpenQC thermochemistry.zero_point_energy_ha".to_string())?;
             if !r.is_finite() || !a.is_finite() {
                 return Err("non-finite zpe_ha".to_string());
             }
@@ -580,10 +588,54 @@ pub fn compare_property(
             }
             Ok((max_d, format!("{r_vec:.6?}"), format!("{a_vec:.6?}")))
         }
-        "ts_imag_freq_cm1" => Err(
-            "reference hcn_hnc_ts_hf_sto3g.json was generated at the HCN minimum (no imaginary mode); regenerate at OpenQC TS geometry"
-                .to_string(),
-        ),
+        "wb97xd_dispersion_ha" => {
+            let r = ref_val
+                .as_f64()
+                .ok_or_else(|| "non-numeric reference wb97xd_dispersion_ha".to_string())?;
+            let a = json_payload
+                .get("wb97xd_dispersion_energy_ha")
+                .and_then(serde_json::Value::as_f64)
+                .ok_or_else(|| {
+                    "missing OpenQC wb97xd_dispersion_energy_ha (run with OPENQC_WB97XD_DISP=1)"
+                        .to_string()
+                })?;
+            if !r.is_finite() || !a.is_finite() {
+                return Err("non-finite wb97xd_dispersion_ha".to_string());
+            }
+            Ok(((a - r).abs(), format!("{r:.12}"), format!("{a:.12}")))
+        }
+        "ts_imag_freq_cm1" => {
+            let r = ref_val.as_f64().ok_or_else(|| {
+                "non-numeric reference ts_imag_freq_cm1 (expected negative cm^-1 value)".to_string()
+            })?;
+            if !r.is_finite() || r >= 0.0 {
+                return Err(format!(
+                    "reference hcn_hnc_ts_hf_sto3g.json has no imaginary mode (ts_imag_freq_cm1={r}); regenerate at OpenQC TS geometry"
+                ));
+            }
+            let a_modes = json_payload
+                .get("vibrations")
+                .and_then(|v| v.get("modes"))
+                .and_then(serde_json::Value::as_array)
+                .ok_or_else(|| "missing OpenQC vibrations.modes".to_string())?;
+            let imag_modes: Vec<f64> = a_modes
+                .iter()
+                .filter_map(|m| m.get("frequency_cm1").and_then(serde_json::Value::as_f64))
+                .filter(|&f| f < 0.0)
+                .collect();
+            if imag_modes.len() != 1 {
+                return Err(format!(
+                    "expected exactly 1 imaginary mode in OpenQC TS result, found {}",
+                    imag_modes.len()
+                ));
+            }
+            let a = imag_modes[0];
+            Ok((
+                (a - r).abs(),
+                format!("{r:.2} cm^-1"),
+                format!("{a:.2} cm^-1"),
+            ))
+        }
         "nmr_iso_ppm" => {
             let r_arr = ref_val
                 .as_array()
@@ -1046,6 +1098,26 @@ pub fn evaluate_row(
             abs_diff: None,
             ref_version: ref_data.pyscf_version,
         };
+    }
+
+    if row.property == "ts_imag_freq_cm1"
+        && let Some(ref freqs) = ref_data.freq_wavenumber_cm1
+    {
+        let n_imag_actual = freqs.iter().filter(|&&f| f < 0.0).count();
+        if let Some(n_imag_decl) = ref_data.n_imag
+            && n_imag_decl != n_imag_actual
+        {
+            return RowResult {
+                row: row.clone(),
+                outcome: RowOutcome::Error,
+                reference_summary: format!("n_imag={n_imag_decl}"),
+                actual_summary: format!(
+                    "ERROR: reference n_imag mismatch ({n_imag_decl} vs {n_imag_actual} negative modes)"
+                ),
+                abs_diff: None,
+                ref_version: ref_data.pyscf_version,
+            };
+        }
     }
 
     match compare_property(

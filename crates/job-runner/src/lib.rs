@@ -2991,6 +2991,9 @@ fn evaluate_single_point_with_options(
                 ));
                 let mut json_payload =
                     serde_json::to_value(&dft).map_err(|e| EngineError::Io(e.to_string()))?;
+                if let Some(ref wd) = wb97xd_disp_res {
+                    json_payload["wb97xd_dispersion_energy_ha"] = serde_json::json!(wd.energy_ha);
+                }
                 let total_dens = dft_total_density(&dft);
                 let ab_opt = dft
                     .beta_density_matrix

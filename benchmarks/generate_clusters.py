@@ -55,15 +55,22 @@ def write_cluster(
 
 def main() -> int:
     monomer = load_xyz(SRC_XYZ)
-    # Grid placements using (y, z) translation vectors so 4.5 A spacing stays >= 1.5 A apart
+    # Grid placements using (x, y, z) translation vectors so 4.5 A spacing stays >= 1.5 A apart.
+    # Monomer span is ~5.2 A in X, ~1.8 A in Y, ~1.8 A in Z, so 3D lattices along Y/Z and X (9.0 A) keep dmin >= 1.5 A.
     for label, spacing in [("dilute", 8.0), ("dense", 4.5)]:
-        for n_mon, grid in [
-            (2, [(0, 0), (1, 0)]),
-            (4, [(0, 0), (1, 0), (2, 0), (3, 0)]),
-            (6, [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0)]),
-        ]:
-            # Translate along Y (monomer Y span is 1.76 A), ensuring min distance >= 1.5 A
-            offsets = [(0.0, iy * spacing, iz * spacing) for (iy, iz) in grid]
+        configs = [
+            (2, [(0, 0, 0), (0, 1, 0)]),
+            (4, [(0, 0, 0), (0, 1, 0), (0, 2, 0), (0, 3, 0)]),
+            (6, [(0, 0, 0), (0, 1, 0), (0, 2, 0), (0, 3, 0), (0, 4, 0), (0, 5, 0)]),
+        ]
+        if label == "dense":
+            # Compact 2x4 and 3x4 layers in (Y, Z) (plus X=2*spacing=9.0 A if needed) for realistic 3D scaling
+            configs.extend([
+                (8, [(0, iy, iz) for iz in range(2) for iy in range(4)]),
+                (12, [(0, iy, iz) for iz in range(3) for iy in range(4)]),
+            ])
+        for n_mon, grid in configs:
+            offsets = [(ix * (2.0 * spacing), iy * spacing, iz * spacing) for (ix, iy, iz) in grid]
             dmin = min_inter_monomer_dist(monomer, offsets)
             assert dmin >= 1.5, f"{label}_{n_mon}: min inter-monomer dist {dmin:.3f} A < 1.5 A"
             out = MOL_DIR / f"glycine_{label}_{n_mon}.xyz"

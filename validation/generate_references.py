@@ -844,9 +844,27 @@ def main(argv: list[str] | None = None) -> int:
         if row.get("reference_program") == "PySCF-geomeTRIC":
             from pyscf.geomopt.geometric_solver import optimize
 
+            is_tight = row.get("feature") == "Opt=Tight" or rid == "c2h6_hf_sto3g_opt_geom"
             mf = scf.RHF(pmol)
             mf.conv_tol = 1e-12
-            mol_eq = optimize(mf, maxsteps=100)
+            if is_tight:
+                # geomeTRIC GAU_TIGHT convergence set (atomic units):
+                # energy=1e-6, grms=1e-5, gmax=1.5e-5, drms=4e-5, dmax=6e-5
+                geom_params = {"convergence_set": "GAU_TIGHT"}
+                conv_meta = {
+                    "convergence_set": "GAU_TIGHT",
+                    "convergence_criteria_au": {
+                        "energy": 1.0e-6,
+                        "grms": 1.0e-5,
+                        "gmax": 1.5e-5,
+                        "drms": 4.0e-5,
+                        "dmax": 6.0e-5,
+                    },
+                }
+            else:
+                geom_params = {}
+                conv_meta = {"convergence_set": "default"}
+            mol_eq = optimize(mf, maxsteps=100, **geom_params)
             mf_eq = scf.RHF(mol_eq)
             mf_eq.conv_tol = 1e-12
             e_opt = float(mf_eq.kernel())
@@ -855,6 +873,7 @@ def main(argv: list[str] | None = None) -> int:
                 "property": prop,
                 "reference_value": e_opt,
                 "optimized_coords_ang": (mol_eq.atom_coords(unit="Angstrom")).tolist(),
+                **conv_meta,
                 "pyscf_version": pyscf.__version__,
                 "pyscf_nao": int(pmol.nao),
                 "psi4_version": psi4_ver,
@@ -862,11 +881,85 @@ def main(argv: list[str] | None = None) -> int:
                 "script_sha256": script_sha256,
             }
             (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-            print(f"Generated geomeTRIC opt reference: {rid} -> {e_opt:.10f}")
+            print(f"Generated geomeTRIC opt reference ({conv_meta['convergence_set']}): {rid} -> {e_opt:.10f}")
             continue
 
         if row.get("reference_program") == "PySCF-Thermo":
             from pyscf.hessian import thermo
+
+            if prop == "ts_imag_freq_cm1":
+                with tempfile.TemporaryDirectory() as td:
+                    gjf_p = Path(td) / "ts.gjf"
+                    out_dir = Path(td) / "out"
+                    out_dir.mkdir()
+                    conv_kw = "5D 7F" if row["convention"] == "spherical" else "6D 10F"
+                    lines = [
+                        f"#P {method}/{row['basis']} Opt=TS {conv_kw}",
+                        "",
+                        rid,
+                        "",
+                        f"{mol_spec['charge']} {mol_spec['multiplicity']}",
+                    ]
+                    for sym, x, y, z in mol_spec["atoms"]:
+                        lines.append(f"{sym} {x:.12f} {y:.12f} {z:.12f}")
+                    lines.append("")
+                    gjf_p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                    proc = subprocess.run(
+                        [
+                            str(OPENQC_BIN),
+                            "run",
+                            str(gjf_p),
+                            "--log",
+                            str(out_dir / "ts.log"),
+                            "--json",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    )
+                    res_json = json.loads(proc.stdout)
+                    final_atoms = res_json["final_molecule"]["atoms"]
+                    ts_mol_spec = {
+                        "charge": mol_spec["charge"],
+                        "multiplicity": mol_spec["multiplicity"],
+                        "atoms": [
+                            [
+                                a["element"]["symbol"],
+                                float(a["position_bohr"][0]) * BOHR_TO_ANGSTROM,
+                                float(a["position_bohr"][1]) * BOHR_TO_ANGSTROM,
+                                float(a["position_bohr"][2]) * BOHR_TO_ANGSTROM,
+                            ]
+                            for a in final_atoms
+                        ],
+                    }
+                pmol_eval = build_pyscf_mol(ts_mol_spec, row["basis"], row["convention"])
+                mf = scf.RHF(pmol_eval)
+                mf.conv_tol = 1e-12
+                mf.kernel()
+                h = mf.Hessian().kernel()
+                freq_info = thermo.harmonic_analysis(mf.mol, h)
+                freq_cm1 = [
+                    float(np.real(x)) if np.isreal(x) else -float(abs(x))
+                    for x in freq_info["freq_wavenumber"]
+                ]
+                imag_modes = [f for f in freq_cm1 if f < 0.0]
+                payload = {
+                    "id": rid,
+                    "property": prop,
+                    "reference_value": float(imag_modes[0]) if len(imag_modes) == 1 else None,
+                    "n_imag": len(imag_modes),
+                    "freq_wavenumber_cm1": freq_cm1,
+                    "ts_geometry_source": "openqc_opt_ts",
+                    "ts_coords_ang": [a[1:] for a in ts_mol_spec["atoms"]],
+                    "pyscf_version": pyscf.__version__,
+                    "pyscf_nao": int(pmol_eval.nao),
+                    "psi4_version": psi4_ver,
+                    "host_os": platform.platform(),
+                    "script_sha256": script_sha256,
+                }
+                (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+                print(f"Generated TS reference: {rid} -> n_imag={len(imag_modes)}, imag={imag_modes}")
+                continue
 
             mf = scf.RHF(pmol)
             mf.conv_tol = 1e-12
@@ -899,33 +992,81 @@ def main(argv: list[str] | None = None) -> int:
             if not HAS_PSI4:
                 print(f"SKIP {rid}: Psi4 not installed")
                 continue
-            psi4.core.clean()
-            atom_lines = [f"{mol_spec['charge']} {mol_spec['multiplicity']}"]
-            for sym, x, y, z in mol_spec["atoms"]:
-                atom_lines.append(f"{sym} {x:.12f} {y:.12f} {z:.12f}")
-            atom_lines.append("symmetry c1")
-            atom_lines.append("no_reorient")
-            atom_lines.append("no_com")
-            psi4.geometry("\n".join(atom_lines))
-            ref_kind = "uks" if int(mol_spec["multiplicity"]) > 1 else "rks"
-            psi4.set_options({
-                "basis": row["basis"],
-                "puream": row["convention"] == "spherical",
-                "reference": ref_kind,
-                "e_convergence": 1e-11,
-                "d_convergence": 1e-10,
-                "dft_radial_points": 99,
-                "dft_spherical_points": 590,
-                "dft_pruning_scheme": "none",
-            })
-            e_tot = float(psi4.energy("wb97x-d"))
-            e_disp = float(psi4.variable("DISPERSION CORRECTION ENERGY"))
+            def _run_psi4_wb97xd(n_rad: int, n_sph: int) -> tuple[float, float, dict]:
+                psi4.core.clean()
+                atom_lines = [f"{mol_spec['charge']} {mol_spec['multiplicity']}"]
+                for sym, x, y, z in mol_spec["atoms"]:
+                    atom_lines.append(f"{sym} {x:.12f} {y:.12f} {z:.12f}")
+                atom_lines.append("symmetry c1")
+                atom_lines.append("no_reorient")
+                atom_lines.append("no_com")
+                psi4.geometry("\n".join(atom_lines))
+                ref_kind = "uks" if int(mol_spec["multiplicity"]) > 1 else "rks"
+                opts = {
+                    "basis": row["basis"],
+                    "puream": row["convention"] == "spherical",
+                    "reference": ref_kind,
+                    "e_convergence": 1e-11,
+                    "d_convergence": 1e-10,
+                    "dft_radial_points": n_rad,
+                    "dft_spherical_points": n_sph,
+                    "dft_pruning_scheme": "none",
+                }
+                psi4.set_options(opts)
+                e_t = float(psi4.energy("wb97x-d"))
+                e_d = float(psi4.variable("DISPERSION CORRECTION ENERGY"))
+                meta = {
+                    "dft_radial_points": n_rad,
+                    "dft_spherical_points": n_sph,
+                    "dft_pruning_scheme": "none",
+                    "dft_radial_scheme": str(psi4.core.get_global_option("DFT_RADIAL_SCHEME")),
+                    "dft_spherical_scheme": str(psi4.core.get_global_option("DFT_SPHERICAL_SCHEME")),
+                    "dft_nuclear_scheme": str(psi4.core.get_global_option("DFT_NUCLEAR_SCHEME")),
+                }
+                return e_t, e_d, meta
+
+            if prop == "wb97xd_dispersion_ha":
+                e_tot, e_disp, scheme_meta = _run_psi4_wb97xd(99, 590)
+                payload = {
+                    "id": rid,
+                    "property": prop,
+                    "reference_value": e_disp,
+                    "psi4_total_energy_ha": e_tot,
+                    "psi4_xc_only_energy_ha": e_tot - e_disp,
+                    "psi4_grid": scheme_meta,
+                    "psi4_version": psi4_ver,
+                    "pyscf_version": pyscf.__version__,
+                    "pyscf_nao": int(pmol.nao),
+                    "host_os": platform.platform(),
+                    "script_sha256": script_sha256,
+                }
+                (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+                print(f"Generated Psi4 wB97X-D dispersion reference: {rid} -> {e_disp:.12f}")
+                continue
+
+            # Three-grid convergence study with pruning off: (75,302), (99,590), (150,974)
+            grid_study: dict[str, dict] = {}
+            e_tot = 0.0
+            e_disp = 0.0
+            scheme_meta_99: dict = {}
+            for n_rad, n_sph in [(75, 302), (99, 590), (150, 974)]:
+                et, ed, sm = _run_psi4_wb97xd(n_rad, n_sph)
+                grid_study[f"{n_rad}x{n_sph}"] = {
+                    "total_energy_ha": et,
+                    "dispersion_energy_ha": ed,
+                    "xc_only_energy_ha": et - ed,
+                    **sm,
+                }
+                if (n_rad, n_sph) == (99, 590):
+                    e_tot, e_disp, scheme_meta_99 = et, ed, sm
             payload = {
                 "id": rid,
                 "property": prop,
                 "reference_value": e_tot,
                 "psi4_dispersion_energy_ha": e_disp,
                 "psi4_xc_only_energy_ha": e_tot - e_disp,
+                "psi4_grid": scheme_meta_99,
+                "grid_study": grid_study,
                 "psi4_version": psi4_ver,
                 "pyscf_version": pyscf.__version__,
                 "pyscf_nao": int(pmol.nao),
@@ -933,7 +1074,7 @@ def main(argv: list[str] | None = None) -> int:
                 "script_sha256": script_sha256,
             }
             (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-            print(f"Generated Psi4 wB97X-D total-energy reference: {rid} -> {e_tot:.12f}")
+            print(f"Generated Psi4 wB97X-D total-energy reference (+3-grid study): {rid} -> {e_tot:.12f}")
             continue
 
         if row.get("reference_program") == "PySCF-DF":

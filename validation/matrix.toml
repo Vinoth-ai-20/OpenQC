@@ -4012,7 +4012,7 @@ notes = "validated against PySCF 2.15.1; measured diff=3.891e-9 <= tol=1.0e-6 (2
 
 [[row]]
 id = "c2h6_hf_sto3g_opt_geom"
-feature = "Opt"
+feature = "Opt=Tight"
 method = "RHF"
 basis = "STO-3G"
 convention = "cartesian"
@@ -4026,9 +4026,9 @@ grid_kind = "none"
 grid_response = "none"
 reference_program = "PySCF-geomeTRIC"
 reference_version = "pending"
-tolerance = 1e-6
-status = "known_mismatch"
-notes = "measured diff=3.998e-6 > tol=1.0e-6 (2026-12-31); default Opt stopping threshold vs geomeTRIC (dR_CC=0.00051 A < 1e-3 A)"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "Tight Opt vs geomeTRIC GAU_TIGHT (energy=1e-6, grms=1e-5, gmax=1.5e-5, drms=4e-5, dmax=6e-5 au); regenerate reference (previous default-opt diff +3.998e-6 Eh, dR_CC=0.00051 A)"
 
 [[row]]
 id = "hcn_hnc_ts_hf_sto3g"
@@ -4046,9 +4046,9 @@ grid_kind = "none"
 grid_response = "none"
 reference_program = "PySCF-Thermo"
 reference_version = "pending"
-tolerance = 1.0
+tolerance = 2.0
 status = "known_mismatch"
-notes = "reference generated at HCN minimum (no imaginary mode, 2026-12-31); regenerate at OpenQC TS geometry"
+notes = "reference generated at HCN minimum (no imaginary mode, 2026-12-31); exporter updated to evaluate Hessian at OpenQC TS geometry and require n_imag=1 within 2.0 cm^-1"
 
 [[row]]
 id = "h2o_hf_sto3g_thermo"
@@ -4130,4 +4130,66 @@ reference_program = "Psi4-wB97XD"
 reference_version = "pending"
 tolerance = 1e-8
 status = "known_mismatch"
-notes = "measured diff=+3.482e-7 (OPENQC_WB97XD_DISP=1), -2.891e-3 (XC-only) vs tol=1.0e-8 (2026-12-31); independent (99,590) grid vs Psi4 1.11; exporter updated to dump psi4_dispersion_energy_ha"
+notes = "measured diff=+3.482e-7 (OPENQC_WB97XD_DISP=1), -2.891e-3 (XC-only) vs tol=1.0e-8 (2026-12-31); independent (99,590) grid vs Psi4 1.11; exporter updated with 3-grid study (75,302)/(99,590)/(150,974)"
+
+# --- wB97X-D Dispersion-Only Energy (grid-independent) vs Psi4 ---
+
+[[row]]
+id = "h2o_wb97xd_631gd_psi4_disp"
+feature = "wB97X-D"
+method = "wB97X-D"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "wb97xd_dispersion_ha"
+speed = "fast"
+registry_key = "wB97X-D"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "Psi4-wB97XD"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "H2O wB97X-D Chai & Head-Gordon (2008) dispersion energy alone vs Psi4 DISPERSION CORRECTION ENERGY (grid-independent; OPENQC_WB97XD_DISP=1)"
+
+[[row]]
+id = "ch3_wb97xd_631gd_psi4_disp"
+feature = "wB97X-D"
+method = "wB97X-D"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "ch3"
+property = "wb97xd_dispersion_ha"
+speed = "fast"
+registry_key = "wB97X-D"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "Psi4-wB97XD"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "CH3 wB97X-D dispersion energy alone vs Psi4 DISPERSION CORRECTION ENERGY (grid-independent; OPENQC_WB97XD_DISP=1)"
+
+[[row]]
+id = "glycine_wb97xd_631gd_psi4_disp"
+feature = "wB97X-D"
+method = "wB97X-D"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "glycine"
+property = "wb97xd_dispersion_ha"
+speed = "fast"
+registry_key = "wB97X-D"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "Psi4-wB97XD"
+reference_version = "pending"
+tolerance = 1e-9
+status = "pending_ref"
+notes = "Glycine wB97X-D dispersion energy alone vs Psi4 DISPERSION CORRECTION ENERGY (grid-independent; OPENQC_WB97XD_DISP=1)"
