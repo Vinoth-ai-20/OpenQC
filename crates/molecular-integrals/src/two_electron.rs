@@ -526,6 +526,193 @@ fn shell_quartet_from_pairs_into_generic<'a>(
                 }
             }
         }
+    } else if l_ab == 1 && l_cd == 1 {
+        // Specialized unrolled (ps|ps) / (sp|ps) / (ps|sp) / (sp|sp) kernel (3x3 = 9 integrals).
+        let tab = pair_ab.t_dim;
+        let tcd = pair_cd.t_dim;
+        let mut f_buf = [0.0_f64; 3];
+        for ab in &pair_ab.prims {
+            let ex0 = ab.ex[0];
+            let ey0 = ab.ey[0];
+            let ez0 = ab.ez[0];
+            let a0x = ab.ex[tab];
+            let a1x = ab.ex[tab + 1];
+            let a0y = ab.ey[tab];
+            let a1y = ab.ey[tab + 1];
+            let a0z = ab.ez[tab];
+            let a1z = ab.ez[tab + 1];
+            let wx = ab.norms[0] * ey0 * ez0;
+            let wy = ab.norms[1] * ex0 * ez0;
+            let wz = ab.norms[2] * ex0 * ey0;
+            let ax0 = wx * a0x;
+            let ax1 = wx * a1x;
+            let ay0 = wy * a0y;
+            let ay1 = wy * a1y;
+            let az0 = wz * a0z;
+            let az1 = wz * a1z;
+            for cd in &pair_cd.prims {
+                let pq = ab.p + cd.p;
+                let prefactor = TWO_PI_25 * ab.inv_p * cd.inv_p / pq.sqrt();
+                if ab.bound * cd.bound * prefactor < 1.0e-16 {
+                    continue;
+                }
+                let rho = ab.p * cd.p / pq;
+                let x = ab.px - cd.px;
+                let y = ab.py - cd.py;
+                let z = ab.pz - cd.pz;
+                let d2 = x * x + y * y + z * z;
+                let (s0, s1, s2) = match omega {
+                    None => {
+                        boys_array(2, rho * d2, &mut f_buf);
+                        let a = -2.0 * rho;
+                        (f_buf[0], a * f_buf[1], a * a * f_buf[2])
+                    }
+                    Some(w) => {
+                        let w2 = w * w;
+                        let denom = rho + w2;
+                        let p_eff = rho * w2 / denom;
+                        let scale = (w2 / denom).sqrt();
+                        boys_array(2, p_eff * d2, &mut f_buf);
+                        let a = -2.0 * p_eff;
+                        (
+                            scale * f_buf[0],
+                            scale * a * f_buf[1],
+                            scale * a * a * f_buf[2],
+                        )
+                    }
+                };
+                let r000 = s0;
+                let r001 = z * s1;
+                let r002 = z * z * s2 + s1;
+                let r010 = y * s1;
+                let r011 = y * z * s2;
+                let r020 = y * y * s2 + s1;
+                let r100 = x * s1;
+                let r101 = x * z * s2;
+                let r110 = x * y * s2;
+                let r200 = x * x * s2 + s1;
+
+                let cex0 = cd.ex[0];
+                let cey0 = cd.ey[0];
+                let cez0 = cd.ez[0];
+                let wc_x = prefactor * cd.norms[0] * cey0 * cez0;
+                let wc_y = prefactor * cd.norms[1] * cex0 * cez0;
+                let wc_z = prefactor * cd.norms[2] * cex0 * cey0;
+                let c0_0 = wc_x * cd.ex[tcd];
+                let c0_1 = -wc_x * cd.ex[tcd + 1];
+                let c1_0 = wc_y * cd.ey[tcd];
+                let c1_1 = -wc_y * cd.ey[tcd + 1];
+                let c2_0 = wc_z * cd.ez[tcd];
+                let c2_1 = -wc_z * cd.ez[tcd + 1];
+
+                scratch.cart[0] +=
+                    ax0 * (c0_0 * r000 + c0_1 * r100) + ax1 * (c0_0 * r100 + c0_1 * r200);
+                scratch.cart[1] +=
+                    ax0 * (c1_0 * r000 + c1_1 * r010) + ax1 * (c1_0 * r100 + c1_1 * r110);
+                scratch.cart[2] +=
+                    ax0 * (c2_0 * r000 + c2_1 * r001) + ax1 * (c2_0 * r100 + c2_1 * r101);
+                scratch.cart[3] +=
+                    ay0 * (c0_0 * r000 + c0_1 * r100) + ay1 * (c0_0 * r010 + c0_1 * r110);
+                scratch.cart[4] +=
+                    ay0 * (c1_0 * r000 + c1_1 * r010) + ay1 * (c1_0 * r010 + c1_1 * r020);
+                scratch.cart[5] +=
+                    ay0 * (c2_0 * r000 + c2_1 * r001) + ay1 * (c2_0 * r010 + c2_1 * r011);
+                scratch.cart[6] +=
+                    az0 * (c0_0 * r000 + c0_1 * r100) + az1 * (c0_0 * r001 + c0_1 * r101);
+                scratch.cart[7] +=
+                    az0 * (c1_0 * r000 + c1_1 * r010) + az1 * (c1_0 * r001 + c1_1 * r011);
+                scratch.cart[8] +=
+                    az0 * (c2_0 * r000 + c2_1 * r001) + az1 * (c2_0 * r001 + c2_1 * r002);
+            }
+        }
+    } else if l_cd == 1 {
+        // Specialized (AB|ps) / (AB|sp) kernel: avoids dynamic tau/nu/phi loops and cd_terms buffer.
+        let jab = pair_ab.j_dim;
+        let tab = pair_ab.t_dim;
+        let tcd = pair_cd.t_dim;
+        for ab in &pair_ab.prims {
+            for cd in &pair_cd.prims {
+                let pq = ab.p + cd.p;
+                let prefactor = TWO_PI_25 * ab.inv_p * cd.inv_p / pq.sqrt();
+                if ab.bound * cd.bound * prefactor < 1.0e-16 {
+                    continue;
+                }
+                let rho = ab.p * cd.p / pq;
+                let p_minus_q = [ab.px - cd.px, ab.py - cd.py, ab.pz - cd.pz];
+                let r_dim = match omega {
+                    Some(w) => HermiteCoulombTable::compute_erf_attenuated_into(
+                        l_tot,
+                        rho,
+                        p_minus_q,
+                        w,
+                        &mut scratch.r_scratch,
+                    ),
+                    None => HermiteCoulombTable::compute_into(
+                        l_tot,
+                        rho,
+                        p_minus_q,
+                        &mut scratch.r_scratch,
+                    ),
+                };
+                let r_data = &scratch.r_scratch.r0;
+                let cex0 = cd.ex[0];
+                let cey0 = cd.ey[0];
+                let cez0 = cd.ez[0];
+                let wc_x = prefactor * cd.norms[0] * cey0 * cez0;
+                let wc_y = prefactor * cd.norms[1] * cex0 * cez0;
+                let wc_z = prefactor * cd.norms[2] * cex0 * cey0;
+                let c0_0 = wc_x * cd.ex[tcd];
+                let c0_1 = -wc_x * cd.ex[tcd + 1];
+                let c1_0 = wc_y * cd.ey[tcd];
+                let c1_1 = -wc_y * cd.ey[tcd + 1];
+                let c2_0 = wc_z * cd.ez[tcd];
+                let c2_1 = -wc_z * cd.ez[tcd + 1];
+
+                for (ia, &[ax, ay, az]) in pair_ab.tuples_a.iter().enumerate() {
+                    let ax = ax as usize;
+                    let ay = ay as usize;
+                    let az = az as usize;
+                    for (ib, &[bx, by, bz]) in pair_ab.tuples_b.iter().enumerate() {
+                        let wab_norm = ab.norms[ia * ncb + ib];
+                        if wab_norm.abs() < 1.0e-22 {
+                            continue;
+                        }
+                        let bx = bx as usize;
+                        let by = by as usize;
+                        let bz = bz as usize;
+                        let mut s0 = 0.0_f64;
+                        let mut s1 = 0.0_f64;
+                        let mut s2 = 0.0_f64;
+                        for t in 0..=(ax + bx) {
+                            let et = wab_norm * ab.ex[(ax * jab + bx) * tab + t];
+                            if et.abs() < 1.0e-22 {
+                                continue;
+                            }
+                            for u in 0..=(ay + by) {
+                                let etu = et * ab.ey[(ay * jab + by) * tab + u];
+                                if etu.abs() < 1.0e-22 {
+                                    continue;
+                                }
+                                let base_r = (t * r_dim + u) * r_dim;
+                                let base_rx = ((t + 1) * r_dim + u) * r_dim;
+                                let base_ry = (t * r_dim + (u + 1)) * r_dim;
+                                for v in 0..=(az + bz) {
+                                    let etuv = etu * ab.ez[(az * jab + bz) * tab + v];
+                                    let r0 = r_data[base_r + v];
+                                    s0 += etuv * (c0_0 * r0 + c0_1 * r_data[base_rx + v]);
+                                    s1 += etuv * (c1_0 * r0 + c1_1 * r_data[base_ry + v]);
+                                    s2 += etuv * (c2_0 * r0 + c2_1 * r_data[base_r + v + 1]);
+                                }
+                            }
+                        }
+                        let out_off = (ia * ncb + ib) * 3;
+                        scratch.cart[out_off] += s0;
+                        scratch.cart[out_off + 1] += s1;
+                        scratch.cart[out_off + 2] += s2;
+                    }
+                }
+            }
+        }
     } else {
         let jab = pair_ab.j_dim;
         let tab = pair_ab.t_dim;
