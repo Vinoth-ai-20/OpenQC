@@ -385,8 +385,9 @@ pub fn estimate_job(
     let eri_cache_bytes = surviving_i
         .saturating_mul(8)
         .saturating_add(surviving_q.saturating_mul(40));
+    // Match job-runner's runtime split: ERI cache budget = mem/2, AO cache budget = mem/4.
     let mem_budget = budget.effective_ram_bytes;
-    let eri_budget = mem_budget;
+    let eri_budget = mem_budget / 2;
     let eri_fits = deck.df_mode.is_none() && eri_cache_bytes <= eri_budget;
     let eri_cache_decision = if deck.df_mode.is_some() {
         "skipped (density fitting requested)".to_string()
@@ -421,16 +422,15 @@ pub fn estimate_job(
             }
         );
     let ao_mats = if is_gga { 4.0 } else { 1.0 };
-    // Typical compact active AO count per spatial batch (~90–220 for 6-31G(d) clusters, capped at n_basis)
-    let est_m_avg = (n_basis as f64)
-        .min((n_basis as f64) * 0.42 + 42.0)
-        .min(260.0);
+    // Compact active AO count per spatial batch calibrated against glycine_dense_{4,8,12}
+    // (measured 128, 185, 207 AOs/batch on 6-31G(d) clusters).
+    let est_m_avg = (n_basis as f64).min((n_basis as f64) * 0.12 + 95.0);
     let ao_cache_bytes = if is_dft {
         ((grid_points as f64) * est_m_avg * ao_mats * 8.0).round() as u64
     } else {
         0
     };
-    let ao_budget = mem_budget / 2;
+    let ao_budget = mem_budget / 4;
     let ao_hit = if !is_dft || ao_cache_bytes == 0 {
         1.0
     } else {
@@ -511,11 +511,11 @@ pub fn estimate_job(
     };
     let eff_par = (cal.effective_threads as f64 * 0.72).max(1.0);
 
-    // Per-stage runtime model calibrated per stage against measured OpenQC CPU runs
-    // (water, benzene, glycine, glycine_dense_4; Ryzen 5 5600H 6C/12T).
+    // Per-stage runtime model calibrated against measured OpenQC CPU runs
+    // (water, benzene, glycine, glycine_dense_{4,8,12}, DNA-AGTC_2 cyc1; Ryzen 5 5600H 6C/12T).
     // 1. ERI build & contraction
     let eri_cache_build_secs = if eri_fits {
-        (surviving_q as f64) * (cal.eri_ns_per_quartet_1t * 0.29) / 1.0e9 / eff_par
+        (surviving_q as f64) * (cal.eri_ns_per_quartet_1t * 0.19) / 1.0e9 / eff_par
     } else {
         0.0
     };
@@ -525,41 +525,44 @@ pub fn estimate_job(
     } else {
         0.0
     };
+    // Dense Cycle 2+ (ΔP) direct J/K: measured ~3.25–3.31 us/surviving_q (core-s) on 8-mer & 12-mer.
     let direct_jk_per_cycle_secs =
-        (surviving_q as f64) * (cal.eri_ns_per_quartet_1t * 0.34) / 1.0e9 / eff_par;
+        (surviving_q as f64) * (cal.eri_ns_per_quartet_1t * 0.045) / 1.0e9 / eff_par;
 
-    // 2. DFT grid build (neighbor-limited Becke <= 60 atoms; SSF > 60 atoms)
+    // 2. DFT grid build (neighbor-limited Becke <= 60 atoms; single-threaded SSF > 60 atoms)
     let grid_build_secs = if is_dft {
-        let atom_factor = if n_atoms > 60 {
-            1.1e-7 * 4.5
+        if n_atoms > 60 {
+            (grid_points as f64) * (1.5e-7 + (n_atoms as f64) * 3.0e-9)
         } else {
-            (n_atoms as f64).min(60.0) * 1.1e-7
-        };
-        (grid_points as f64) * atom_factor / eff_par
+            let atom_factor = (n_atoms as f64).min(60.0) * 1.1e-7;
+            (grid_points as f64) * atom_factor / eff_par
+        }
     } else {
         0.0
     };
 
     // 3. XC evaluation per cycle (AO eval + rho/Vxc matmul + AO recompute penalty on cache miss)
     let xc_per_cycle_secs = if is_dft {
-        let ao_factor = 1.0 + (1.0 - ao_hit) * 0.55;
-        let base_ns = (est_m_avg * 42.0 + cal.xc_ns_per_point_1t * 16.0) * ao_factor;
+        let ao_factor = 1.0 + (1.0 - ao_hit) * 0.35;
+        let base_ns = (est_m_avg * 38.0 + cal.xc_ns_per_point_1t * 6.0) * ao_factor;
         (grid_points as f64) * base_ns / 1.0e9 / eff_par
     } else {
         0.0
     };
 
-    // 4. Diagonalization (~12 * N^3 FLOPs for symmetric tridiagonalization + backtransform)
+    // 4. Diagonalization (faer symmetric_eigh calibrated at N=340/680/1020/1382)
     let diag_flops = 12.0 * (n_basis as f64).powi(3);
-    let diag_per_cycle_secs = (diag_flops / (cal.dgemm_gflops * 1.0e9)).max(1.0e-5) * 2.5;
+    let diag_per_cycle_secs = (diag_flops / (cal.dgemm_gflops * 1.0e9)).max(1.0e-5) * 0.65;
 
     let jk_per_cyc = if deck.df_mode.is_some() {
         (df_3c_bytes.unwrap_or(0) as f64 / 8.0) * 2.0e-9 / eff_par
     } else if eri_fits {
         eri_cached_per_cycle_secs
     } else {
-        // Incremental Fock + density-weighted Schwarz amortizes after cycle 1
-        direct_jk_per_cycle_secs * 0.55
+        // Sparse Cycle 1 (SAD ~0.18x dense) + incremental ΔP screening on subsequent cycles
+        let n_cyc = estimate_scf_cycles(deck, n_atoms).max(1) as f64;
+        let avg_factor = (0.18 + (n_cyc - 1.0) * 0.72) / n_cyc;
+        direct_jk_per_cycle_secs * avg_factor
     };
     let per_scf_cycle_secs = jk_per_cyc + xc_per_cycle_secs + diag_per_cycle_secs;
 
