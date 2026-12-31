@@ -1878,9 +1878,8 @@ fn parse_grid_token(g: &str) -> Result<GridLevel> {
         "coarse" | "sg1" | "75302" => Ok(GridLevel::Coarse),
         "medium" => Ok(GridLevel::Medium),
         "fine" | "finegrid" | "99302" => Ok(GridLevel::Fine),
-        "ultrafine" | "ultrafinegrid" | "superfine" | "99590" | "175974" => {
-            Ok(GridLevel::UltraFine)
-        }
+        "ultrafine" | "ultrafinegrid" | "99590" => Ok(GridLevel::UltraFine),
+        "superfine" | "superfinegrid" | "150590" | "150974" | "175974" => Ok(GridLevel::SuperFine),
         _ if g.chars().all(|c| c.is_ascii_digit()) => Ok(GridLevel::UltraFine),
         _ => Err(EngineError::UnsupportedFeature(format!(
             "grid '{g}' is not supported (supported: Coarse, Medium, Fine, UltraFine)"

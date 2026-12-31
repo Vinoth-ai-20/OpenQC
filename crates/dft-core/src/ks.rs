@@ -8,7 +8,7 @@ use linear_algebra::{
     DEFAULT_OVERLAP_THRESHOLD, Matrix64, matmul_at_b_slice_seq, matmul_slice_seq,
 };
 use molecular_integrals::{
-    DfIntegrals, SchwarzMatrix, build_jk_direct, build_k_lr_direct, cartesian_to_spherical_matrix,
+    DfIntegrals, SchwarzMatrix, build_k_lr_direct, cartesian_to_spherical_matrix,
     compute_one_electron_integrals,
 };
 use molecule_model::Molecule;
@@ -82,7 +82,7 @@ pub fn grid_ramp_enabled() -> bool {
 #[inline]
 const fn coarse_ramp_grid(full: GridLevel) -> Option<GridLevel> {
     match full {
-        GridLevel::UltraFine => Some(GridLevel::Medium),
+        GridLevel::UltraFine | GridLevel::SuperFine => Some(GridLevel::Medium),
         GridLevel::Coarse | GridLevel::Medium | GridLevel::Fine => None,
     }
 }
@@ -1374,6 +1374,103 @@ pub(crate) fn shell_cutoff_radii(
         .collect()
 }
 
+/// 3D spatial cell index over basis shell centers for O(1)-per-batch neighbor queries.
+struct ShellSpatialIndex {
+    cell_size: f64,
+    max_rc: f64,
+    cells: std::collections::HashMap<(i32, i32, i32), Vec<usize>>,
+    unbounded: Vec<usize>,
+}
+
+impl ShellSpatialIndex {
+    fn build(basis: &BasisSet, r_cuts: &[f64]) -> Self {
+        let cell_size = 4.0_f64;
+        let inv = 1.0 / cell_size;
+        let mut max_rc = 0.0_f64;
+        let mut cells: std::collections::HashMap<(i32, i32, i32), Vec<usize>> =
+            std::collections::HashMap::new();
+        let mut unbounded = Vec::new();
+        for (s_idx, shell) in basis.shells.iter().enumerate() {
+            let rc = r_cuts[s_idx];
+            if !rc.is_finite() {
+                unbounded.push(s_idx);
+                continue;
+            }
+            if rc > max_rc {
+                max_rc = rc;
+            }
+            let c = shell.center_bohr.0;
+            let key = (
+                (c[0] * inv).floor() as i32,
+                (c[1] * inv).floor() as i32,
+                (c[2] * inv).floor() as i32,
+            );
+            cells.entry(key).or_default().push(s_idx);
+        }
+        Self {
+            cell_size,
+            max_rc,
+            cells,
+            unbounded,
+        }
+    }
+
+    fn active_shells_and_aos(
+        &self,
+        basis: &BasisSet,
+        r_cuts: &[f64],
+        coords: &[[f64; 3]],
+    ) -> (Vec<usize>, Vec<usize>) {
+        // For tiny bases, linear scan is faster than hash lookup.
+        if basis.shells.len() <= 64 || self.max_rc > 24.0 {
+            return batch_active_shells_and_aos(basis, r_cuts, coords);
+        }
+        let mut bmin = [f64::INFINITY; 3];
+        let mut bmax = [f64::NEG_INFINITY; 3];
+        for c in coords {
+            for k in 0..3 {
+                bmin[k] = bmin[k].min(c[k]);
+                bmax[k] = bmax[k].max(c[k]);
+            }
+        }
+        let inv = 1.0 / self.cell_size;
+        let x0 = ((bmin[0] - self.max_rc) * inv).floor() as i32;
+        let x1 = ((bmax[0] + self.max_rc) * inv).floor() as i32;
+        let y0 = ((bmin[1] - self.max_rc) * inv).floor() as i32;
+        let y1 = ((bmax[1] + self.max_rc) * inv).floor() as i32;
+        let z0 = ((bmin[2] - self.max_rc) * inv).floor() as i32;
+        let z1 = ((bmax[2] + self.max_rc) * inv).floor() as i32;
+
+        let mut active_shells: Vec<usize> = self.unbounded.clone();
+        for cx in x0..=x1 {
+            for cy in y0..=y1 {
+                for cz in z0..=z1 {
+                    if let Some(list) = self.cells.get(&(cx, cy, cz)) {
+                        for &s_idx in list {
+                            let rc = r_cuts[s_idx];
+                            let c = basis.shells[s_idx].center_bohr.0;
+                            let dx = (c[0] - bmax[0]).max(bmin[0] - c[0]).max(0.0);
+                            let dy = (c[1] - bmax[1]).max(bmin[1] - c[1]).max(0.0);
+                            let dz = (c[2] - bmax[2]).max(bmin[2] - c[2]).max(0.0);
+                            if dx * dx + dy * dy + dz * dz <= rc * rc {
+                                active_shells.push(s_idx);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        active_shells.sort_unstable();
+        let mut active_aos = Vec::new();
+        for &s_idx in &active_shells {
+            let off = basis.shell_ao_offsets[s_idx];
+            let nf = basis.shells[s_idx].n_functions();
+            active_aos.extend(off..off + nf);
+        }
+        (active_shells, active_aos)
+    }
+}
+
 /// Active shells & AO column indices for a spatially compact batch of grid points.
 pub(crate) fn batch_active_shells_and_aos(
     basis: &BasisSet,
@@ -1515,6 +1612,7 @@ impl PrecomputedGridAo {
         let chunk_pts = crate::grid::XC_BATCH_SIZE;
         let n = basis.n_basis();
         let r_cuts = shell_cutoff_radii(basis, ao_screen_tol, need_grad, false);
+        let spatial_index = ShellSpatialIndex::build(basis, &r_cuts);
 
         struct BatchPlan<'a> {
             pts: &'a [GridPoint],
@@ -1528,7 +1626,7 @@ impl PrecomputedGridAo {
             .filter_map(|chunk| {
                 let coords: Vec<[f64; 3]> = chunk.iter().map(|pt| pt.coords_bohr).collect();
                 let (active_shells, active_aos) =
-                    batch_active_shells_and_aos(basis, &r_cuts, &coords);
+                    spatial_index.active_shells_and_aos(basis, &r_cuts, &coords);
                 if active_aos.is_empty() {
                     return None;
                 }
@@ -3495,6 +3593,126 @@ mod step_h_tests {
         assert!(
             txt.contains("AO cache: used=false (3/4 batches)"),
             "missing AO cache log line: {txt}"
+        );
+    }
+
+    #[test]
+    fn direct_incremental_b3lyp_matches_cached_within_1e9() {
+        let backend = compute_backend::CpuReferenceBackend::detect();
+        let water = mol_from_angstrom(&[
+            ("O", 0.0, 0.0, 0.117297),
+            ("H", 0.0, 0.757200, -0.469169),
+            ("H", 0.0, -0.757200, -0.469169),
+        ]);
+        let benzene = mol_from_angstrom(&[
+            ("C", 0.0, 1.396, 0.0),
+            ("C", 1.208971, 0.698, 0.0),
+            ("C", 1.208971, -0.698, 0.0),
+            ("C", 0.0, -1.396, 0.0),
+            ("C", -1.208971, -0.698, 0.0),
+            ("C", -1.208971, 0.698, 0.0),
+            ("H", 0.0, 2.482, 0.0),
+            ("H", 2.149475, 1.241, 0.0),
+            ("H", 2.149475, -1.241, 0.0),
+            ("H", 0.0, -2.482, 0.0),
+            ("H", -2.149475, -1.241, 0.0),
+            ("H", -2.149475, 1.241, 0.0),
+        ]);
+        let glycine = mol_from_angstrom(&[
+            ("H", 0.1622, -1.0628, 1.5533),
+            ("C", 0.3567, -0.0905, 1.0501),
+            ("H", -0.0181, 0.6975, 1.7355),
+            ("N", 1.7875, 0.1811, 0.7976),
+            ("H", 2.2858, 0.1158, 1.6592),
+            ("H", 2.1579, -0.4801, 0.1480),
+            ("C", -0.4086, -0.0874, -0.2553),
+            ("O", -0.1765, -0.7075, -1.2773),
+            ("O", -1.5162, 0.6883, -0.2681),
+            ("H", -1.9411, 0.6382, -1.1188),
+        ]);
+        for (label, mol) in [
+            ("water", &water),
+            ("benzene", &benzene),
+            ("glycine", &glycine),
+        ] {
+            let basis = basis_sets::load_builtin_basis("6-31G(d)", mol, None).expect("basis");
+            let cfg_c = DftConfig {
+                functional: XcFunctional::B3lyp,
+                grid: GridLevel::Fine,
+                energy_tol: 1.0e-10,
+                density_rms_tol: 1.0e-9,
+                require_density_rms: true,
+                eri_cache_budget_bytes: Some(256 * 1024 * 1024),
+                ..Default::default()
+            };
+            let cfg_d = DftConfig {
+                eri_cache_budget_bytes: None,
+                ..cfg_c.clone()
+            };
+            let rc = run_rks(mol, &basis, &backend, &cfg_c, None, |_| {}).expect("cached");
+            let rd = run_rks(mol, &basis, &backend, &cfg_d, None, |_| {}).expect("direct");
+            let de = (rc.total_energy_ha - rd.total_energy_ha).abs();
+            assert!(
+                de < 1.0e-9,
+                "{label}: direct incremental vs cached |dE| = {de:.3e} > 1e-9"
+            );
+        }
+        // CH3 UKS
+        let ch3 = Molecule {
+            name: "ch3".into(),
+            atoms: vec![
+                Atom {
+                    element: Element::from_atomic_number(6).unwrap(),
+                    position_bohr: quantum_types::Bohr3([0.0, 0.0, 0.0]),
+                    mass_amu: 12.0,
+                    nuclear_charge: 6.0,
+                    frozen: false,
+                },
+                Atom {
+                    element: Element::from_atomic_number(1).unwrap(),
+                    position_bohr: quantum_types::Bohr3([2.039, 0.0, 0.0]),
+                    mass_amu: 1.007825,
+                    nuclear_charge: 1.0,
+                    frozen: false,
+                },
+                Atom {
+                    element: Element::from_atomic_number(1).unwrap(),
+                    position_bohr: quantum_types::Bohr3([-1.0195, 1.7658, 0.0]),
+                    mass_amu: 1.007825,
+                    nuclear_charge: 1.0,
+                    frozen: false,
+                },
+                Atom {
+                    element: Element::from_atomic_number(1).unwrap(),
+                    position_bohr: quantum_types::Bohr3([-1.0195, -1.7658, 0.0]),
+                    mass_amu: 1.007825,
+                    nuclear_charge: 1.0,
+                    frozen: false,
+                },
+            ],
+            charge: quantum_types::Charge(0),
+            multiplicity: quantum_types::SpinMultiplicity(2),
+        };
+        let b_ch3 = basis_sets::load_builtin_basis("6-31G(d)", &ch3, None).expect("basis");
+        let cfg_c = DftConfig {
+            functional: XcFunctional::B3lyp,
+            grid: GridLevel::Fine,
+            energy_tol: 1.0e-10,
+            density_rms_tol: 1.0e-9,
+            require_density_rms: true,
+            eri_cache_budget_bytes: Some(256 * 1024 * 1024),
+            ..Default::default()
+        };
+        let cfg_d = DftConfig {
+            eri_cache_budget_bytes: None,
+            ..cfg_c.clone()
+        };
+        let uc = run_uks(&ch3, &b_ch3, &backend, &cfg_c, None, |_| {}).expect("uks cached");
+        let ud = run_uks(&ch3, &b_ch3, &backend, &cfg_d, None, |_| {}).expect("uks direct");
+        let de = (uc.total_energy_ha - ud.total_energy_ha).abs();
+        assert!(
+            de < 1.0e-9,
+            "ch3 UKS: direct incremental vs cached |dE| = {de:.3e} > 1e-9"
         );
     }
 }
