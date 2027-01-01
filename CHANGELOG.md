@@ -24,6 +24,12 @@
 - Pure-Rust electronic structure engine: RHF, UHF, ROHF, Kohn-Sham DFT (SVWN5, PBE, BLYP, B3LYP, B3LYP5, PBE0, TPSS, M06-2X, wB97X-D), MP2, UMP2, CCSD, CIS, TD-DFT, C-PCM / IEF-PCM / COSMO, analytical gradients, trust-radius BFGS / ML-Kriging optimization, harmonic frequencies, and optional CUDA FP64 DGEMM acceleration.
 - Streaming `.log` writer, atomic `.fchk` / `.ochk` checkpoints, non-blocking JSON-RPC 2.0 daemon, OS signal cancellation, hardware execution telemetry, and experimental-method containment banners.
 
+## [0.3.0] - 2027-01-01
+
+### Breaking
+
+- Start 0.3.x M6 interfaces series: results schema 2 default with schema 1 opt-in (--results-schema 1 / OPENQC_RESULTS_SCHEMA=1) and consolidated CLI aliases (migration notes in docs/RESULTS_SCHEMA.md and docs/USER_GUIDE.md)
+
 ## [0.2.90] - 2027-01-01
 
 ### Changed
