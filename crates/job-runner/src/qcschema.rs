@@ -326,10 +326,10 @@ pub fn qcschema_input_to_deck(input: &Value) -> Result<(ParsedJobDeck, String, S
         for (k, v) in kws {
             match k.to_ascii_lowercase().as_str() {
                 "scf_type" | "reference" => {
-                    if let Some(s) = v.as_str() {
-                        if s.eq_ignore_ascii_case("df") || s.eq_ignore_ascii_case("ri") {
-                            extra_route.push_str(" RI-J");
-                        }
+                    if let Some(s) = v.as_str()
+                        && (s.eq_ignore_ascii_case("df") || s.eq_ignore_ascii_case("ri"))
+                    {
+                        extra_route.push_str(" RI-J");
                     }
                 }
                 "maxiter" | "max_cycles" => {}

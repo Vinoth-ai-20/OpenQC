@@ -2306,7 +2306,8 @@ fn apply_post_scf_properties(
 fn cached_tms_shieldings_for_deck(deck: &ParsedJobDeck) -> Result<Vec<(String, f64)>> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<String, Vec<(String, f64)>>>> = OnceLock::new();
+    type TmsShieldingCache = OnceLock<Mutex<HashMap<String, Vec<(String, f64)>>>>;
+    static CACHE: TmsShieldingCache = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let key = format!(
         "{:?}|{}|{:?}|{:?}",
