@@ -9,6 +9,22 @@ openqc run examples/water_sp.gjf --backend cpu --timings-json water.timings.json
 openqc cost-estimate water.telemetry.json --prices examples/prices.example.toml
 ```
 
+### CLI Subcommands and Deprecated Aliases (`0.3.x`)
+
+| Canonical Command | Deprecated Alias (removed in `0.4.0`) | Purpose |
+| :--- | :--- | :--- |
+| `openqc run` | — | Execute a `.gjf`/`.com` deck (or `--qcschema in.json out.json`) |
+| `openqc estimate` | `openqc est` | Zero-SCF cost, memory, and runtime estimate |
+| `openqc check` | — | Parse and validate an input deck without running SCF |
+| `openqc cube` | — | Generate `.cube` volumetric grids from `.ochk` |
+| `openqc capabilities [--json]` | `openqc --capabilities`, `openqc caps` | Report backends, methods, functionals, bases, and schemas |
+| `openqc basis-info <name>` | — | Show element coverage and BSE references for a built-in basis |
+| `openqc libxc-info` | — | Probe optional runtime `libxc` library |
+| `openqc dispersion-info [--functionals]` | `openqc disp-info` | Probe optional runtime `s-dftd3` and `dftd4` libraries |
+| `openqc cost-estimate` | `openqc cost` | Estimate cost from `<job>.telemetry.json` and `--prices` |
+| `openqc benchmark [--size N] [--diag]` | — | Quick DGEMM and diagonalization hardware benchmark |
+| `openqc --rpc` | — | JSON-RPC 2.0 stdio daemon |
+
 ## Example Input Deck
 
 ```text

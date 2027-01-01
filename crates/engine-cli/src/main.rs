@@ -69,6 +69,36 @@ fn main() -> ExitCode {
     }
 }
 
+fn resolve_subcommand(cmd: &str) -> (&str, Option<&'static str>) {
+    match cmd {
+        "--capabilities" => (
+            "capabilities-json",
+            Some(
+                "Warning: '--capabilities' is deprecated; use 'openqc capabilities --json' (removed in 0.4.0)",
+            ),
+        ),
+        "caps" => (
+            "capabilities",
+            Some("Warning: 'caps' is deprecated; use 'openqc capabilities' (removed in 0.4.0)"),
+        ),
+        "est" => (
+            "estimate",
+            Some("Warning: 'est' is deprecated; use 'openqc estimate' (removed in 0.4.0)"),
+        ),
+        "disp-info" => (
+            "dispersion-info",
+            Some(
+                "Warning: 'disp-info' is deprecated; use 'openqc dispersion-info' (removed in 0.4.0)",
+            ),
+        ),
+        "cost" => (
+            "cost-estimate",
+            Some("Warning: 'cost' is deprecated; use 'openqc cost-estimate' (removed in 0.4.0)"),
+        ),
+        other => (other, None),
+    }
+}
+
 fn dispatch(args: &[String]) -> Result<()> {
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
         print_usage();
@@ -108,10 +138,14 @@ fn dispatch(args: &[String]) -> Result<()> {
         );
         return Ok(());
     }
-    match args[0].as_str() {
+    let (canonical, deprecation) = resolve_subcommand(args[0].as_str());
+    if let Some(msg) = deprecation {
+        eprintln!("{msg}");
+    }
+    match canonical {
         "--rpc" => rpc::run_rpc_server(),
         "capabilities" => cmd_capabilities(&args[1..]),
-        "--capabilities" => cmd_capabilities(&["--json".to_string()]),
+        "capabilities-json" => cmd_capabilities(&["--json".to_string()]),
         "basis-info" => cmd_basis_info(&args[1..]),
         "dispersion-info" => cmd_dispersion_info(&args[1..]),
         "libxc-info" => cmd_libxc_info(),
@@ -122,7 +156,7 @@ fn dispatch(args: &[String]) -> Result<()> {
         "run" => cmd_run(&args[1..]),
         "cube" => cmd_cube(&args[1..]),
         other => Err(EngineError::UnsupportedFeature(format!(
-            "unknown subcommand '{other}' (expected: run, check, cube, capabilities, benchmark, --rpc)"
+            "unknown subcommand '{other}' (expected: run, estimate, check, cube, capabilities, basis-info, libxc-info, dispersion-info, cost-estimate, benchmark, --rpc)"
         ))),
     }
 }
@@ -960,6 +994,40 @@ mod tests {
             assert!(
                 exp_features.contains(exp),
                 "EXPERIMENTAL_METHODS entry '{exp}' missing from capabilities JSON"
+            );
+        }
+    }
+
+    #[test]
+    fn cli_subcommand_aliases_resolve_with_deprecation_warnings() {
+        use super::resolve_subcommand;
+        for &canon in &[
+            "run",
+            "estimate",
+            "check",
+            "cube",
+            "capabilities",
+            "basis-info",
+            "libxc-info",
+            "dispersion-info",
+            "cost-estimate",
+            "benchmark",
+            "--rpc",
+        ] {
+            assert_eq!(resolve_subcommand(canon), (canon, None));
+        }
+        for &(alias, target) in &[
+            ("--capabilities", "capabilities-json"),
+            ("caps", "capabilities"),
+            ("est", "estimate"),
+            ("disp-info", "dispersion-info"),
+            ("cost", "cost-estimate"),
+        ] {
+            let (resolved, warn) = resolve_subcommand(alias);
+            assert_eq!(resolved, target, "alias {alias}");
+            assert!(
+                warn.is_some_and(|w| w.contains("deprecated")),
+                "expected deprecation warning for alias {alias}"
             );
         }
     }
