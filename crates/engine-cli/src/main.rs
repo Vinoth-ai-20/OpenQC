@@ -16,7 +16,7 @@ use compute_backend::{
 use input_parser::parse_multi_step_gjf;
 use job_runner::{
     ProgressEvent, parse_backend_request, parse_cube_kind, parse_grid_quality,
-    write_executed_artifacts,
+    write_executed_artifacts_with_schema,
 };
 use linear_algebra::Matrix64;
 use output_writer::{NativeCheckpoint, evaluate_and_write_cube_with_spin};
@@ -558,7 +558,8 @@ fn build_capabilities_json() -> serde_json::Value {
         "protocol_version": "1.0",
         "schema_versions": {
             "capabilities_schema": 1,
-            "results_schema": 1,
+            "results_schema": 2,
+            "results_schema_supported": [1, 2],
             "protocol_version": "1.0",
         },
         "methods": ["RHF", "UHF", "ROHF", "HF", "SVWN5", "PBE", "BLYP", "B3LYP", "PBE0", "TPSS", "M06-2X", "wB97X-D", "MP2", "UMP2", "CCSD", "CCSD(T)", "CASSCF", "CIS", "TD-DFT"],
@@ -690,6 +691,8 @@ fn cmd_run(args: &[String]) -> Result<()> {
     let mut export_cavity_path: Option<PathBuf> = None;
     let mut ecp_channels_mode: Option<String> = None;
     let mut timings_json_path: Option<PathBuf> = None;
+    let mut results_schema_override: Option<u32> = None;
+    let mut qcschema_pair: Option<(PathBuf, PathBuf)> = None;
     let mut json_out = false;
     let mut backend_req = BackendRequest::Auto;
 
@@ -738,6 +741,23 @@ fn cmd_run(args: &[String]) -> Result<()> {
                 i += 1;
                 timings_json_path = Some(PathBuf::from(require_arg(args, i, "--timings-json")?));
             }
+            "--results-schema" => {
+                i += 1;
+                let s = require_arg(args, i, "--results-schema")?;
+                let v = s.parse::<u32>().map_err(|_| {
+                    EngineError::InvalidGeometry(format!(
+                        "invalid --results-schema '{s}' (expected 1 or 2)"
+                    ))
+                })?;
+                results_schema_override = Some(v);
+            }
+            "--qcschema" => {
+                i += 1;
+                let in_p = PathBuf::from(require_arg(args, i, "--qcschema")?);
+                i += 1;
+                let out_p = PathBuf::from(require_arg(args, i, "--qcschema <in.json> <out.json>")?);
+                qcschema_pair = Some((in_p, out_p));
+            }
             "--json" => json_out = true,
             flag if flag.starts_with('-') => {
                 return Err(EngineError::UnsupportedFeature(format!(
@@ -756,6 +776,31 @@ fn cmd_run(args: &[String]) -> Result<()> {
         i += 1;
     }
 
+    if let Some((qc_in, qc_out)) = qcschema_pair {
+        let raw_in = fs::read_to_string(&qc_in)
+            .map_err(|e| EngineError::Io(format!("failed to read {}: {e}", qc_in.display())))?;
+        let val_in: serde_json::Value = serde_json::from_str(&raw_in).map_err(|e| {
+            EngineError::InvalidGeometry(format!("invalid JSON in {}: {e}", qc_in.display()))
+        })?;
+        let backend = create_compute_backend(backend_req)?;
+        let result = job_runner::qcschema::execute_qcschema_input(&val_in, backend.as_ref());
+        let out_txt =
+            serde_json::to_string_pretty(&result).map_err(|e| EngineError::Io(e.to_string()))?;
+        fs::write(&qc_out, out_txt)
+            .map_err(|e| EngineError::Io(format!("failed to write {}: {e}", qc_out.display())))?;
+        if result["success"].as_bool() == Some(true) {
+            println!("QCSchema AtomicResult (success) -> {}", qc_out.display());
+        } else {
+            println!(
+                "QCSchema AtomicResult (error: {}) -> {}",
+                result["error"]["error_type"].as_str().unwrap_or("error"),
+                qc_out.display()
+            );
+        }
+        return Ok(());
+    }
+
+    let results_schema = job_runner::qcschema::resolve_results_schema(results_schema_override)?;
     let in_path = input_path
         .ok_or_else(|| EngineError::InvalidGeometry("missing input .gjf/.com file path".into()))?;
     let raw = fs::read_to_string(&in_path)
@@ -854,11 +899,12 @@ fn cmd_run(args: &[String]) -> Result<()> {
         &exec_opts,
         &mut noop_progress,
     )?;
-    write_executed_artifacts(
+    write_executed_artifacts_with_schema(
         &resolved_log,
         fchk_path.as_deref(),
         ochk_path.as_deref(),
         &executed,
+        results_schema,
     )?;
 
     if let Some(tpath) = timings_json_path {
@@ -962,7 +1008,7 @@ mod tests {
         assert_eq!(caps["engine"], "OpenQC");
         assert_eq!(caps["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(caps["schema_versions"]["capabilities_schema"], 1);
-        assert_eq!(caps["schema_versions"]["results_schema"], 1);
+        assert_eq!(caps["schema_versions"]["results_schema"], 2);
         assert!(caps["functionals"].as_array().is_some_and(|a| a.len() >= 8));
         assert!(caps["optional_libraries"]["s-dftd3"]["status"].is_string());
         assert!(caps["optional_libraries"]["libxc"]["status"].is_string());

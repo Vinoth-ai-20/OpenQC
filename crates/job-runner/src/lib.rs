@@ -9,6 +9,7 @@ pub mod cost;
 pub mod estimator;
 pub mod log_stream;
 pub mod progress;
+pub mod qcschema;
 pub mod resources;
 pub mod sysinfo;
 pub mod telemetry;
@@ -1740,6 +1741,17 @@ pub fn write_executed_artifacts(
     ochk_path: Option<&Path>,
     job: &ExecutedJob,
 ) -> Result<()> {
+    let schema = qcschema::resolve_results_schema(None).unwrap_or(2);
+    write_executed_artifacts_with_schema(log_path, fchk_path, ochk_path, job, schema)
+}
+
+pub fn write_executed_artifacts_with_schema(
+    log_path: &Path,
+    fchk_path: Option<&Path>,
+    ochk_path: Option<&Path>,
+    job: &ExecutedJob,
+    schema_version: u32,
+) -> Result<()> {
     if !job.streamed_to_log {
         write_file_atomic(log_path, job.log_text.as_bytes())?;
     }
@@ -1757,19 +1769,8 @@ pub fn write_executed_artifacts(
             let _ = write_file_atomic(&tpath, &bytes);
         }
     }
-    let results_doc = serde_json::json!({
-        "schema_version": 1,
-        "job": {
-            "summary": job.summary_line,
-            "n_cycles": job.n_cycles,
-            "engine_version": env!("CARGO_PKG_VERSION"),
-        },
-        "energy": {
-            "total_energy_ha": job.total_energy_ha,
-        },
-        "payload": job.json_payload,
-        "telemetry": job.telemetry_json,
-    });
+    let mut results_doc = qcschema::build_results_document(job, schema_version);
+    results_doc["telemetry"] = serde_json::json!(job.telemetry_json);
     let rpath = log_path.with_extension("results.json");
     if let Ok(bytes) = serde_json::to_vec_pretty(&results_doc) {
         let _ = write_file_atomic(&rpath, &bytes);
