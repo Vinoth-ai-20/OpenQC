@@ -47,6 +47,90 @@ pub struct NmrResult {
     #[serde(default)]
     pub is_giao: bool,
     pub atom_shieldings: Vec<AtomShieldingTensor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shifts_ppm: Vec<Option<f64>>,
+}
+
+/// Idealized tetrahedral ($T_d$) tetramethylsilane (TMS, $\text{Si(CH}_3)_4$) reference geometry.
+///
+/// Provenance: standard experimental gas-phase bond lengths ($r_{\text{Si-C}} = 1.875\text{ Å}$,
+/// $r_{\text{C-H}} = 1.094\text{ Å}$, exact tetrahedral bond angles $109.4712^\circ$, staggered
+/// methyl orientation; CCCBDB / NIST standard geometry).
+pub fn tms_reference_molecule() -> Result<Molecule> {
+    use molecule_model::Atom;
+    use quantum_types::{Charge, Element, SpinMultiplicity};
+
+    let mut atoms = vec![Atom::from_angstrom(
+        Element::from_symbol("Si")?,
+        [0.0, 0.0, 0.0],
+    )];
+    let si_c = 1.875_f64;
+    let c_h = 1.094_f64;
+    let inv_s3 = 1.0 / 3.0_f64.sqrt();
+    let c_dirs = [
+        [inv_s3, inv_s3, inv_s3],
+        [inv_s3, -inv_s3, -inv_s3],
+        [-inv_s3, inv_s3, -inv_s3],
+        [-inv_s3, -inv_s3, inv_s3],
+    ];
+    let c_el = Element::from_symbol("C")?;
+    let h_el = Element::from_symbol("H")?;
+    for &cd in &c_dirs {
+        let cx = si_c * cd[0];
+        let cy = si_c * cd[1];
+        let cz = si_c * cd[2];
+        atoms.push(Atom::from_angstrom(c_el, [cx, cy, cz]));
+        for &od in &c_dirs {
+            if (od[0] - cd[0]).abs() < 1.0e-9
+                && (od[1] - cd[1]).abs() < 1.0e-9
+                && (od[2] - cd[2]).abs() < 1.0e-9
+            {
+                continue;
+            }
+            atoms.push(Atom::from_angstrom(
+                h_el,
+                [cx + c_h * od[0], cy + c_h * od[1], cz + c_h * od[2]],
+            ));
+        }
+    }
+    Molecule::new("TMS_reference", atoms, Charge(0), SpinMultiplicity(1))
+}
+
+/// Average isotropic shielding per element symbol across a reference calculation (e.g., TMS).
+#[must_use]
+pub fn reference_shieldings_by_symbol(ref_nmr: &NmrResult) -> Vec<(String, f64)> {
+    let mut acc: std::collections::BTreeMap<String, (f64, usize)> =
+        std::collections::BTreeMap::new();
+    for s in &ref_nmr.atom_shieldings {
+        let e = acc.entry(s.symbol.clone()).or_insert((0.0, 0));
+        e.0 += s.isotropic_ppm;
+        e.1 += 1;
+    }
+    acc.into_iter()
+        .map(|(sym, (sum, cnt))| (sym, sum / cnt as f64))
+        .collect()
+}
+
+/// Apply chemical-shift referencing ($\delta = \sigma_{\text{ref}} - \sigma_{\text{iso}}$)
+/// to an [`NmrResult`] in place.
+pub fn apply_reference_shifts(
+    nmr: &mut NmrResult,
+    ref_name: &str,
+    ref_by_symbol: &[(String, f64)],
+) {
+    nmr.reference = Some(ref_name.to_string());
+    nmr.shifts_ppm = nmr
+        .atom_shieldings
+        .iter()
+        .map(|a| {
+            ref_by_symbol
+                .iter()
+                .find(|(sym, _)| sym.eq_ignore_ascii_case(&a.symbol))
+                .map(|(_, sigma_ref)| sigma_ref - a.isotropic_ppm)
+        })
+        .collect();
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -555,6 +639,8 @@ pub fn compute_nmr_shielding_giao_with_xc(
         gauge_origin_bohr,
         is_giao: true,
         atom_shieldings,
+        reference: None,
+        shifts_ppm: Vec::new(),
     })
 }
 

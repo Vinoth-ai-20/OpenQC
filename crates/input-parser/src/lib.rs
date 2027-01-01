@@ -144,6 +144,8 @@ pub struct ParsedJobDeck {
     pub nmr: bool,
     #[serde(default)]
     pub nmr_giao_requested: bool,
+    #[serde(default)]
+    pub nmr_reference: Option<String>,
     pub esp_charges: Option<EspChargeKind>,
     pub nbo: bool,
     pub raman: bool,
@@ -564,6 +566,7 @@ fn parse_gjf_single_step(
         print_population: route.print_population,
         nmr: route.nmr,
         nmr_giao_requested: route.nmr_giao_requested,
+        nmr_reference: route.nmr_reference,
         esp_charges: route.esp_charges,
         nbo: route.nbo,
         raman: route.raman,
@@ -1193,6 +1196,7 @@ struct ParsedRoute {
     print_population: bool,
     nmr: bool,
     nmr_giao_requested: bool,
+    nmr_reference: Option<String>,
     esp_charges: Option<EspChargeKind>,
     nbo: bool,
     raman: bool,
@@ -1270,6 +1274,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
     let mut print_population = true;
     let mut nmr = false;
     let mut nmr_giao_requested = false;
+    let mut nmr_reference: Option<String> = None;
     let mut esp_charges: Option<EspChargeKind> = None;
     let mut nbo = false;
     let mut raman = false;
@@ -1604,11 +1609,14 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
                     for part in o.split(',').map(str::trim).filter(|s| !s.is_empty()) {
                         match part {
                             "giao" => nmr_giao_requested = true,
+                            "tms" | "reference=tms" | "ref=tms" => {
+                                nmr_reference = Some("TMS".to_string());
+                            }
                             "csgt" | "igaim" | "all" | "print" | "susceptibility" | "suscep"
                             | "spinspin" | "mixed" => {}
                             _ => {
                                 return Err(EngineError::UnsupportedFeature(format!(
-                                    "NMR option '{part}' is not supported (supported: GIAO, CSGT)"
+                                    "NMR option '{part}' is not supported (supported: GIAO, CSGT, Reference=TMS)"
                                 )));
                             }
                         }
@@ -1861,6 +1869,7 @@ fn parse_route_tokens(route: &str) -> Result<ParsedRoute> {
         print_population,
         nmr,
         nmr_giao_requested,
+        nmr_reference,
         esp_charges,
         nbo,
         raman,

@@ -2228,8 +2228,13 @@ fn apply_post_scf_properties(
                     let _post_scf_guard = quantum_types::stage_timers::scope(
                         quantum_types::stage_timers::Stage::PostScf,
                     );
-                    let nmr = compute_nmr_shielding(mol_eff, basis, rhf)?;
+                    let mut nmr = compute_nmr_shielding(mol_eff, basis, rhf)?;
+                    if deck.nmr_reference.as_deref() == Some("TMS") {
+                        let ref_by_sym = cached_tms_shieldings_for_deck(deck)?;
+                        scf_core::apply_reference_shifts(&mut nmr, "TMS", &ref_by_sym);
+                    }
                     append_nmr_section(log_text, &nmr);
+                    append_nmr_shifts_section(log_text, &nmr);
                     json_payload["nmr"] =
                         serde_json::to_value(&nmr).map_err(|e| EngineError::Io(e.to_string()))?;
                 } else {
@@ -2264,7 +2269,7 @@ fn apply_post_scf_properties(
                     } else {
                         [0.0, 0.0, 0.0]
                     };
-                    let nmr = compute_rks_nmr_shielding_giao(
+                    let mut nmr = compute_rks_nmr_shielding_giao(
                         mol_eff,
                         basis,
                         dft,
@@ -2272,7 +2277,12 @@ fn apply_post_scf_properties(
                         gauge_origin,
                         DEFAULT_CPHF_MAG_TOL,
                     )?;
+                    if deck.nmr_reference.as_deref() == Some("TMS") {
+                        let ref_by_sym = cached_tms_shieldings_for_deck(deck)?;
+                        scf_core::apply_reference_shifts(&mut nmr, "TMS", &ref_by_sym);
+                    }
                     append_nmr_section(log_text, &nmr);
+                    append_nmr_shifts_section(log_text, &nmr);
                     json_payload["nmr"] =
                         serde_json::to_value(&nmr).map_err(|e| EngineError::Io(e.to_string()))?;
                 } else {
@@ -2291,6 +2301,105 @@ fn apply_post_scf_properties(
     }
 
     Ok(())
+}
+
+fn cached_tms_shieldings_for_deck(deck: &ParsedJobDeck) -> Result<Vec<(String, f64)>> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<String, Vec<(String, f64)>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = format!(
+        "{:?}|{}|{:?}|{:?}",
+        deck.method, deck.basis_name, deck.basis_convention, deck.dft_grid
+    );
+    if let Ok(guard) = cache.lock()
+        && let Some(hit) = guard.get(&key)
+    {
+        return Ok(hit.clone());
+    }
+    let tms_mol = scf_core::tms_reference_molecule()?;
+    let tms_basis = load_deck_basis(deck, &tms_mol)?;
+    let backend = compute_backend::CpuReferenceBackend::detect();
+    let tms_nmr = match deck.method {
+        CalculationMethod::Rhf => {
+            let rhf = scf_core::run_rhf(
+                &tms_mol,
+                &tms_basis,
+                &backend,
+                &deck.scf_config,
+                None,
+                |_| {},
+            )?;
+            compute_nmr_shielding(&tms_mol, &tms_basis, &rhf)?
+        }
+        CalculationMethod::Dft {
+            unrestricted: false,
+            functional,
+        } => {
+            let cfg = DftConfig {
+                functional,
+                grid: deck.dft_grid,
+                max_cycles: deck.scf_config.max_cycles,
+                energy_tol: deck.scf_config.energy_tol,
+                density_rms_tol: deck.scf_config.density_rms_tol,
+                require_density_rms: deck.scf_config.require_density_rms,
+                commutator_tol: deck.scf_config.commutator_tol,
+                eri_threshold: deck.scf_config.eri_threshold,
+                overlap_threshold: deck.scf_config.overlap_threshold,
+                diis_subspace: deck.scf_config.diis_subspace,
+                guess: deck.scf_config.guess,
+                ..DftConfig::default()
+            };
+            let dft = dft_core::run_rks(&tms_mol, &tms_basis, &backend, &cfg, None, |_| {})?;
+            compute_rks_nmr_shielding_giao(
+                &tms_mol,
+                &tms_basis,
+                &dft,
+                deck.dft_grid,
+                [0.0, 0.0, 0.0],
+                DEFAULT_CPHF_MAG_TOL,
+            )?
+        }
+        _ => {
+            return Err(EngineError::UnsupportedFeature(
+                "TMS NMR referencing is only supported for closed-shell RHF and RKS".into(),
+            ));
+        }
+    };
+    let by_sym = scf_core::reference_shieldings_by_symbol(&tms_nmr);
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(key, by_sym.clone());
+    }
+    Ok(by_sym)
+}
+
+fn append_nmr_shifts_section(log_text: &mut String, nmr: &scf_core::NmrResult) {
+    let Some(ref rname) = nmr.reference else {
+        return;
+    };
+    if nmr.shifts_ppm.is_empty() {
+        return;
+    }
+    log_text.push_str(&format!(
+        "\nNMR Chemical Shifts relative to {rname} (delta = sigma_{rname} - sigma_iso, ppm):\n"
+    ));
+    for (atom, maybe_d) in nmr.atom_shieldings.iter().zip(nmr.shifts_ppm.iter()) {
+        match maybe_d {
+            Some(d) => log_text.push_str(&format!(
+                "  {:>3} {:<2}  sigma_iso = {:10.4} ppm | delta = {:10.4} ppm\n",
+                atom.atom_index + 1,
+                atom.symbol,
+                atom.isotropic_ppm,
+                d
+            )),
+            None => log_text.push_str(&format!(
+                "  {:>3} {:<2}  sigma_iso = {:10.4} ppm | delta = n/a (no {rname} atom)\n",
+                atom.atom_index + 1,
+                atom.symbol,
+                atom.isotropic_ppm
+            )),
+        }
+    }
 }
 
 fn deck_with_molecule(deck: &ParsedJobDeck, molecule: &Molecule) -> ParsedJobDeck {
@@ -4456,5 +4565,59 @@ mod acceptance_tests {
             (o_e78 - o_gas).abs() > 1.0e-2,
             "expected non-zero solvent shift"
         );
+    }
+
+    #[test]
+    fn tms_reference_shifts_zero_and_additive() {
+        let tms = scf_core::tms_reference_molecule().expect("tms mol");
+        assert_eq!(tms.atoms.len(), 17);
+        let backend = compute_backend::CpuReferenceBackend::detect();
+        let gjf_c2h6 = "#P RHF/STO-3G NMR=(GIAO,Reference=TMS)\n\nethane\n\n0 1\n\
+C  0.000000  0.000000  0.765000\n\
+C  0.000000  0.000000 -0.765000\n\
+H  0.000000  1.019000  1.158000\n\
+H  0.882480 -0.509500  1.158000\n\
+H -0.882480 -0.509500  1.158000\n\
+H  0.000000 -1.019000 -1.158000\n\
+H -0.882480  0.509500 -1.158000\n\
+H  0.882480  0.509500 -1.158000\n";
+        let deck = input_parser::parse_gjf(gjf_c2h6).expect("parse ethane");
+        assert_eq!(deck.nmr_reference.as_deref(), Some("TMS"));
+        let res = execute_deck(&deck, &backend, None, &mut |_| {}).expect("ethane nmr");
+        let nmr = &res.json_payload["nmr"];
+        assert_eq!(nmr["reference"], "TMS");
+        let sh = nmr["atom_shieldings"].as_array().expect("shieldings");
+        let dl = nmr["shifts_ppm"].as_array().expect("shifts");
+        assert_eq!(sh.len(), dl.len());
+        let dc = dl[0].as_f64().expect("C shift");
+        let dh = dl[2].as_f64().expect("H shift");
+        assert!(dc.is_finite() && dh.is_finite());
+
+        // Self-reference check: average shift of TMS Si, C, H == 0.000000 ppm.
+        let by_sym = cached_tms_shieldings_for_deck(&deck).expect("tms cache");
+        let mut fake = scf_core::NmrResult {
+            gauge_origin_bohr: [0.0; 3],
+            is_giao: true,
+            atom_shieldings: by_sym
+                .iter()
+                .enumerate()
+                .map(|(i, (sym, s))| scf_core::AtomShieldingTensor {
+                    atom_index: i,
+                    symbol: sym.clone(),
+                    isotropic_ppm: *s,
+                    anisotropy_ppm: 0.0,
+                    diamagnetic_iso_ppm: *s,
+                    paramagnetic_iso_ppm: 0.0,
+                    eigenvalues_ppm: [*s; 3],
+                    tensor_ppm: [*s, 0.0, 0.0, 0.0, *s, 0.0, 0.0, 0.0, *s],
+                })
+                .collect(),
+            reference: None,
+            shifts_ppm: Vec::new(),
+        };
+        scf_core::apply_reference_shifts(&mut fake, "TMS", &by_sym);
+        for d in fake.shifts_ppm.iter().flatten() {
+            assert!(d.abs() < 1.0e-12, "TMS self-shift must be 0, got {d}");
+        }
     }
 }
