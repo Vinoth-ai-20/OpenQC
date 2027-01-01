@@ -496,7 +496,7 @@ fn build_capabilities_json() -> serde_json::Value {
         serde_json::json!({ "name": "DFT GIAO NMR", "status": "validated", "guard_reason": "34/34 closed-shell rows validated (SVWN5, PBE, BLYP, B3LYP, PBE0)" }),
         serde_json::json!({ "name": "DFT NMR (meta-GGA / RSH)", "status": "unsupported", "guard_reason": "TPSS, M06-2X, and wB97X-D GIAO NMR are not implemented" }),
         serde_json::json!({ "name": "Open-shell NMR", "status": "unsupported", "guard_reason": "UHF, ROHF, and UKS NMR are not implemented" }),
-        serde_json::json!({ "name": "SCRF + NMR", "status": "unsupported", "guard_reason": "CPHF solvent response not implemented" }),
+        serde_json::json!({ "name": "SCRF + NMR", "status": "experimental", "guard_reason": "uses solvated SCF orbitals/Fock (experimental; PySCF parity pending)" }),
         serde_json::json!({ "name": "SMD gradients", "status": "unsupported", "guard_reason": "analytic electrostatic PCM nuclear derivatives not implemented" }),
         serde_json::json!({ "name": "D4", "status": "validated", "guard_reason": if sdftd4.is_some() { serde_json::Value::Null } else { serde_json::json!("dftd4 shared library not found (set OPENQC_DFTD4_LIB)") } }),
     ];

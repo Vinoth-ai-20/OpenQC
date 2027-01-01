@@ -1807,11 +1807,6 @@ fn ensure_scrf_supported(deck: &ParsedJobDeck) -> Result<()> {
             pcm.solvent_name
         )));
     }
-    if deck.nmr {
-        return Err(EngineError::UnsupportedFeature(format!(
-            "SCRF ({model}) with NMR shielding is not supported yet (CPHF solvent response not implemented)"
-        )));
-    }
     match deck.method {
         CalculationMethod::Rhf
         | CalculationMethod::Uhf
@@ -2222,9 +2217,10 @@ fn apply_post_scf_properties(
 
     if deck.nmr {
         if deck.pcm.is_some() {
-            return Err(EngineError::UnsupportedFeature(
-                "NMR shielding with SCRF continuum solvation is not yet implemented".into(),
-            ));
+            log_text.push_str(
+                "\nNote: SCRF + NMR (experimental): using solvated SCF orbitals and Fock matrix \
+(a static first-order magnetic perturbation induces zero first-order real reaction-field response).\n",
+            );
         }
         match deck.method {
             CalculationMethod::Rhf => {
@@ -4379,10 +4375,6 @@ mod acceptance_tests {
                 "TD-DFT",
             ),
             (
-                "# RHF/STO-3G NMR SCRF=(CPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
-                "NMR",
-            ),
-            (
                 "# RHF/STO-3G SCRF=(SMD,Solvent=CCl4)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
                 "SMD descriptor table",
             ),
@@ -4406,6 +4398,11 @@ mod acceptance_tests {
             let deck = input_parser::parse_gjf(gjf).expect("deck should parse");
             ensure_gradient_supported(&deck).expect("PCM numerical fallback should be allowed");
         }
+        let nmr_pcm = input_parser::parse_gjf(
+            "# RHF/STO-3G NMR SCRF=(CPCM,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
+        )
+        .expect("deck");
+        ensure_scrf_supported(&nmr_pcm).expect("SCRF+NMR should be allowed");
 
         let grad_blocked_cases = [(
             "# RHF/STO-3G Opt SCRF=(SMD,Solvent=Water)\n\nt\n\n0 1\nH 0 0 0\nH 0 0 0.74\n",
@@ -4420,5 +4417,44 @@ mod acceptance_tests {
                 "expected '{needle}' in error message: {msg}"
             );
         }
+    }
+
+    #[test]
+    fn scrf_nmr_eps1_matches_gas_and_monotone_epsilon() {
+        let backend = compute_backend::CpuReferenceBackend::detect();
+        let geom = "O 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n";
+        let run_iso = |route: &str| -> (f64, f64) {
+            let gjf = format!("{route}\n\nh2o_scrf_nmr\n\n0 1\n{geom}");
+            let deck = input_parser::parse_gjf(&gjf).expect("parse");
+            let res = execute_deck(&deck, &backend, None, &mut |_| {}).expect("run");
+            let arr = res.json_payload["nmr"]["atom_shieldings"]
+                .as_array()
+                .expect("atom_shieldings");
+            (
+                arr[0]["isotropic_ppm"].as_f64().expect("O iso"),
+                arr[1]["isotropic_ppm"].as_f64().expect("H iso"),
+            )
+        };
+        let (o_gas, h_gas) = run_iso("#P RHF/STO-3G NMR");
+        let (o_e1, h_e1) = run_iso("#P RHF/STO-3G NMR SCRF=(CPCM,Eps=1.0)");
+        assert!(
+            (o_e1 - o_gas).abs() < 1.0e-4 && (h_e1 - h_gas).abs() < 1.0e-4,
+            "eps=1 must match gas: gas=({o_gas:.6},{h_gas:.6}) vs eps1=({o_e1:.6},{h_e1:.6})"
+        );
+        let (o_e4, h_e4) = run_iso("#P RHF/STO-3G NMR SCRF=(CPCM,Eps=4.0)");
+        let (o_e78, h_e78) = run_iso("#P RHF/STO-3G NMR SCRF=(CPCM,Eps=78.39)");
+        // Monotone dependence on dielectric constant for both O and H
+        assert!(
+            (o_e1 <= o_e4 && o_e4 <= o_e78) || (o_e1 >= o_e4 && o_e4 >= o_e78),
+            "non-monotone O shielding: {o_e1:.4}, {o_e4:.4}, {o_e78:.4}"
+        );
+        assert!(
+            (h_e1 <= h_e4 && h_e4 <= h_e78) || (h_e1 >= h_e4 && h_e4 >= h_e78),
+            "non-monotone H shielding: {h_e1:.4}, {h_e4:.4}, {h_e78:.4}"
+        );
+        assert!(
+            (o_e78 - o_gas).abs() > 1.0e-2,
+            "expected non-zero solvent shift"
+        );
     }
 }
