@@ -4255,3 +4255,45 @@ reference_version = "CODATA-2018"
 tolerance = 1e-12
 status = "validated"
 notes = "validated against independent Python D2-CHG (Grimme 2006 Table 1, CODATA 2018); measured diff=8.674e-19 <= tol=1.0e-12 (2027-01-01)"
+
+# --- Molden Export Validation (pending_ref; read back via pyscf.tools.molden.load) ---
+
+[[row]]
+id = "h2o_rhf_631gd_molden"
+feature = "Molden export"
+method = "RHF"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "molden_orbital_energies_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-Molden"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "Verify Molden export AO count and orbital energies via pyscf.tools.molden.load"
+
+[[row]]
+id = "ch4_rhf_def2svp_molden"
+feature = "Molden export"
+method = "RHF"
+basis = "def2-SVP"
+convention = "spherical"
+molecule = "ch4"
+property = "molden_orbital_energies_ha"
+speed = "fast"
+registry_key = "RHF"
+scf_tol = 1e-11
+eri_tol = 1e-12
+grid_kind = "none"
+grid_response = "none"
+reference_program = "PySCF-Molden"
+reference_version = "pending"
+tolerance = 1e-7
+status = "pending_ref"
+notes = "Verify spherical [5D] Molden export AO count and orbital energies via pyscf.tools.molden.load"

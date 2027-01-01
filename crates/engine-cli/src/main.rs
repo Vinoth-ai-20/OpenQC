@@ -19,7 +19,7 @@ use job_runner::{
     write_executed_artifacts_with_schema,
 };
 use linear_algebra::Matrix64;
-use output_writer::{NativeCheckpoint, evaluate_and_write_cube_with_spin};
+use output_writer::{NativeCheckpoint, evaluate_and_write_cube_with_spin, write_molden_file};
 use quantum_types::{EngineError, Result};
 
 #[cfg(target_os = "windows")]
@@ -685,6 +685,8 @@ fn cmd_run(args: &[String]) -> Result<()> {
     let mut log_path: Option<PathBuf> = None;
     let mut fchk_path: Option<PathBuf> = None;
     let mut ochk_path: Option<PathBuf> = None;
+    let mut molden_path: Option<PathBuf> = None;
+    let mut cube_specs: Vec<(String, PathBuf)> = Vec::new();
     let mut export_grid_path: Option<PathBuf> = None;
     let mut export_xc_grid_path: Option<PathBuf> = None;
     let mut export_ecp_diag_path: Option<PathBuf> = None;
@@ -714,6 +716,20 @@ fn cmd_run(args: &[String]) -> Result<()> {
             "--ochk" => {
                 i += 1;
                 ochk_path = Some(PathBuf::from(require_arg(args, i, "--ochk")?));
+            }
+            "--molden" => {
+                i += 1;
+                molden_path = Some(PathBuf::from(require_arg(args, i, "--molden")?));
+            }
+            "--cube" => {
+                i += 1;
+                let spec = require_arg(args, i, "--cube <kind>:<path>")?;
+                let (kind, path) = spec.split_once(':').ok_or_else(|| {
+                    EngineError::InvalidGeometry(format!(
+                        "invalid --cube '{spec}' (expected <density|spin|esp|homo|lumo|mo=N>:<path>)"
+                    ))
+                })?;
+                cube_specs.push((kind.to_string(), PathBuf::from(path)));
             }
             "--export-grid" => {
                 i += 1;
@@ -906,6 +922,32 @@ fn cmd_run(args: &[String]) -> Result<()> {
         &executed,
         results_schema,
     )?;
+    if let Some(ref mp) = molden_path {
+        let chk = executed.checkpoint.as_ref().ok_or_else(|| {
+            EngineError::UnsupportedFeature(
+                "--molden requires an SCF/DFT checkpoint from the job".into(),
+            )
+        })?;
+        write_molden_file(mp, &chk.title, &chk.molecule, &chk.basis, &chk.rhf)?;
+    }
+    for (kind_str, cpath) in &cube_specs {
+        let chk = executed.checkpoint.as_ref().ok_or_else(|| {
+            EngineError::UnsupportedFeature(
+                "--cube requires an SCF/DFT checkpoint from the job".into(),
+            )
+        })?;
+        let kind = parse_cube_kind(kind_str, chk.rhf.n_occ)?;
+        let quality = parse_grid_quality("medium")?;
+        evaluate_and_write_cube_with_spin(
+            cpath,
+            &chk.molecule,
+            &chk.basis,
+            &chk.rhf,
+            chk.spin_density_matrix.as_deref(),
+            kind,
+            quality,
+        )?;
+    }
 
     if let Some(tpath) = timings_json_path {
         let snap = job_runner::latest_stage_timings()

@@ -1059,6 +1059,28 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Generated Thermo reference: {rid} -> ZPE={th['ZPE'][0]:.10f}")
             continue
 
+        if row.get("reference_program") == "PySCF-Molden":
+            from pyscf.tools import molden as pyscf_molden
+            mf = scf.RHF(pmol)
+            mf.conv_tol = 1e-12
+            mf.kernel()
+            with tempfile.TemporaryDirectory() as td:
+                mp = Path(td) / f"{rid}.molden"
+                pyscf_molden.from_scf(mf, str(mp))
+                mol_ld, mo_e_ld, _mo_c_ld, _mo_occ_ld, _ir_ld, _sp_ld = pyscf_molden.load(str(mp))
+                payload = {
+                    "id": rid,
+                    "property": prop,
+                    "reference_value": [float(x) for x in mo_e_ld],
+                    "pyscf_nao": int(mol_ld.nao),
+                    "pyscf_version": pyscf.__version__,
+                    "host_os": platform.platform(),
+                    "script_sha256": script_sha256,
+                }
+            (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            print(f"Generated Molden reference: {rid} (nao={payload['pyscf_nao']})")
+            continue
+
         if row.get("reference_program") == "Python-D2-CHG":
             # Independent pure-Python Chai & Head-Gordon (2008) D2-CHG evaluator using
             # Grimme (2006) Table 1 C6/R0 values (cross-checked zero-diff against Psi4 and

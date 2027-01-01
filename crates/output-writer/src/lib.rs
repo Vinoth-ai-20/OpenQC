@@ -6,6 +6,7 @@ pub mod cube;
 pub mod cubman;
 pub mod fchk;
 pub mod log_writer;
+pub mod molden;
 
 use std::fs;
 use std::path::Path;
@@ -36,6 +37,7 @@ pub use log_writer::{
     append_raman_section, append_scan_section, append_smd_section, append_ts_section, format_log,
     format_log_dft, format_log_rohf, format_log_uhf, rewrite_orientations,
 };
+pub use molden::{format_molden, write_molden_file};
 
 /// Native OpenQC lossless checkpoint (`.ochk`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
