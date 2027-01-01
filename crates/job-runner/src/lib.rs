@@ -3850,10 +3850,11 @@ pub fn parse_cube_kind(s: &str, n_occ: usize) -> Result<CubeKind> {
 }
 
 #[cfg(test)]
+pub(crate) static TEST_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
 mod acceptance_tests {
     use super::*;
-
-    static TEST_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn nprocshared_6_runs_and_reports_6_threads() {

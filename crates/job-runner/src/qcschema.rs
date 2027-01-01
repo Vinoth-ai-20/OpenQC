@@ -393,6 +393,7 @@ mod tests {
 
     #[test]
     fn qcschema_roundtrip_energy_gradient_and_error() {
+        let _guard = crate::TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let input = json!({
             "schema_name": "qcschema_input",
             "schema_version": 1,
@@ -435,6 +436,7 @@ mod tests {
 
     #[test]
     fn results_schema_1_and_2_layouts() {
+        let _guard = crate::TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let input = json!({
             "schema_name": "qcschema_input",
             "schema_version": 1,

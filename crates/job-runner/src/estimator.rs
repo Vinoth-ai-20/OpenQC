@@ -852,6 +852,7 @@ mod tests {
 
     #[test]
     fn estimate_water_produces_sane_counts_and_respects_max_est_hours() {
+        let _guard = crate::TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let gjf = "\
 #P B3LYP/6-31G(d) Int=Grid=UltraFine 6D 10F
 
