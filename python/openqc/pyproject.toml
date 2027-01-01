@@ -1,0 +1,10 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openqc"
+version = "0.3.3"
+description = "Pure-ctypes Python bindings for the OpenQC quantum chemistry engine (openqc-capi)."
+requires-python = ">=3.9"
+license = { text = "MIT OR Apache-2.0" }

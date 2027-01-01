@@ -1,0 +1,15 @@
+[package]
+name = "openqc-capi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "C ABI shared library (cdylib) for OpenQC used by Python ctypes and external hosts."
+
+[lib]
+name = "openqc_capi"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+compute-backend.workspace = true
+job-runner.workspace = true
+serde_json.workspace = true
