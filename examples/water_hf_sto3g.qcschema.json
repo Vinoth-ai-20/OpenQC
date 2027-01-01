@@ -1,0 +1,16 @@
+{
+  "schema_name": "qcschema_input",
+  "schema_version": 1,
+  "driver": "energy",
+  "model": {
+    "method": "RHF",
+    "basis": "STO-3G"
+  },
+  "molecule": {
+    "symbols": ["O", "H", "H"],
+    "geometry": [0.0, 0.0, 0.22166487, 0.0, 1.43090068, -0.88665949, 0.0, -1.43090068, -0.88665949],
+    "molecular_charge": 0.0,
+    "molecular_multiplicity": 1
+  },
+  "keywords": {}
+}
