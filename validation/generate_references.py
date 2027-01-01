@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import platform
 import subprocess
@@ -48,6 +49,76 @@ scf: Any = None
 berny_solver: Any = None
 psi4: Any = None
 HAS_PSI4 = False
+
+
+_GRIMME_D2_C6_JNM6 = (
+    0.14, 0.08, 1.61, 1.61, 3.13, 1.75, 1.23, 0.70, 0.75, 0.63,
+    5.71, 5.71, 10.79, 9.23, 7.84, 5.57, 5.07, 4.61,
+    10.80, 10.80, 10.80, 10.80, 10.80, 10.80, 10.80, 10.80, 10.80, 10.80, 10.80, 10.80,
+    16.99, 17.10, 16.37, 12.64, 12.47, 12.01,
+    24.67, 24.67, 24.67, 24.67, 24.67, 24.67, 24.67, 24.67, 24.67, 24.67, 24.67, 24.67,
+    37.32, 38.71, 38.44, 31.74, 31.50, 29.99,
+)
+_GRIMME_D2_R0_SCALED_ANG = (
+    1.001, 1.012, 0.825, 1.408, 1.485, 1.452, 1.397, 1.342, 1.287, 1.243,
+    1.144, 1.364, 1.639, 1.716, 1.705, 1.683, 1.639, 1.595,
+    1.485, 1.474, 1.562, 1.562, 1.562, 1.562, 1.562, 1.562, 1.562, 1.562, 1.562, 1.562,
+    1.650, 1.727, 1.760, 1.771, 1.749, 1.727,
+    1.628, 1.606, 1.639, 1.639, 1.639, 1.639, 1.639, 1.639, 1.639, 1.639, 1.639, 1.639,
+    1.672, 1.804, 1.881, 1.892, 1.892, 1.881,
+)
+_SYMBOL_TO_Z = {
+    "H": 1, "He": 2, "Li": 3, "Be": 4, "B": 5, "C": 6, "N": 7, "O": 8, "F": 9, "Ne": 10,
+    "Na": 11, "Mg": 12, "Al": 13, "Si": 14, "P": 15, "S": 16, "Cl": 17, "Ar": 18,
+    "K": 19, "Ca": 20, "Sc": 21, "Ti": 22, "V": 23, "Cr": 24, "Mn": 25, "Fe": 26,
+    "Co": 27, "Ni": 28, "Cu": 29, "Zn": 30, "Ga": 31, "Ge": 32, "As": 33, "Se": 34,
+    "Br": 35, "Kr": 36, "Rb": 37, "Sr": 38, "Y": 39, "Zr": 40, "Nb": 41, "Mo": 42,
+    "Tc": 43, "Ru": 44, "Rh": 45, "Pd": 46, "Ag": 47, "Cd": 48, "In": 49, "Sn": 50,
+    "Sb": 51, "Te": 52, "I": 53, "Xe": 54,
+}
+
+
+def compute_wb97xd_d2_chg_ha(atoms: list[Any]) -> float:
+    """Independent pure-Python Chai & Head-Gordon (2008) wB97X-D dispersion energy (Eh).
+
+    Uses Grimme (2006) Table 1 C6/R0 values and CODATA 2018 conversion constants
+    (1 Eh = 2625499.6394798254 J/mol, a0 = 0.529177210903 A).
+    """
+    bohr_to_ang = 0.529177210903
+    ang_to_bohr = 1.0 / bohr_to_ang
+    c6_to_au = (1.0 / 2625499.6394798254) * ((10.0 / bohr_to_ang) ** 6)
+    s6 = 1.0
+    a_damp = 6.0
+    energy = 0.0
+    n = len(atoms)
+    for i in range(n):
+        sym_i = str(atoms[i][0])
+        if sym_i.upper() in ("X", "GH"):
+            continue
+        zi = _SYMBOL_TO_Z[sym_i]
+        xi, yi, zi_c = (float(atoms[i][k]) * ang_to_bohr for k in (1, 2, 3))
+        c6_i = _GRIMME_D2_C6_JNM6[zi - 1] * c6_to_au
+        r0_i = _GRIMME_D2_R0_SCALED_ANG[zi - 1] * ang_to_bohr
+        for j in range(i + 1, n):
+            sym_j = str(atoms[j][0])
+            if sym_j.upper() in ("X", "GH"):
+                continue
+            zj = _SYMBOL_TO_Z[sym_j]
+            xj, yj, zj_c = (float(atoms[j][k]) * ang_to_bohr for k in (1, 2, 3))
+            dx = xj - xi
+            dy = yj - yi
+            dz = zj_c - zi_c
+            r2 = dx * dx + dy * dy + dz * dz
+            if r2 < 1.0e-24:
+                continue
+            r = math.sqrt(r2)
+            r6 = r2 * r2 * r2
+            c6_ij = math.sqrt(c6_i * (_GRIMME_D2_C6_JNM6[zj - 1] * c6_to_au))
+            rr = r0_i + _GRIMME_D2_R0_SCALED_ANG[zj - 1] * ang_to_bohr
+            x12 = (r / rr) ** 12
+            f = x12 / (x12 + a_damp)
+            energy -= s6 * c6_ij / r6 * f
+    return energy
 
 
 def _import_qc_deps() -> None:
@@ -986,6 +1057,25 @@ def main(argv: list[str] | None = None) -> int:
             }
             (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
             print(f"Generated Thermo reference: {rid} -> ZPE={th['ZPE'][0]:.10f}")
+            continue
+
+        if row.get("reference_program") == "Python-D2-CHG":
+            # Independent pure-Python Chai & Head-Gordon (2008) D2-CHG evaluator using
+            # Grimme (2006) Table 1 C6/R0 values (cross-checked zero-diff against Psi4 and
+            # NWChem) and exact CODATA 2018 conversion constants.
+            e_disp = compute_wb97xd_d2_chg_ha(mol_spec["atoms"])
+            payload = {
+                "id": rid,
+                "property": prop,
+                "reference_value": e_disp,
+                "reference_program": "Python-D2-CHG",
+                "constants": "CODATA-2018 (1 Eh = 2625499.6394798254 J/mol, a0 = 0.529177210903 A)",
+                "pyscf_version": "independent-python-d2chg",
+                "host_os": platform.platform(),
+                "script_sha256": script_sha256,
+            }
+            (REF_DIR / f"{rid}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            print(f"Generated independent Python D2-CHG reference: {rid} -> {e_disp:.15f}")
             continue
 
         if row.get("reference_program") == "Psi4-wB97XD":

@@ -29,6 +29,20 @@ Reference files are generated exclusively by `.github/workflows/regenerate-valid
 
 Because both OpenQC's optional runtime dispersion backend and `dftd3-python` call the same `s-dftd3` library, D3 validation comparisons verify OpenQC's FFI wiring (units, atom ordering, functional name mapping, damping scheme, ATM flag, energy/gradient additivity, and ghost-atom exclusion) rather than independently validating the D3 physics itself.
 
+### `wB97X-D` D2-CHG Dispersion Cross-Check (`validated within reference rounding`)
+
+OpenQC's `wB97X-D` D2-CHG term (`crates/dft-core/src/wb97xd_disp.rs`) uses Grimme (2006) Table 1 (`Z = 1..54`) and exact CODATA 2018 constants (`a0 = 0.529177210903 A`, `1 Eh = 2625499.6394798254 J/mol`, `C6` factor `17.345276977465 Eh bohr^6 / (J nm^6 mol^-1)`). All three independent pure-Python D2-CHG rows (`h2o`, `ch3`, `glycine`) match within **`1e-12 Eh`**.
+
+Against Psi4 `1.11` (`psi4/src/psi4/libdisp/dispersion_defines.h`), Psi4 uses rounded `C6_D2_` (`17.3452526989`, `rel = -1.400e-6`) and older `RvdW_D2_` (`a0 = 0.529177249 A`, `rel = +7.17e-8`), shifting `E_disp` by:
+
+$$\frac{E_{\text{CODATA}} - E_{\text{Psi4}}}{E_{\text{Psi4}}} \approx +1.400 \times 10^{-6} - 8.60 \times 10^{-7}\,(1 - \bar{f})$$
+
+- `h2o`: predicted `+5.40e-7`, measured `+5.41e-7` (`-1.451e-11 Eh`)
+- `ch3`: predicted `+5.90e-7`, measured `+5.94e-7` (`-1.536e-10 Eh`)
+- `glycine`: predicted `+9.50e-7`, measured `+9.48e-7` (`-2.741e-9 Eh`)
+
+Re-evaluating the exact same formula with Psi4's published `C6_D2_` and `RvdW_D2_` arrays reproduces Psi4's output to `7.0e-14` (`h2o`), `5.9e-13` (`ch3`), and `3.7e-13 Eh` (`glycine`). The `OPENQC_WB97XD_DISP` gate remains on until the three refreshed Psi4 `*_wb97xd_631gd_psi4_total.json` references are committed and pass.
+
 ### Updating References Safely
 
 Use `scripts/copy_references.ps1 -Zip <artifact.zip>` to copy only new `.json` reference files from CI artifacts. **Do not overwrite existing references with re-runs:** runner microarchitecture changes cause ULP-level noise up to `2e-8`. Non-JSON files (such as `desktop.ini` or `Thumbs.db`) are rejected by `scripts/check_docs.py`.

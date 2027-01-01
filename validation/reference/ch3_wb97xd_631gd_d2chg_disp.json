@@ -1,0 +1,10 @@
+{
+  "id": "ch3_wb97xd_631gd_d2chg_disp",
+  "property": "wb97xd_dispersion_ha",
+  "reference_value": -0.0002585203265604536,
+  "reference_program": "Python-D2-CHG",
+  "constants": "CODATA-2018 (1 Eh = 2625499.6394798254 J/mol, a0 = 0.529177210903 A)",
+  "pyscf_version": "independent-python-d2chg",
+  "host_os": "Windows-11-10.0.26300-SP0",
+  "script_sha256": "ddfe0f06b777d23362e27136d620b892b52c3c4167ebf7a42ba1090093afaa6b"
+}

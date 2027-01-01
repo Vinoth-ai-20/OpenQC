@@ -4193,3 +4193,65 @@ reference_version = "pending"
 tolerance = 1e-9
 status = "known_mismatch"
 notes = "measured diff=2.741e-9 > tol=1.0e-9 (2026-12-31, rel=9.48e-7); Psi4 dispersion_defines.h rounds J->Eh*bohr^6 factor to 17.34525495 vs OpenQC CODATA 2018; h2o/ch3 pass at 1.451e-11/1.536e-10 Eh"
+
+# --- wB97X-D Dispersion-Only Energy vs Independent Pure-Python D2-CHG (CODATA 2018, 1e-12) ---
+
+[[row]]
+id = "h2o_wb97xd_631gd_d2chg_disp"
+feature = "wB97X-D"
+method = "wB97X-D"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "h2o"
+property = "wb97xd_dispersion_ha"
+speed = "fast"
+registry_key = "wB97X-D"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "Python-D2-CHG"
+reference_version = "CODATA-2018"
+tolerance = 1e-12
+status = "validated"
+notes = "validated against independent Python D2-CHG (Grimme 2006 Table 1, CODATA 2018); measured diff=1.016e-20 <= tol=1.0e-12 (2027-01-01)"
+
+[[row]]
+id = "ch3_wb97xd_631gd_d2chg_disp"
+feature = "wB97X-D"
+method = "wB97X-D"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "ch3"
+property = "wb97xd_dispersion_ha"
+speed = "fast"
+registry_key = "wB97X-D"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "Python-D2-CHG"
+reference_version = "CODATA-2018"
+tolerance = 1e-12
+status = "validated"
+notes = "validated against independent Python D2-CHG (Grimme 2006 Table 1, CODATA 2018); measured diff=5.421e-20 <= tol=1.0e-12 (2027-01-01)"
+
+[[row]]
+id = "glycine_wb97xd_631gd_d2chg_disp"
+feature = "wB97X-D"
+method = "wB97X-D"
+basis = "6-31G(d)"
+convention = "cartesian"
+molecule = "glycine"
+property = "wb97xd_dispersion_ha"
+speed = "fast"
+registry_key = "wB97X-D"
+scf_tol = 1e-10
+eri_tol = 1e-12
+grid_kind = "converged_grid"
+grid_response = "none"
+reference_program = "Python-D2-CHG"
+reference_version = "CODATA-2018"
+tolerance = 1e-12
+status = "validated"
+notes = "validated against independent Python D2-CHG (Grimme 2006 Table 1, CODATA 2018); measured diff=8.674e-19 <= tol=1.0e-12 (2027-01-01)"
