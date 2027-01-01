@@ -3970,6 +3970,7 @@ mod acceptance_tests {
 
     #[test]
     fn ecp_gradients_opt_freq_irc_return_unsupported_feature() {
+        let _guard = TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let backend = compute_backend::CpuReferenceBackend::detect();
         let mut noop = |_: ProgressEvent<'_>| {};
         for kw in ["Force", "Opt", "Freq", "IRC"] {
@@ -4531,6 +4532,7 @@ mod acceptance_tests {
 
     #[test]
     fn scrf_nmr_eps1_matches_gas_and_monotone_epsilon() {
+        let _guard = TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let backend = compute_backend::CpuReferenceBackend::detect();
         let geom = "O 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n";
         let run_iso = |route: &str| -> (f64, f64) {
@@ -4570,6 +4572,7 @@ mod acceptance_tests {
 
     #[test]
     fn tms_reference_shifts_zero_and_additive() {
+        let _guard = TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let tms = scf_core::tms_reference_molecule().expect("tms mol");
         assert_eq!(tms.atoms.len(), 17);
         let backend = compute_backend::CpuReferenceBackend::detect();
